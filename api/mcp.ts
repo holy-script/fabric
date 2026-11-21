@@ -287,52 +287,31 @@ export default async function handler(req: IncomingMessage, res: ServerResponse)
     return;
   }
 
-  // 5. GET Request: SSE Transport or Server Health / Capabilities
+  // 5. GET Request: Server Health & Stateless Streamable HTTP Discovery
   if (req.method === "GET") {
     const isSse =
       req.headers["accept"]?.includes("text/event-stream") ||
       url.searchParams.get("stream") === "1" ||
       url.searchParams.get("transport") === "sse";
 
-    const sessionId =
-      (req.headers["mcp-session-id"] as string) ||
-      url.searchParams.get("sessionId") ||
-      crypto.randomUUID();
-
+    // If a client requests long-lived SSE, reject with 405 to instruct the client
+    // to use stateless Streamable HTTP POST. This prevents browser connection pool exhaustion
+    // (Chrome's 6-connection limit) and eliminates 300s serverless timeout errors.
     if (isSse) {
-      res.statusCode = 200;
-      res.setHeader("Content-Type", "text/event-stream; charset=utf-8");
-      res.setHeader("Cache-Control", "no-cache, no-transform");
-      res.setHeader("Connection", "keep-alive");
-      res.setHeader("Access-Control-Allow-Origin", "*");
-      res.setHeader("mcp-session-id", sessionId);
-
-      // Standard MCP SSE initial event (provide full URL containing /api/mcp?sessionId=)
-      const endpointUri = `${proto}://${host}/api/mcp?sessionId=${sessionId}`;
-      res.write(`event: endpoint\ndata: ${endpointUri}\n\n`);
-      res.write(`: keep-alive (session ${sessionId})\n\n`);
-
-      // Keep connection open with a heartbeat interval (prevents EventSource timeout)
-      const pingInterval = setInterval(() => {
-        try {
-          res.write(`: keep-alive\n\n`);
-        } catch {
-          clearInterval(pingInterval);
-        }
-      }, 10000);
-
-      if (typeof pingInterval.unref === "function") {
-        pingInterval.unref();
-      }
-
-      req.on?.("close", () => {
-        clearInterval(pingInterval);
-      });
-
-      req.on?.("error", () => {
-        clearInterval(pingInterval);
-      });
-
+      res.statusCode = 405;
+      res.setHeader("Content-Type", "application/json");
+      res.setHeader("Allow", "POST");
+      res.end(
+        JSON.stringify({
+          jsonrpc: "2.0",
+          error: {
+            code: -32000,
+            message:
+              "Fabric OS operates as a high-performance stateless Streamable HTTP server. Persistent SSE streams are disabled to prevent browser connection exhaustion. Please send JSON-RPC requests directly via POST.",
+          },
+          id: null,
+        })
+      );
       return;
     }
 
@@ -345,7 +324,7 @@ export default async function handler(req: IncomingMessage, res: ServerResponse)
           status: "online",
           server: "fabric-os-mcp",
           version: "1.0.0",
-          transport: ["streamable-http", "sse"],
+          transport: ["streamable-http"],
           auth: "authenticated",
           totalTools: FABRIC_MCP_TOOLS.length,
           tools: FABRIC_MCP_TOOLS.map((t) => ({ name: t.name, description: t.description })),
