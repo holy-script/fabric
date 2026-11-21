@@ -39,30 +39,38 @@ export interface MemoryRecord {
 }
 
 export interface WriteMemoryParams {
-  domain: string;
-  key: string;
-  title: string;
+  domain?: string;
+  key?: string;
+  title?: string;
   content: string;
-  type: MemoryType;
+  type?: MemoryType;
   sync_to_notion?: boolean;
   source_urls?: string[];
 }
 
 export interface ReadMemoryFilter {
   domain?: string;
+  key?: string;
   query?: string;
   type?: string;
   limit?: number;
   includeSuperseded?: boolean;
 }
 
-const MEMORY_DIR = path.resolve(process.cwd(), "data/memory");
+const MEMORY_DIR = process.env.VERCEL
+  ? path.resolve("/tmp/fabric_memory")
+  : path.resolve(process.cwd(), "data/memory");
 const LOCAL_MEMORY_FILE = path.join(MEMORY_DIR, "records.json");
+const BUNDLED_MEMORY_FILE = path.resolve(process.cwd(), "data/memory/records.json");
 const FIRESTORE_COLLECTION = "fabric_memory";
 
 function ensureLocalDirExists(): void {
-  if (!fs.existsSync(MEMORY_DIR)) {
-    fs.mkdirSync(MEMORY_DIR, { recursive: true });
+  try {
+    if (!fs.existsSync(MEMORY_DIR)) {
+      fs.mkdirSync(MEMORY_DIR, { recursive: true });
+    }
+  } catch (err) {
+    // Graceful no-op on read-only environments
   }
 }
 
@@ -72,11 +80,15 @@ function ensureLocalDirExists(): void {
 export async function loadLocalMemories(): Promise<MemoryRecord[]> {
   try {
     ensureLocalDirExists();
-    if (!fs.existsSync(LOCAL_MEMORY_FILE)) {
-      return [];
+    if (fs.existsSync(LOCAL_MEMORY_FILE)) {
+      const raw = await fs.promises.readFile(LOCAL_MEMORY_FILE, "utf-8");
+      return JSON.parse(raw) as MemoryRecord[];
     }
-    const raw = await fs.promises.readFile(LOCAL_MEMORY_FILE, "utf-8");
-    return JSON.parse(raw) as MemoryRecord[];
+    if (process.env.VERCEL && fs.existsSync(BUNDLED_MEMORY_FILE)) {
+      const raw = await fs.promises.readFile(BUNDLED_MEMORY_FILE, "utf-8");
+      return JSON.parse(raw) as MemoryRecord[];
+    }
+    return [];
   } catch (err) {
     console.warn("[MemoryStore] Could not read local memory file:", err);
     return [];
@@ -112,11 +124,26 @@ export async function writeMemoryRecord(params: WriteMemoryParams): Promise<{
   supersededPrevious: boolean;
   previousVersion: number;
 }> {
-  const domain = normalizeDomain(params.domain);
-  const key = normalizeKey(params.key);
-  const title = params.title.trim();
   const content = params.content.trim();
-  const type = (params.type || "fact").toLowerCase().trim() as MemoryType;
+  const domain = normalizeDomain(params.domain || "vitality");
+
+  // Auto-generate title if missing
+  let title = (params.title || "").trim();
+  if (!title) {
+    const firstLine = content.split("\n")[0].replace(/^[#*-\s]+/, "").slice(0, 80).trim();
+    title = firstLine || `${domain.toUpperCase()} Note`;
+  }
+
+  // Auto-generate key if missing
+  let key = (params.key || "").trim();
+  if (!key) {
+    key = title.toLowerCase().replace(/[^a-z0-9]+/g, "_").slice(0, 40) || `mem_${Date.now()}`;
+  }
+  key = normalizeKey(key);
+
+  const type = (params.type || (content.toLowerCase().includes("plan") || content.toLowerCase().includes("prep") ? "plan" : "fact"))
+    .toLowerCase()
+    .trim() as MemoryType;
   const sourceUrls = params.source_urls || [];
   const syncToNotion = Boolean(params.sync_to_notion);
 
@@ -270,6 +297,7 @@ export async function writeMemoryRecord(params: WriteMemoryParams): Promise<{
  */
 export async function readMemoryRecords(filter: ReadMemoryFilter = {}): Promise<MemoryRecord[]> {
   const domain = filter.domain ? normalizeDomain(filter.domain) : undefined;
+  const targetKey = filter.key ? normalizeKey(filter.key) : undefined;
   const type = filter.type ? (filter.type.toLowerCase().trim() as MemoryType) : undefined;
   const query = filter.query ? filter.query.toLowerCase().trim() : undefined;
   const limit = Math.min(Math.max(filter.limit || 10, 1), 50);
@@ -286,6 +314,9 @@ export async function readMemoryRecords(filter: ReadMemoryFilter = {}): Promise<
       }
       if (domain) {
         queryRef = queryRef.where("domain", "==", domain);
+      }
+      if (targetKey) {
+        queryRef = queryRef.where("key", "==", targetKey);
       }
       if (type) {
         queryRef = queryRef.where("type", "==", type);
@@ -313,6 +344,7 @@ export async function readMemoryRecords(filter: ReadMemoryFilter = {}): Promise<
   let filtered = records.filter((r) => {
     if (!includeSuperseded && r.isSuperseded) return false;
     if (domain && r.domain !== domain) return false;
+    if (targetKey && r.key !== targetKey) return false;
     if (type && r.type !== type) return false;
     if (query) {
       const q = query.toLowerCase();

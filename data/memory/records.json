@@ -265,5 +265,104 @@
     "syncToNotion": false,
     "createdAt": "2026-11-21T21:41:00.743Z",
     "updatedAt": "2026-11-21T21:41:00.743Z"
+  },
+  {
+    "id": "mem_vitality_mcp_qc_meal_prep_1795300644130_v1_1795300644954",
+    "domain": "vitality",
+    "key": "mcp_qc_meal_prep_1795300644130",
+    "title": "High-Protein Lentil & Kale Soup Prep",
+    "content": "Batch prep on Sunday: red lentils, chopped kale, lemon, garlic broth.",
+    "type": "plan",
+    "version": 1,
+    "isSuperseded": true,
+    "syncToNotion": false,
+    "createdAt": "2026-11-21T22:37:24.155Z",
+    "updatedAt": "2026-11-21T22:37:25.093Z",
+    "supersededAt": "2026-11-21T22:37:25.093Z"
+  },
+  {
+    "id": "mem_vitality_mcp_qc_meal_prep_1795300644130_v2_1795300645373",
+    "domain": "vitality",
+    "key": "mcp_qc_meal_prep_1795300644130",
+    "title": "High-Protein Lentil & Kale Soup Prep (v2 with Chia Seed Booster)",
+    "content": "Updated recipe: add 2 tbsp chia seeds and hemp hearts after simmering.",
+    "type": "plan",
+    "version": 2,
+    "isSuperseded": false,
+    "syncToNotion": false,
+    "createdAt": "2026-11-21T22:37:25.093Z",
+    "updatedAt": "2026-11-21T22:37:25.093Z"
+  },
+  {
+    "id": "mem_vitality_new_room_meal_prep_1795300645568_v1_1795300645727",
+    "domain": "vitality",
+    "key": "new_room_meal_prep_1795300645568",
+    "title": "New Room High-Protein & High-Fiber Meal Prep Protocol",
+    "content": "- Lentil & kale soup base\n- Chickpea high-fiber salads\n- Boiled eggs & Greek yogurt",
+    "type": "plan",
+    "version": 1,
+    "isSuperseded": true,
+    "sourceUrls": [
+      "https://example.com/nutrition"
+    ],
+    "syncToNotion": false,
+    "createdAt": "2026-11-21T22:37:25.568Z",
+    "updatedAt": "2026-11-21T22:37:25.812Z",
+    "supersededAt": "2026-11-21T22:37:25.812Z"
+  },
+  {
+    "id": "mem_vitality_new_room_meal_prep_1795300645568_v2_1795300646042",
+    "domain": "vitality",
+    "key": "new_room_meal_prep_1795300645568",
+    "title": "New Room High-Protein & High-Fiber Meal Prep Protocol v2 (Updated with Grocery List)",
+    "content": "Added tofu, edamame, and glass airtight meal prep containers.",
+    "type": "plan",
+    "version": 2,
+    "isSuperseded": false,
+    "syncToNotion": false,
+    "createdAt": "2026-11-21T22:37:25.812Z",
+    "updatedAt": "2026-11-21T22:37:25.812Z"
+  },
+  {
+    "id": "mem_study_iitm_csd_cache_notes_1795300645568_v1_1795300646604",
+    "domain": "study",
+    "key": "iitm_csd_cache_notes_1795300645568",
+    "title": "Computer Systems Design — Cache Associativity",
+    "content": "Direct mapped vs 4-way set associative cache miss penalty analysis.",
+    "type": "fact",
+    "version": 1,
+    "isSuperseded": false,
+    "syncToNotion": false,
+    "createdAt": "2026-11-21T22:37:26.457Z",
+    "updatedAt": "2026-11-21T22:37:26.457Z"
+  },
+  {
+    "id": "mem_vitality_gemini_casing_test_1795300661114_v1_1795300661768",
+    "domain": "vitality",
+    "key": "gemini_casing_test_1795300661114",
+    "title": "High-Protein Indian Lentil & Dal Soup Recipes",
+    "content": "1. Instant Roasted Lentil Soup Premix\n2. Light Moong & Garlic Dal Soup\n3. Spiced Masoor Dal Soup",
+    "type": "plan",
+    "version": 1,
+    "isSuperseded": false,
+    "sourceUrls": [
+      "https://share.gemini.google/pCgVjFqebHKG"
+    ],
+    "syncToNotion": false,
+    "createdAt": "2026-11-21T22:37:41.115Z",
+    "updatedAt": "2026-11-21T22:37:41.115Z"
+  },
+  {
+    "id": "mem_vitality_sunday_batch_prep_routine_v1_1795300662112",
+    "domain": "vitality",
+    "key": "sunday_batch_prep_routine",
+    "title": "Sunday Batch Prep Routine",
+    "content": "## Sunday Batch Prep Routine\nBoil kala chana, soak rajma, chop cucumbers.",
+    "type": "plan",
+    "version": 1,
+    "isSuperseded": false,
+    "syncToNotion": false,
+    "createdAt": "2026-11-21T22:37:41.928Z",
+    "updatedAt": "2026-11-21T22:37:41.928Z"
   }
 ]

@@ -385,7 +385,9 @@ export default async function handler(req: IncomingMessage, res: ServerResponse)
         case "tools/call": {
           const toolName = params?.name;
           const toolArgs = params?.arguments || {};
+          console.log(`[MCP Tool Executing] ${toolName} args:`, JSON.stringify(toolArgs));
           const toolResult = await executeFabricTool(toolName, toolArgs);
+          console.log(`[MCP Tool Executed] ${toolName} isError:`, Boolean(toolResult.isError));
 
           return {
             jsonrpc: "2.0",

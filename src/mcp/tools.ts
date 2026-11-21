@@ -82,6 +82,11 @@ export const FABRIC_MCP_TOOLS: Tool[] = [
           description:
             "Domain slice to query: 'ops' | 'vitality' | 'study' | 'business' | 'research' | 'core' (optional, omit to search across all domains)",
         },
+        key: {
+          type: "string",
+          description:
+            "Optional programmatic key to look up a specific memory record (e.g. 'new_room_meal_prep', 'indian_protein_soup_recipes')",
+        },
         query: {
           type: "string",
           description: "Keywords or topic to search across title, key, and content",
@@ -108,16 +113,16 @@ export const FABRIC_MCP_TOOLS: Tool[] = [
         domain: {
           type: "string",
           description:
-            "Target domain slice: 'ops' | 'vitality' | 'study' | 'business' | 'research' | 'core'",
+            "Target domain slice: 'ops' | 'vitality' | 'study' | 'business' | 'research' | 'core' (default: vitality)",
         },
         key: {
           type: "string",
           description:
-            "Unique programmatic key for this memory within the domain (e.g. 'new_room_meal_prep', 'voice_ai_stack', 'morning_routine')",
+            "Unique programmatic key for this memory within the domain (optional, auto-derived from title if omitted, e.g. 'new_room_meal_prep')",
         },
         title: {
           type: "string",
-          description: "Human-readable descriptive title for the memory entry",
+          description: "Human-readable descriptive title for the memory entry (optional, auto-derived from content)",
         },
         content: {
           type: "string",
@@ -127,7 +132,7 @@ export const FABRIC_MCP_TOOLS: Tool[] = [
         type: {
           type: "string",
           enum: ["fact", "plan", "research", "commitment"],
-          description: "Memory type category: 'fact' | 'plan' | 'research' | 'commitment'",
+          description: "Memory type category: 'fact' | 'plan' | 'research' | 'commitment' (default: plan)",
         },
         sync_to_notion: {
           type: "boolean",
@@ -140,7 +145,7 @@ export const FABRIC_MCP_TOOLS: Tool[] = [
           description: "Optional list of citation links, web URLs, or reference materials",
         },
       },
-      required: ["domain", "key", "title", "content", "type"],
+      required: ["content"],
     },
   },
 ];
@@ -416,6 +421,16 @@ export const INACTIVE_TOOLS_UNDER_TESTING: Tool[] = [
   },
 ];
 
+function normalizeArgs(args: Record<string, any>): Record<string, any> {
+  const norm: Record<string, any> = {};
+  for (const [k, v] of Object.entries(args || {})) {
+    norm[k] = v;
+    norm[k.toLowerCase()] = v;
+    norm[k.toLowerCase().replace(/[\s_-]+/g, "")] = v;
+  }
+  return norm;
+}
+
 export async function executeFabricTool(name: string, args: Record<string, any> = {}): Promise<{
   content: Array<{ type: string; text: string }>;
   isError?: boolean;
@@ -435,24 +450,37 @@ export async function executeFabricTool(name: string, args: Record<string, any> 
     };
   }
 
+  const norm = normalizeArgs(args);
+
   try {
     // 1. Tool: fabric_memory_read
     if (name === "fabric_memory_read") {
+      const domain = norm.domain ? String(norm.domain).trim() : undefined;
+      const key = norm.key ? String(norm.key).trim() : undefined;
+      const query = (norm.query || norm.q || norm.search || norm.keyword)
+        ? String(norm.query || norm.q || norm.search || norm.keyword).trim()
+        : undefined;
+      const type = norm.type ? String(norm.type).trim() : undefined;
+      const rawLimit = norm.limit;
+      const limit = rawLimit ? Math.min(Math.max(parseInt(String(rawLimit), 10) || 10, 1), 50) : 10;
+
       const records = await readMemoryRecords({
-        domain: args.domain,
-        query: args.query,
-        type: args.type,
-        limit: args.limit,
+        domain,
+        key,
+        query,
+        type,
+        limit,
       });
 
       if (records.length === 0) {
-        const domainMsg = args.domain ? ` in domain '${args.domain}'` : "";
-        const queryMsg = args.query ? ` matching '${args.query}'` : "";
+        const domainMsg = domain ? ` in domain '${domain}'` : "";
+        const keyMsg = key ? ` with key '${key}'` : "";
+        const queryMsg = query ? ` matching '${query}'` : "";
         return {
           content: [
             {
               type: "text",
-              text: `No active memory records found${domainMsg}${queryMsg}. You can save a memory or plan using 'fabric_memory_write'.`,
+              text: `No active memory records found${domainMsg}${keyMsg}${queryMsg}. You can save a memory or plan using 'fabric_memory_write'.`,
             },
           ],
         };
@@ -460,7 +488,7 @@ export async function executeFabricTool(name: string, args: Record<string, any> 
 
       const formatted = records.map((r, idx) => {
         let itemText = `### ${idx + 1}. [${r.domain.toUpperCase()}] ${r.title}\n`;
-        itemText += `* **Key**: \`${r.key}\` | **Type**: \`${r.type}\` | **Version**: \`v${r.version}\`\n`;
+        textItem: itemText += `* **Key**: \`${r.key}\` | **Type**: \`${r.type}\` | **Version**: \`v${r.version}\`\n`;
         itemText += `* **Updated**: \`${r.updatedAt || r.createdAt}\`\n`;
         if (r.notionUrl) {
           itemText += `* **📑 Notion Card**: [Open in Human Vault](${r.notionUrl})\n`;
@@ -480,28 +508,54 @@ export async function executeFabricTool(name: string, args: Record<string, any> 
 
     // 2. Tool: fabric_memory_write
     if (name === "fabric_memory_write") {
-      const { domain, key, title, content, type, sync_to_notion, source_urls } = args;
+      const domain = String(norm.domain || "vitality").trim();
+      const rawContent = norm.content || norm.text || norm.plan || norm.body || norm.notes || "";
+      const content = String(rawContent).trim();
 
-      if (!domain || !key || !title || !content || !type) {
+      if (!content) {
         return {
           content: [
             {
               type: "text",
-              text: `❌ Missing required arguments for 'fabric_memory_write'. Required: domain, key, title, content, type.`,
+              text: `❌ Missing content to save for 'fabric_memory_write'. Please provide the content or plan text.`,
             },
           ],
           isError: true,
         };
       }
 
+      let title = String(norm.title || norm.name || "").trim();
+      if (!title) {
+        const firstLine = content.split("\n")[0].replace(/^[#*-\s]+/, "").slice(0, 80).trim();
+        title = firstLine || `${domain.toUpperCase()} Plan`;
+      }
+
+      let key = String(norm.key || "").trim();
+      if (!key) {
+        key = title.toLowerCase().replace(/[^a-z0-9]+/g, "_").slice(0, 40) || `mem_${Date.now()}`;
+      }
+
+      let type = String(norm.type || "").toLowerCase().trim();
+      if (!type || !["fact", "plan", "research", "commitment"].includes(type)) {
+        type = content.toLowerCase().includes("plan") || content.toLowerCase().includes("prep") ? "plan" : "fact";
+      }
+
+      const sync_to_notion = Boolean(norm.synctonotion ?? norm.sync_to_notion ?? false);
+      const rawSources = norm.sourceurls ?? norm.source_urls;
+      const source_urls = Array.isArray(rawSources)
+        ? rawSources
+        : typeof rawSources === "string"
+        ? [rawSources]
+        : undefined;
+
       const res = await writeMemoryRecord({
-        domain: String(domain),
-        key: String(key),
-        title: String(title),
-        content: String(content),
-        type: String(type),
-        sync_to_notion: Boolean(sync_to_notion),
-        source_urls: Array.isArray(source_urls) ? source_urls : undefined,
+        domain,
+        key,
+        title,
+        content,
+        type,
+        sync_to_notion,
+        source_urls,
       });
 
       const r = res.record;
@@ -527,11 +581,12 @@ export async function executeFabricTool(name: string, args: Record<string, any> 
     }
 
     // 3. Tool: fabric_search_knowledge
-    const query = String(args.query || "");
-    const limit = typeof args.limit === "number" ? Math.min(args.limit, 25) : 8;
-    const categoryFilter = args.category ? String(args.category).toLowerCase() : undefined;
+    const query = String(norm.query || norm.q || norm.search || norm.topic || norm.keywords || "").trim();
+    const rawLimit = norm.limit;
+    const limit = rawLimit ? Math.min(Math.max(parseInt(String(rawLimit), 10) || 8, 1), 25) : 8;
+    const categoryFilter = norm.category ? String(norm.category).toLowerCase().trim() : undefined;
 
-    const result = await searchGraph(query, limit * 2);
+    const result = await searchGraph(query || "vitality focus systems", limit * 2);
     let nodes = result.nodes || [];
 
     if (categoryFilter) {
