@@ -30,6 +30,8 @@ export interface MemoryRecord {
   version: number;
   isSuperseded: boolean;
   supersededAt?: string;
+  isDeleted?: boolean;
+  deletedAt?: string;
   sourceUrls?: string[];
   syncToNotion?: boolean;
   notionUrl?: string;
@@ -44,6 +46,8 @@ export interface WriteMemoryParams {
   title?: string;
   content: string;
   type?: MemoryType;
+  action?: "write" | "delete" | "archive" | string;
+  delete?: boolean;
   sync_to_notion?: boolean;
   source_urls?: string[];
 }
@@ -292,8 +296,79 @@ export async function writeMemoryRecord(params: WriteMemoryParams): Promise<{
 }
 
 /**
+ * Delete / Archive a memory record by (domain + key).
+ * Performs soft delete by default (isDeleted: true, isSuperseded: true)
+ * or hard delete if specified.
+ */
+export async function deleteMemoryRecord(params: {
+  domain?: string;
+  key: string;
+  hardDelete?: boolean;
+}): Promise<{ deleted: boolean; count: number; domain: string; key: string }> {
+  const domain = normalizeDomain(params.domain || "vitality");
+  const key = normalizeKey(params.key);
+  const now = new Date().toISOString();
+  let count = 0;
+
+  // 1. Local records update
+  let localRecords = await loadLocalMemories();
+  if (params.hardDelete) {
+    const prevLen = localRecords.length;
+    localRecords = localRecords.filter((r) => !(r.domain === domain && r.key === key));
+    count = prevLen - localRecords.length;
+  } else {
+    localRecords = localRecords.map((r) => {
+      if (r.domain === domain && r.key === key && !r.isDeleted) {
+        count++;
+        return {
+          ...r,
+          isDeleted: true,
+          isSuperseded: true,
+          deletedAt: now,
+          updatedAt: now,
+        };
+      }
+      return r;
+    });
+  }
+  await saveLocalMemories(localRecords);
+
+  // 2. Firestore records update
+  if (db) {
+    try {
+      const snap = await db
+        .collection(FIRESTORE_COLLECTION)
+        .where("domain", "==", domain)
+        .where("key", "==", key)
+        .get();
+
+      if (!snap.empty) {
+        const batch = db.batch();
+        snap.forEach((doc) => {
+          if (params.hardDelete) {
+            batch.delete(doc.ref);
+          } else {
+            batch.update(doc.ref, {
+              isDeleted: true,
+              isSuperseded: true,
+              deletedAt: now,
+              updatedAt: now,
+            });
+          }
+        });
+        await batch.commit();
+      }
+    } catch (err: any) {
+      console.warn("[MemoryStore] Firestore delete error:", err?.message);
+    }
+  }
+
+  return { deleted: true, count, domain, key };
+}
+
+/**
  * Read memory records with optional domain, type, query filtering.
- * Returns only active (non-superseded) records by default.
+ * Returns only active (non-superseded, non-deleted) records by default.
  */
 export async function readMemoryRecords(filter: ReadMemoryFilter = {}): Promise<MemoryRecord[]> {
   const domain = filter.domain ? normalizeDomain(filter.domain) : undefined;
@@ -342,6 +417,7 @@ export async function readMemoryRecords(filter: ReadMemoryFilter = {}): Promise<
 
   // Apply filters
   let filtered = records.filter((r) => {
+    if (r.isDeleted) return false;
     if (!includeSuperseded && r.isSuperseded) return false;
     if (domain && r.domain !== domain) return false;
     if (targetKey && r.key !== targetKey) return false;

@@ -50,4 +50,39 @@ describe("Gemini Natural Language & Casing Resilience QC Suite", () => {
     expect(result.isError).toBeFalsy();
     expect(result.content[0].text).toContain("Found");
   });
+
+  it("5. Supports Delete action in fabric_memory_write for full CRUD control", async () => {
+    const delKey = `crud_del_test_${Date.now()}`;
+    // C - Create
+    await executeFabricTool("fabric_memory_write", {
+      domain: "vitality",
+      key: delKey,
+      title: "Temporary Meal Prep Note",
+      content: "Temporary note to test delete action.",
+      type: "plan",
+    });
+
+    // R - Read
+    const read1 = await executeFabricTool("fabric_memory_read", {
+      domain: "vitality",
+      key: delKey,
+    });
+    expect(read1.content[0].text).toContain("Temporary Meal Prep Note");
+
+    // D - Delete
+    const delRes = await executeFabricTool("fabric_memory_write", {
+      action: "delete",
+      domain: "vitality",
+      key: delKey,
+    });
+    expect(delRes.isError).toBeFalsy();
+    expect(delRes.content[0].text).toContain("Fabric Memory Deleted Successfully");
+
+    // Verify it is no longer returned in active memory read
+    const read2 = await executeFabricTool("fabric_memory_read", {
+      domain: "vitality",
+      key: delKey,
+    });
+    expect(read2.content[0].text).toContain("No active memory records found");
+  });
 });

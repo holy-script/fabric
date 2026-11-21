@@ -103,4 +103,28 @@ describe("Fabric OS — Working State Memory (RAM vs Disk) & Deduplication Suite
     const vitalityRecords = await readMemoryRecords({ domain: "vitality" });
     expect(vitalityRecords.some((r) => r.key === CSD_KEY)).toBe(false);
   });
+
+  it("6. Deletes/archives a memory record and removes it from active queries", async () => {
+    const toDeleteKey = `temp_delete_${Date.now()}`;
+    await writeMemoryRecord({
+      domain: "ops",
+      key: toDeleteKey,
+      title: "Temporary Docker Cleanup Task",
+      content: "Run docker system prune -af to clear cache.",
+      type: "plan",
+    });
+
+    // Verify it is readable
+    const before = await readMemoryRecords({ domain: "ops", key: toDeleteKey });
+    expect(before.length).toBe(1);
+
+    // Delete it
+    const { deleteMemoryRecord } = await import("../src/db/memory.js");
+    const delResult = await deleteMemoryRecord({ domain: "ops", key: toDeleteKey });
+    expect(delResult.deleted).toBe(true);
+
+    // Verify it is no longer returned in active records
+    const after = await readMemoryRecords({ domain: "ops", key: toDeleteKey });
+    expect(after.length).toBe(0);
+  });
 });

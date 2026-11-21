@@ -24,7 +24,7 @@ import { searchWeb, type WebSearchResult } from "../services/websearch.js";
 import { defaultCalendarService, type CalendarEventCategory } from "../services/calendar.js";
 import { defaultCalendarNotionBridge } from "../services/calendar-notion-sync.js";
 import { getDeepResearchAdapter, runDeepResearch } from "../browser/tool.js";
-import { readMemoryRecords, writeMemoryRecord, type MemoryDomain, type MemoryType } from "../db/memory.js";
+import { readMemoryRecords, writeMemoryRecord, deleteMemoryRecord, type MemoryDomain, type MemoryType } from "../db/memory.js";
 
 const DEFAULT_USER_ID = process.env.TELEGRAM_USER_ID || "1131646846";
 const VAULT_TRACKER_FILE = path.resolve(process.cwd(), ".telegram_vault_tracker.json");
@@ -106,10 +106,15 @@ export const FABRIC_MCP_TOOLS: Tool[] = [
   {
     name: "fabric_memory_write",
     description:
-      "Save or update an atomic memory record, active plan, commitment, or research brief in Fabric OS working memory. Upserts by domain + key: automatically marks previous versions for that key as superseded, incrementing version and preventing duplicate bloat. Optionally syncs deep research or finalized plans to Notion Human Vault.",
+      "Save, update, or delete an atomic memory record in Fabric OS working memory. Supports full CRUD controls: Create (new key), Update (upserts existing key, automatically superseding previous version to prevent memory duplicates), and Delete (action: 'delete', archives and removes record from active memory). Optionally syncs deep research or finalized plans to Notion Human Vault.",
     inputSchema: {
       type: "object",
       properties: {
+        action: {
+          type: "string",
+          enum: ["write", "delete", "archive"],
+          description: "CRUD action: 'write' (default, create or update) | 'delete' (archive/remove record from active memory)",
+        },
         domain: {
           type: "string",
           description:
@@ -118,7 +123,7 @@ export const FABRIC_MCP_TOOLS: Tool[] = [
         key: {
           type: "string",
           description:
-            "Unique programmatic key for this memory within the domain (optional, auto-derived from title if omitted, e.g. 'new_room_meal_prep')",
+            "Programmatic key for this memory within the domain (required for delete; auto-derived from title if omitted during write)",
         },
         title: {
           type: "string",
@@ -127,7 +132,7 @@ export const FABRIC_MCP_TOOLS: Tool[] = [
         content: {
           type: "string",
           description:
-            "The full markdown content, structured plan, key facts, recipe list, or research synthesis",
+            "The full markdown content, structured plan, key facts, recipe list, or research synthesis (required for write; omit for delete)",
         },
         type: {
           type: "string",
@@ -145,7 +150,6 @@ export const FABRIC_MCP_TOOLS: Tool[] = [
           description: "Optional list of citation links, web URLs, or reference materials",
         },
       },
-      required: ["content"],
     },
   },
 ];
@@ -508,6 +512,43 @@ export async function executeFabricTool(name: string, args: Record<string, any> 
 
     // 2. Tool: fabric_memory_write
     if (name === "fabric_memory_write") {
+      const isDelete =
+        norm.action === "delete" ||
+        norm.action === "archive" ||
+        norm.delete === true ||
+        norm.operation === "delete";
+
+      if (isDelete) {
+        const domain = String(norm.domain || "vitality").trim();
+        const key = String(norm.key || "").trim();
+        if (!key) {
+          return {
+            content: [
+              {
+                type: "text",
+                text: `❌ Missing required 'key' to delete from fabric_memory. Example: { action: "delete", key: "new_room_meal_prep", domain: "vitality" }`,
+              },
+            ],
+            isError: true,
+          };
+        }
+
+        const delRes = await deleteMemoryRecord({
+          domain,
+          key,
+          hardDelete: Boolean(norm.harddelete ?? norm.hard_delete),
+        });
+
+        return {
+          content: [
+            {
+              type: "text",
+              text: `🗑️ **Fabric Memory Deleted Successfully**\n\n* **Domain**: \`${delRes.domain}\`\n* **Key**: \`${delRes.key}\`\n* **Status**: Removed from active working memory (archived).\n\nTo restore or create a new entry for this key, simply call \`fabric_memory_write\` with new content.`,
+            },
+          ],
+        };
+      }
+
       const domain = String(norm.domain || "vitality").trim();
       const rawContent = norm.content || norm.text || norm.plan || norm.body || norm.notes || "";
       const content = String(rawContent).trim();
