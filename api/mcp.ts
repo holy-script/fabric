@@ -126,8 +126,9 @@ export default async function handler(req: IncomingMessage, res: ServerResponse)
         authorization_endpoint: `${proto}://${host}/api/mcp?action=authorize`,
         token_endpoint: `${proto}://${host}/api/mcp?action=token`,
         response_types_supported: ["code", "token"],
-        grant_types_supported: ["client_credentials", "authorization_code"],
+        grant_types_supported: ["client_credentials", "authorization_code", "refresh_token"],
         token_endpoint_auth_methods_supported: ["client_secret_basic", "client_secret_post"],
+        scopes_supported: ["mcp:tools", "offline_access"],
       })
     );
     return;
@@ -189,6 +190,8 @@ export default async function handler(req: IncomingMessage, res: ServerResponse)
     const clientId = parsedBody.client_id || basic.clientId || url.searchParams.get("client_id");
     const clientSecret = parsedBody.client_secret || basic.clientSecret || url.searchParams.get("client_secret");
     const code = parsedBody.code || url.searchParams.get("code");
+    const refreshTokenInput = parsedBody.refresh_token || url.searchParams.get("refresh_token");
+    const grantType = parsedBody.grant_type || url.searchParams.get("grant_type");
 
     let isAuthorized = false;
     let subjectId = EXPECTED_CLIENT_ID;
@@ -208,13 +211,22 @@ export default async function handler(req: IncomingMessage, res: ServerResponse)
       }
     }
 
+    // Option C: Refresh Token grant (stateless verification)
+    if (!isAuthorized && (grantType === "refresh_token" || refreshTokenInput)) {
+      const refreshCheck = verifyJwt(refreshTokenInput || "", JWT_SIGNING_SECRET);
+      if (refreshCheck.valid && (refreshCheck.payload?.type === "refresh_token" || refreshCheck.payload?.type === "access_token")) {
+        isAuthorized = true;
+        subjectId = refreshCheck.payload.sub || EXPECTED_CLIENT_ID;
+      }
+    }
+
     if (!isAuthorized) {
       res.statusCode = 401;
       res.setHeader("Content-Type", "application/json");
       res.end(
         JSON.stringify({
           error: "invalid_client",
-          error_description: "Invalid Client ID, Client Secret, or Authorization Code",
+          error_description: "Invalid Client ID, Client Secret, Authorization Code, or Refresh Token",
         })
       );
       return;
@@ -225,7 +237,18 @@ export default async function handler(req: IncomingMessage, res: ServerResponse)
       {
         sub: subjectId,
         type: "access_token",
-        scope: "mcp:tools",
+        scope: "mcp:tools offline_access",
+      },
+      JWT_SIGNING_SECRET
+    );
+
+    // Mint stateless signed refresh token valid for 30 days (Google Account Linking requirement)
+    const refreshToken = mintJwt(
+      {
+        sub: subjectId,
+        type: "refresh_token",
+        scope: "mcp:tools offline_access",
+        exp: Math.floor(Date.now() / 1000) + 30 * 86400,
       },
       JWT_SIGNING_SECRET
     );
@@ -235,9 +258,10 @@ export default async function handler(req: IncomingMessage, res: ServerResponse)
     res.end(
       JSON.stringify({
         access_token: accessToken,
+        refresh_token: refreshToken,
         token_type: "Bearer",
         expires_in: 86400,
-        scope: "mcp:tools",
+        scope: "mcp:tools offline_access",
       })
     );
     return;

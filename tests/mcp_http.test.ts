@@ -107,6 +107,7 @@ describe("Fabric OS — Public HTTP/SSE MCP Server & OAuth Gateway QC Suite", ()
     expect(res.statusCode).toBe(200);
     const json = JSON.parse(res.body);
     expect(json.access_token).toBeDefined();
+    expect(json.refresh_token).toBeDefined();
     expect(json.token_type).toBe("Bearer");
     expect(json.expires_in).toBe(86400);
 
@@ -114,6 +115,30 @@ describe("Fabric OS — Public HTTP/SSE MCP Server & OAuth Gateway QC Suite", ()
     mintedJwtToken = json.access_token;
     // Verify it has 3 parts (header.payload.signature)
     expect(mintedJwtToken.split(".").length).toBe(3);
+    expect(json.refresh_token.split(".").length).toBe(3);
+  });
+
+  it("4b. Refreshes access token via grant_type=refresh_token", async () => {
+    const { req: tokenReq, res: tokenRes } = createMockHttpReqRes({
+      method: "POST",
+      url: "/api/mcp?action=token",
+      headers: { "content-type": "application/x-www-form-urlencoded" },
+      body: `grant_type=client_credentials&client_id=${TEST_CLIENT_ID}&client_secret=${TEST_CLIENT_SECRET}`,
+    });
+    await handler(tokenReq, tokenRes);
+    const initial = JSON.parse(tokenRes.body);
+
+    const { req: refReq, res: refRes } = createMockHttpReqRes({
+      method: "POST",
+      url: "/api/mcp?action=token",
+      headers: { "content-type": "application/x-www-form-urlencoded" },
+      body: `grant_type=refresh_token&refresh_token=${initial.refresh_token}`,
+    });
+    await handler(refReq, refRes);
+    expect(refRes.statusCode).toBe(200);
+    const refreshed = JSON.parse(refRes.body);
+    expect(refreshed.access_token).toBeDefined();
+    expect(refreshed.access_token.split(".").length).toBe(3);
   });
 
   it("5. Authenticates successfully with the minted stateless JWT Bearer token", async () => {
