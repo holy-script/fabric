@@ -3,6 +3,8 @@ import crypto from "crypto";
 import { FABRIC_MCP_TOOLS, executeFabricTool } from "../src/mcp/tools.js";
 import { mintJwt, verifyJwt } from "../src/auth/jwt.js";
 
+export const maxDuration = 60;
+
 // Configurable Credentials
 const EXPECTED_CLIENT_ID = process.env.MCP_CLIENT_ID || "fabric-gemini";
 const EXPECTED_CLIENT_SECRET = process.env.MCP_CLIENT_SECRET || "fabric_mcp_sec_99a8b7c6";
@@ -94,6 +96,12 @@ export default async function handler(req: IncomingMessage, res: ServerResponse)
   res.setHeader("Access-Control-Expose-Headers", "mcp-session-id, Content-Type");
 
   if (req.method === "OPTIONS") {
+    res.statusCode = 204;
+    res.end();
+    return;
+  }
+
+  if (req.method === "DELETE") {
     res.statusCode = 204;
     res.end();
     return;
@@ -272,13 +280,35 @@ export default async function handler(req: IncomingMessage, res: ServerResponse)
       res.setHeader("Content-Type", "text/event-stream; charset=utf-8");
       res.setHeader("Cache-Control", "no-cache, no-transform");
       res.setHeader("Connection", "keep-alive");
+      res.setHeader("Access-Control-Allow-Origin", "*");
       res.setHeader("mcp-session-id", sessionId);
 
-      // Standard MCP SSE initial event
-      const endpointUri = `/api/mcp?sessionId=${sessionId}`;
+      // Standard MCP SSE initial event (provide full URL containing /api/mcp?sessionId=)
+      const endpointUri = `${proto}://${host}/api/mcp?sessionId=${sessionId}`;
       res.write(`event: endpoint\ndata: ${endpointUri}\n\n`);
       res.write(`: keep-alive (session ${sessionId})\n\n`);
-      res.end();
+
+      // Keep connection open with a heartbeat interval (prevents EventSource timeout)
+      const pingInterval = setInterval(() => {
+        try {
+          res.write(`: keep-alive\n\n`);
+        } catch {
+          clearInterval(pingInterval);
+        }
+      }, 10000);
+
+      if (typeof pingInterval.unref === "function") {
+        pingInterval.unref();
+      }
+
+      req.on?.("close", () => {
+        clearInterval(pingInterval);
+      });
+
+      req.on?.("error", () => {
+        clearInterval(pingInterval);
+      });
+
       return;
     }
 
@@ -383,7 +413,8 @@ export default async function handler(req: IncomingMessage, res: ServerResponse)
         }
 
         case "tools/call": {
-          const toolName = params?.name;
+          const rawToolName = String(params?.name || "").trim();
+          const toolName = rawToolName.toLowerCase().replace(/[\s-]+/g, "_");
           const toolArgs = params?.arguments || {};
           console.log(`[MCP Tool Executing] ${toolName} args:`, JSON.stringify(toolArgs));
           const toolResult = await executeFabricTool(toolName, toolArgs);
