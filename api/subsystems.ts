@@ -36,6 +36,7 @@ import {
   type SubsystemState,
   type SubsystemRegistryOptions,
 } from "../src/services/registry.js";
+import antigravityHandler from "../src/handlers/antigravity.js";
 
 function parseJsonBody(req: IncomingMessage): Promise<any> {
   return new Promise((resolve, reject) => {
@@ -75,6 +76,12 @@ export default async function handler(
   req: IncomingMessage,
   res: ServerResponse
 ): Promise<void> {
+  const rawUrl = req.url || "";
+  const parsedUrl = new URL(rawUrl, "http://localhost");
+  if (parsedUrl.pathname.includes("/antigravity") || parsedUrl.searchParams.get("type") === "antigravity") {
+    return antigravityHandler(req, res);
+  }
+
   // CORS Preflight
   if (req.method === "OPTIONS") {
     res.writeHead(204, {

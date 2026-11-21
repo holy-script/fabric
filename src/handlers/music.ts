@@ -9,17 +9,18 @@ import {
   updateSongContext,
   addSongToPlaylist,
   removeSongFromPlaylist,
-} from "../../src/music/store.js";
-import { generateDynamicMix } from "../../src/music/mixer.js";
-import { extractMetadata, createDefaultSong } from "../../src/music/extractor.js";
-import type { MixGenerationOptions, SongContext } from "../../src/music/types.js";
+  processClientSync,
+} from "../music/store.js";
+import { generateDynamicMix } from "../music/mixer.js";
+import { extractMetadata, createDefaultSong } from "../music/extractor.js";
+import type { MixGenerationOptions, SongContext, SyncPayload } from "../music/types.js";
 
 function parseJsonBody(req: IncomingMessage): Promise<any> {
   return new Promise((resolve, reject) => {
     let body = "";
     req.on("data", (chunk) => {
       body += chunk;
-      if (body.length > 5 * 1024 * 1024) reject(new Error("Payload too large"));
+      if (body.length > 10 * 1024 * 1024) reject(new Error("Payload too large"));
     });
     req.on("end", () => {
       if (!body.trim()) return resolve({});
@@ -39,13 +40,52 @@ function sendJson(res: ServerResponse, statusCode: number, data: any): void {
     "Content-Type": "application/json",
     "Access-Control-Allow-Origin": "*",
     "Access-Control-Allow-Methods": "GET, POST, PATCH, DELETE, OPTIONS",
-    "Access-Control-Allow-Headers": "Content-Type, Authorization",
+    "Access-Control-Allow-Headers": "Content-Type, Authorization, X-Client-Version, X-Device-Id",
     "Content-Length": Buffer.byteLength(jsonStr),
   });
   res.end(jsonStr);
 }
 
-export default async function handler(req: IncomingMessage, res: ServerResponse): Promise<void> {
+export async function syncHandler(req: IncomingMessage, res: ServerResponse): Promise<void> {
+  if (req.method === "OPTIONS") {
+    res.writeHead(200, {
+      "Access-Control-Allow-Origin": "*",
+      "Access-Control-Allow-Methods": "GET, POST, OPTIONS",
+      "Access-Control-Allow-Headers": "Content-Type, Authorization, X-Client-Version, X-Device-Id",
+    });
+    res.end();
+    return;
+  }
+
+  if (req.method !== "POST") {
+    sendJson(res, 405, { error: "Method not allowed. Use POST." });
+    return;
+  }
+
+  try {
+    const body = await parseJsonBody(req);
+    const payload: SyncPayload = {
+      deviceId: body.deviceId || "unknown_device",
+      clientVersion: Number(body.clientVersion) || 1,
+      lastSyncTimestamp: Number(body.lastSyncTimestamp) || 0,
+      mutations: Array.isArray(body.mutations) ? body.mutations : [],
+    };
+
+    const result = await processClientSync(payload);
+    sendJson(res, 200, {
+      status: "success",
+      ...result,
+    });
+  } catch (err: any) {
+    console.error("[api/music/sync] Error during sync:", err);
+    sendJson(res, 500, {
+      status: "error",
+      message: err?.message || "Internal server error during music sync",
+    });
+  }
+}
+
+export async function musicApiHandler(req: IncomingMessage, res: ServerResponse): Promise<void> {
   if (req.method === "OPTIONS") {
     res.writeHead(200, {
       "Access-Control-Allow-Origin": "*",
@@ -178,4 +218,3 @@ export default async function handler(req: IncomingMessage, res: ServerResponse)
     sendJson(res, 500, { error: err?.message || "Internal server error" });
   }
 }
-

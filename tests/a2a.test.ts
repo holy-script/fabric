@@ -1,5 +1,5 @@
 import { describe, test, expect } from "bun:test";
-import handler from "../api/a2a.js";
+import handler from "../src/handlers/a2a.js";
 import { EventEmitter } from "events";
 
 function createMockReqRes(method: string, url: string, body?: any) {

@@ -1,0 +1,106 @@
+import { describe, it, expect, beforeEach } from "bun:test";
+import fs from "fs";
+import path from "path";
+import {
+  writeMemoryRecord,
+  readMemoryRecords,
+  loadLocalMemories,
+  saveLocalMemories,
+  type MemoryRecord,
+} from "../src/db/memory.js";
+
+const TEST_MEMORY_FILE = path.resolve(process.cwd(), "data/memory/records.json");
+
+describe("Fabric OS — Working State Memory (RAM vs Disk) & Deduplication Suite", () => {
+  const TEST_KEY = `new_room_meal_prep_${Date.now()}`;
+  const CSD_KEY = `iitm_csd_cache_notes_${Date.now()}`;
+  let originalMemories: MemoryRecord[] = [];
+
+  beforeEach(async () => {
+    // Preserve any existing records, but isolate tests
+    originalMemories = await loadLocalMemories();
+  });
+
+  it("1. Writes initial atomic memory record with version 1", async () => {
+    const res = await writeMemoryRecord({
+      domain: "vitality",
+      key: TEST_KEY,
+      title: "New Room High-Protein & High-Fiber Meal Prep Protocol",
+      content: "- Lentil & kale soup base\n- Chickpea high-fiber salads\n- Boiled eggs & Greek yogurt",
+      type: "plan",
+      source_urls: ["https://example.com/nutrition"],
+    });
+
+    expect(res.record).toBeDefined();
+    expect(res.record.domain).toBe("vitality");
+    expect(res.record.key).toBe(TEST_KEY);
+    expect(res.record.version).toBe(1);
+    expect(res.record.isSuperseded).toBe(false);
+    expect(res.supersededPrevious).toBe(false);
+  });
+
+  it("2. Supersedes existing active record on same (domain, key) and increments version to 2", async () => {
+    // Write an updated plan for the exact same domain + key
+    const res2 = await writeMemoryRecord({
+      domain: "vitality",
+      key: TEST_KEY,
+      title: "New Room High-Protein & High-Fiber Meal Prep Protocol v2 (Updated with Grocery List)",
+      content: "Added tofu, edamame, and glass airtight meal prep containers.",
+      type: "plan",
+    });
+
+    expect(res2.record.version).toBe(2);
+    expect(res2.record.isSuperseded).toBe(false);
+    expect(res2.supersededPrevious).toBe(true);
+    expect(res2.previousVersion).toBe(1);
+
+    // Verify local storage has 2 records, but only v2 is active
+    const all = await loadLocalMemories();
+    const matches = all.filter((r) => r.domain === "vitality" && r.key === TEST_KEY);
+    expect(matches.length).toBe(2);
+
+    const v1 = matches.find((r) => r.version === 1);
+    const v2 = matches.find((r) => r.version === 2);
+
+    expect(v1?.isSuperseded).toBe(true);
+    expect(v1?.supersededAt).toBeDefined();
+    expect(v2?.isSuperseded).toBe(false);
+  });
+
+  it("3. readMemoryRecords returns only active records, filtering out superseded ones", async () => {
+    const activePlans = await readMemoryRecords({
+      domain: "vitality",
+      type: "plan",
+    });
+
+    const matching = activePlans.filter((r) => r.key === TEST_KEY);
+    expect(matching.length).toBe(1);
+    expect(matching[0].version).toBe(2);
+    expect(matching[0].content).toContain("airtight meal prep containers");
+  });
+
+  it("4. Filters correctly by query keywords across content and title", async () => {
+    const results = await readMemoryRecords({
+      query: "edamame",
+    });
+
+    expect(results.length).toBeGreaterThanOrEqual(1);
+    expect(results.some((r) => r.key === TEST_KEY)).toBe(true);
+  });
+
+  it("5. Supports multiple domains (ops, study, business, research, vitality, core)", async () => {
+    await writeMemoryRecord({
+      domain: "study",
+      key: CSD_KEY,
+      title: "Computer Systems Design — Cache Associativity",
+      content: "Direct mapped vs 4-way set associative cache miss penalty analysis.",
+      type: "fact",
+    });
+
+    const studyRecords = await readMemoryRecords({ domain: "study" });
+    expect(studyRecords.some((r) => r.key === CSD_KEY)).toBe(true);
+
+    const vitalityRecords = await readMemoryRecords({ domain: "vitality" });
+    expect(vitalityRecords.some((r) => r.key === CSD_KEY)).toBe(false);
+  });
+});

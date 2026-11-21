@@ -5,11 +5,11 @@
  * with persistent session profile in ~/.fabric/browser_profile.
  */
 
-import puppeteer, {
-  type Browser,
-  type Page,
-  type PuppeteerLifeCycleEvent,
-  type ScreenshotOptions as PuppeteerScreenshotOptions,
+import type {
+  Browser,
+  Page,
+  PuppeteerLifeCycleEvent,
+  ScreenshotOptions as PuppeteerScreenshotOptions,
 } from "puppeteer-core";
 import path from "path";
 import os from "os";
@@ -122,6 +122,9 @@ export class BrowserDriver {
 
     const { debuggingPort, userDataDir, executablePath, headless, viewport, extraArgs } =
       this.config;
+
+    const puppeteerModule = await import("puppeteer-core");
+    const puppeteer = puppeteerModule.default || puppeteerModule;
 
     // 1. Try connecting to existing remote debugging endpoint
     try {

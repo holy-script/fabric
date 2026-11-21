@@ -708,3 +708,196 @@ export async function exportSentinelReconToNotion(
       `https://notion.so/${entryId.replace(/-/g, "")}`,
   };
 }
+
+/**
+ * Exports a memory record, plan, or research brief to Notion under "Fabric Memory & Research Vault".
+ */
+export async function exportMemoryToNotion(params: {
+  domain: string;
+  key: string;
+  title: string;
+  content: string;
+  type: string;
+  version: number;
+  sourceUrls?: string[];
+}): Promise<{ id: string; url: string }> {
+  if (!isNotionConfigured()) {
+    throw new Error("Notion is not configured. Missing NOTION_API_KEY or NOTION_DATABASE_ID.");
+  }
+
+  const fabricParentId = await getFabricOSPageId();
+  const domainUpper = params.domain.toUpperCase();
+
+  // 1. Locate or create "Fabric Memory & Research Vault" parent page under Fabric OS
+  const fabricChildrenRes = await fetch(
+    `https://api.notion.com/v1/blocks/${fabricParentId}/children`,
+    {
+      headers: getNotionHeaders(),
+    }
+  );
+
+  let memoryParentId: string | null = null;
+  if (fabricChildrenRes.ok) {
+    const data = (await fabricChildrenRes.json()) as any;
+    const existing = data.results?.find(
+      (b: any) =>
+        b.type === "child_page" &&
+        b.child_page?.title?.toLowerCase().includes("memory & research")
+    );
+    if (existing?.id) {
+      memoryParentId = existing.id;
+    }
+  }
+
+  if (!memoryParentId) {
+    const createParentRes = await fetch("https://api.notion.com/v1/pages", {
+      method: "POST",
+      headers: getNotionHeaders(),
+      body: JSON.stringify({
+        parent: { page_id: fabricParentId },
+        icon: { type: "emoji", emoji: "🧠" },
+        properties: {
+          title: {
+            title: [
+              {
+                type: "text",
+                text: { content: "Fabric Memory & Research Vault" },
+              },
+            ],
+          },
+        },
+        children: [
+          {
+            object: "block",
+            type: "callout",
+            callout: {
+              icon: { type: "emoji", emoji: "🧠" },
+              color: "purple_background",
+              rich_text: toRichText(
+                "Human Vault (Disk) — High-agency research briefs, finalized plans, and synthesized commitments exported from Fabric OS working memory."
+              ),
+            },
+          },
+          {
+            object: "block",
+            type: "divider",
+            divider: {},
+          },
+        ],
+      }),
+    });
+
+    if (!createParentRes.ok) {
+      const errText = await createParentRes.text();
+      throw new Error(`Failed to create Memory & Research parent page: ${errText}`);
+    }
+
+    const createdMemoryPage = (await createParentRes.json()) as any;
+    memoryParentId = createdMemoryPage.id;
+  }
+
+  // 2. Build Notion blocks for the memory record
+  const domainEmojis: Record<string, string> = {
+    vitality: "🥗",
+    ops: "⚡",
+    study: "📚",
+    business: "💼",
+    research: "🔬",
+    core: "🏛️",
+  };
+  const emoji = domainEmojis[params.domain.toLowerCase()] || "📌";
+
+  const blocks: any[] = [
+    {
+      object: "block",
+      type: "callout",
+      callout: {
+        icon: { type: "emoji", emoji },
+        color: "gray_background",
+        rich_text: toRichText(
+          `*DOMAIN*: ${domainUpper}  |  *KEY*: \`${params.key}\`  |  *TYPE*: ${params.type.toUpperCase()}  |  *VERSION*: v${params.version}\n` +
+          `Last Synced: ${new Date().toISOString()}`
+        ),
+      },
+    },
+    {
+      object: "block",
+      type: "divider",
+      divider: {},
+    },
+  ];
+
+  const parsedContentBlocks = parseMarkdownToBlocks(params.content);
+  blocks.push(...parsedContentBlocks);
+
+  if (params.sourceUrls && params.sourceUrls.length > 0) {
+    blocks.push({
+      object: "block",
+      type: "heading_3",
+      heading_3: {
+        rich_text: [{ type: "text", text: { content: "Source URLs & Citations" } }],
+      },
+    });
+    for (const url of params.sourceUrls) {
+      blocks.push({
+        object: "block",
+        type: "bulleted_list_item",
+        bulleted_list_item: {
+          rich_text: [
+            {
+              type: "text",
+              text: { content: url, link: { url } },
+            },
+          ],
+        },
+      });
+    }
+  }
+
+  // 3. Create the child page in Notion
+  const pageTitle = `[${domainUpper}] ${params.title} (v${params.version})`;
+  const initialBlocks = blocks.slice(0, 100);
+
+  const createEntryRes = await fetch("https://api.notion.com/v1/pages", {
+    method: "POST",
+    headers: getNotionHeaders(),
+    body: JSON.stringify({
+      parent: { page_id: memoryParentId },
+      icon: { type: "emoji", emoji },
+      properties: {
+        title: {
+          title: [
+            {
+              type: "text",
+              text: { content: pageTitle },
+            },
+          ],
+        },
+      },
+      children: initialBlocks,
+    }),
+  });
+
+  if (!createEntryRes.ok) {
+    const errText = await createEntryRes.text();
+    throw new Error(`Failed to create Memory entry page: ${errText}`);
+  }
+
+  const entryData = (await createEntryRes.json()) as any;
+  const entryId = entryData.id;
+
+  // Append remaining blocks if any
+  for (let i = 100; i < blocks.length; i += 100) {
+    const chunk = blocks.slice(i, i + 100);
+    await fetch(`https://api.notion.com/v1/blocks/${entryId}/children`, {
+      method: "PATCH",
+      headers: getNotionHeaders(),
+      body: JSON.stringify({ children: chunk }),
+    });
+  }
+
+  return {
+    id: entryId,
+    url: entryData.url || `https://notion.so/${entryId.replace(/-/g, "")}`,
+  };
+}

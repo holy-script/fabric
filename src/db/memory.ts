@@ -1,0 +1,336 @@
+/**
+ * Fabric OS — Dual-Tier Working Memory Subsystem (RAM vs. Disk)
+ * 
+ * Working State (RAM): Fast, structured, atomic storage in Google Cloud Firestore
+ *   (collection: `fabric_memory`) with local JSON disk blackboard fallback (`data/memory/records.json`).
+ * Human Vault (Disk): Curated, human-readable Notion pages for deep research and finalized plans.
+ * 
+ * Deduplication Invariant:
+ *   Upserts by (domain + key). Any existing active record for that domain+key is
+ *   superseded (isSuperseded: true, supersededAt: now), incrementing the version count.
+ *   Prevents duplicate memory-rot bugs.
+ */
+
+import fs from "fs";
+import path from "path";
+import { db } from "./firestore.js";
+import { isNotionConfigured } from "../notion/client.js";
+import { exportMemoryToNotion } from "../notion/exporter.js";
+
+export type MemoryDomain = "ops" | "vitality" | "study" | "business" | "research" | "core" | string;
+export type MemoryType = "fact" | "plan" | "research" | "commitment" | string;
+
+export interface MemoryRecord {
+  id: string;
+  domain: string;
+  key: string;
+  title: string;
+  content: string;
+  type: MemoryType;
+  version: number;
+  isSuperseded: boolean;
+  supersededAt?: string;
+  sourceUrls?: string[];
+  syncToNotion?: boolean;
+  notionUrl?: string;
+  notionPageId?: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface WriteMemoryParams {
+  domain: string;
+  key: string;
+  title: string;
+  content: string;
+  type: MemoryType;
+  sync_to_notion?: boolean;
+  source_urls?: string[];
+}
+
+export interface ReadMemoryFilter {
+  domain?: string;
+  query?: string;
+  type?: string;
+  limit?: number;
+  includeSuperseded?: boolean;
+}
+
+const MEMORY_DIR = path.resolve(process.cwd(), "data/memory");
+const LOCAL_MEMORY_FILE = path.join(MEMORY_DIR, "records.json");
+const FIRESTORE_COLLECTION = "fabric_memory";
+
+function ensureLocalDirExists(): void {
+  if (!fs.existsSync(MEMORY_DIR)) {
+    fs.mkdirSync(MEMORY_DIR, { recursive: true });
+  }
+}
+
+/**
+ * Load local file memories.
+ */
+export async function loadLocalMemories(): Promise<MemoryRecord[]> {
+  try {
+    ensureLocalDirExists();
+    if (!fs.existsSync(LOCAL_MEMORY_FILE)) {
+      return [];
+    }
+    const raw = await fs.promises.readFile(LOCAL_MEMORY_FILE, "utf-8");
+    return JSON.parse(raw) as MemoryRecord[];
+  } catch (err) {
+    console.warn("[MemoryStore] Could not read local memory file:", err);
+    return [];
+  }
+}
+
+/**
+ * Persist records to local JSON file.
+ */
+export async function saveLocalMemories(records: MemoryRecord[]): Promise<void> {
+  try {
+    ensureLocalDirExists();
+    await fs.promises.writeFile(LOCAL_MEMORY_FILE, JSON.stringify(records, null, 2), "utf-8");
+  } catch (err) {
+    console.warn("[MemoryStore] Could not save to local memory file:", err);
+  }
+}
+
+function normalizeKey(key: string): string {
+  return key.toLowerCase().trim().replace(/[^a-z0-9_-]/g, "_");
+}
+
+function normalizeDomain(domain: string): string {
+  return domain.toLowerCase().trim();
+}
+
+/**
+ * Upsert a memory record by (domain + key).
+ * Automatically marks previous active records for this domain + key as superseded.
+ */
+export async function writeMemoryRecord(params: WriteMemoryParams): Promise<{
+  record: MemoryRecord;
+  supersededPrevious: boolean;
+  previousVersion: number;
+}> {
+  const domain = normalizeDomain(params.domain);
+  const key = normalizeKey(params.key);
+  const title = params.title.trim();
+  const content = params.content.trim();
+  const type = (params.type || "fact").toLowerCase().trim() as MemoryType;
+  const sourceUrls = params.source_urls || [];
+  const syncToNotion = Boolean(params.sync_to_notion);
+
+  const now = new Date().toISOString();
+
+  // 1. Fetch current local memories
+  let localRecords = await loadLocalMemories();
+  
+  // Find matching active records
+  const existingActive = localRecords.filter(
+    (r) => r.domain === domain && r.key === key && !r.isSuperseded
+  );
+
+  let previousVersion = 0;
+  if (existingActive.length > 0) {
+    for (const item of existingActive) {
+      if (item.version > previousVersion) {
+        previousVersion = item.version;
+      }
+    }
+  }
+
+  // Also query Firestore for existing active records if available
+  if (db) {
+    try {
+      const snap = await db
+        .collection(FIRESTORE_COLLECTION)
+        .where("domain", "==", domain)
+        .where("key", "==", key)
+        .where("isSuperseded", "==", false)
+        .get();
+
+      if (!snap.empty) {
+        snap.forEach((doc) => {
+          const data = doc.data() as MemoryRecord;
+          if (data.version && data.version > previousVersion) {
+            previousVersion = data.version;
+          }
+        });
+      }
+    } catch (err: any) {
+      console.warn("[MemoryStore] Firestore query warning during upsert:", err?.message);
+    }
+  }
+
+  const newVersion = previousVersion > 0 ? previousVersion + 1 : 1;
+  const supersededPrevious = previousVersion > 0;
+
+  // 2. Mark existing active records as superseded locally
+  localRecords = localRecords.map((r) => {
+    if (r.domain === domain && r.key === key && !r.isSuperseded) {
+      return {
+        ...r,
+        isSuperseded: true,
+        supersededAt: now,
+        updatedAt: now,
+      };
+    }
+    return r;
+  });
+
+  // Mark existing active records in Firestore
+  if (db) {
+    try {
+      const activeSnap = await db
+        .collection(FIRESTORE_COLLECTION)
+        .where("domain", "==", domain)
+        .where("key", "==", key)
+        .where("isSuperseded", "==", false)
+        .get();
+
+      if (!activeSnap.empty) {
+        const batch = db.batch();
+        activeSnap.forEach((doc) => {
+          batch.update(doc.ref, {
+            isSuperseded: true,
+            supersededAt: now,
+            updatedAt: now,
+          });
+        });
+        await batch.commit();
+      }
+    } catch (err: any) {
+      console.warn("[MemoryStore] Firestore batch update warning:", err?.message);
+    }
+  }
+
+  // 3. Sync to Notion if requested and Notion is configured
+  let notionUrl: string | undefined;
+  let notionPageId: string | undefined;
+
+  if (syncToNotion && isNotionConfigured()) {
+    try {
+      const notionResult = await exportMemoryToNotion({
+        domain,
+        key,
+        title,
+        content,
+        type,
+        version: newVersion,
+        sourceUrls,
+      });
+      notionUrl = notionResult.url;
+      notionPageId = notionResult.id;
+    } catch (notionErr: any) {
+      console.warn("[MemoryStore] Notion export failed, proceeding with Firestore record:", notionErr?.message);
+    }
+  }
+
+  // 4. Create the new active record
+  const newRecord: MemoryRecord = {
+    id: `mem_${domain}_${key}_v${newVersion}_${Date.now()}`,
+    domain,
+    key,
+    title,
+    content,
+    type,
+    version: newVersion,
+    isSuperseded: false,
+    sourceUrls: sourceUrls.length > 0 ? sourceUrls : undefined,
+    syncToNotion,
+    notionUrl,
+    notionPageId,
+    createdAt: now,
+    updatedAt: now,
+  };
+
+  // 5. Persist locally
+  localRecords.push(newRecord);
+  await saveLocalMemories(localRecords);
+
+  // 6. Persist to Firestore
+  if (db) {
+    try {
+      await db.collection(FIRESTORE_COLLECTION).doc(newRecord.id).set(newRecord);
+    } catch (err: any) {
+      console.warn("[MemoryStore] Firestore save failed for memory record:", err?.message);
+    }
+  }
+
+  return {
+    record: newRecord,
+    supersededPrevious,
+    previousVersion,
+  };
+}
+
+/**
+ * Read memory records with optional domain, type, query filtering.
+ * Returns only active (non-superseded) records by default.
+ */
+export async function readMemoryRecords(filter: ReadMemoryFilter = {}): Promise<MemoryRecord[]> {
+  const domain = filter.domain ? normalizeDomain(filter.domain) : undefined;
+  const type = filter.type ? (filter.type.toLowerCase().trim() as MemoryType) : undefined;
+  const query = filter.query ? filter.query.toLowerCase().trim() : undefined;
+  const limit = Math.min(Math.max(filter.limit || 10, 1), 50);
+  const includeSuperseded = Boolean(filter.includeSuperseded);
+
+  let records: MemoryRecord[] = [];
+
+  // Try fetching from Firestore first
+  if (db) {
+    try {
+      let queryRef: FirebaseFirestore.Query = db.collection(FIRESTORE_COLLECTION);
+      if (!includeSuperseded) {
+        queryRef = queryRef.where("isSuperseded", "==", false);
+      }
+      if (domain) {
+        queryRef = queryRef.where("domain", "==", domain);
+      }
+      if (type) {
+        queryRef = queryRef.where("type", "==", type);
+      }
+
+      const snap = await queryRef.limit(limit * 3).get();
+      if (!snap.empty) {
+        snap.forEach((doc) => {
+          records.push(doc.data() as MemoryRecord);
+        });
+      }
+    } catch (err: any) {
+      console.warn("[MemoryStore] Firestore query failed, falling back to local file:", err?.message);
+      records = [];
+    }
+  }
+
+  // Fallback to local records if Firestore was empty or threw
+  if (records.length === 0) {
+    const local = await loadLocalMemories();
+    records = local;
+  }
+
+  // Apply filters
+  let filtered = records.filter((r) => {
+    if (!includeSuperseded && r.isSuperseded) return false;
+    if (domain && r.domain !== domain) return false;
+    if (type && r.type !== type) return false;
+    if (query) {
+      const q = query.toLowerCase();
+      const inTitle = r.title?.toLowerCase().includes(q);
+      const inKey = r.key?.toLowerCase().includes(q);
+      const inContent = r.content?.toLowerCase().includes(q);
+      const inDomain = r.domain?.toLowerCase().includes(q);
+      if (!inTitle && !inKey && !inContent && !inDomain) return false;
+    }
+    return true;
+  });
+
+  // Sort by updatedAt descending
+  filtered.sort((a, b) => {
+    const timeA = new Date(a.updatedAt || a.createdAt).getTime();
+    const timeB = new Date(b.updatedAt || b.createdAt).getTime();
+    return timeB - timeA;
+  });
+
+  return filtered.slice(0, limit);
+}

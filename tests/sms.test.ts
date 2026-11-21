@@ -18,7 +18,7 @@ import type {
 } from "../src/services/sms/types.js";
 import type { GovernorBreach } from "../src/services/governor.js";
 import { executeActuationCascade } from "../src/services/governor.js";
-import smsWebhookHandler from "../api/sms/webhook.js";
+import smsWebhookHandler from "../src/handlers/sms.js";
 
 describe("Fabric OS — SMS Gateway & Android Umbilical Subsystem QC Suite", () => {
   beforeEach(() => {

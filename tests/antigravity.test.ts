@@ -14,7 +14,7 @@ import {
   spinProject,
   type ProjectMetadata,
 } from "../src/services/antigravity.js";
-import antigravityApiHandler from "../api/antigravity.js";
+import antigravityApiHandler from "../src/handlers/antigravity.js";
 import { handleSpin } from "../src/bot/commands/spin.js";
 
 // Helper to create an isolated temporary workspace for tests

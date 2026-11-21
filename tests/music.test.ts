@@ -19,8 +19,7 @@ import {
 } from "../src/music/store.js";
 import { generateDynamicMix } from "../src/music/mixer.js";
 import type { FabricSong, FabricPlaylist, SyncPayload } from "../src/music/types.js";
-import syncHandler from "../api/music/sync.js";
-import musicApiHandler from "../api/music/index.js";
+import { syncHandler, musicApiHandler } from "../src/handlers/music.js";
 
 describe("Fabric OS — Sonic Mind & Music Framework QC Suite", () => {
   const testSongId = "test_song_123";

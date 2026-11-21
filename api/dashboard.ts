@@ -8,7 +8,7 @@ import { STARTER_DOMAINS } from "../src/domains/catalog.js";
 import type { DomainDefinition } from "../src/domains/types.js";
 import { getDeviceBattery } from "../src/services/telemetry-adb.js";
 import { getLatestBiometrics } from "../src/services/wearables.js";
-import { loadQuestionBank } from "../src/bot/commands/prep.js";
+import { loadQuestionBank } from "../src/iitm/bank.js";
 import { listPlansLocal } from "../src/tasks/store.js";
 import type { TaskPlan } from "../src/tasks/types.js";
 import { listSongs, listPlaylists } from "../src/music/store.js";

@@ -5,7 +5,7 @@ import {
   getProjectStatus,
   type SpinMode,
   type SpinProjectOptions,
-} from "../src/services/antigravity.js";
+} from "../services/antigravity.js";
 
 function parseJsonBody(req: IncomingMessage): Promise<any> {
   return new Promise((resolve, reject) => {

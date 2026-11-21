@@ -12,6 +12,15 @@ This file provides context and MCP server configuration for Google Gemini CLI, G
 ## 🔌 Model Context Protocol (MCP) Server
 Fabric OS includes an official Model Context Protocol server exposing the Knowledge Graph, 4F Telemetry, Council Deliberation, and Google Calendar / Notion sync.
 
+### Remote MCP Server (Gemini Web App / Cloud)
+Fabric OS exposes a production HTTPS Streamable HTTP & SSE MCP server ready to connect directly in the Google Gemini web application (Connected Apps / Custom MCP Server):
+
+- **MCP Server URL**: `https://fabric-one-sage.vercel.app/mcp`
+- **OAuth Client ID**: `fabric-gemini`
+- **OAuth Client Secret**: `fabric_mcp_sec_99a8b7c6`
+- **Direct Auth URL (Without OAuth)**: `https://fabric-one-sage.vercel.app/mcp?key=fabric_mcp_sec_99a8b7c6`
+
+### Local MCP Server (Gemini CLI / Stdio)
 To connect Gemini CLI or any MCP-compatible client to Fabric OS, add the following to your MCP settings (e.g. `~/.gemini/mcp.json` or `.gemini/settings.json`):
 
 ```json
@@ -32,15 +41,12 @@ To connect Gemini CLI or any MCP-compatible client to Fabric OS, add the followi
 }
 ```
 
-### Available Fabric MCP Tools
-- `fabric_search_knowledge`: Search 3,840+ curated Knowledge items and 97-node Graph Constellation.
-- `fabric_get_telemetry`: Get real-time 4F currencies, wearable biometrics, and Aristotelian golden means.
-- `fabric_convene_council`: Convene the 5-member adversarial Polymath Council (Architect, Quant, Stoic, Biomechanic, Sceptic).
-- `fabric_calendar_block`: Schedule a time block on Google Calendar / macOS Calendar with optional Notion sync.
-- `fabric_calendar_track`: Record completed focused time and log activity directly into Notion.
-- `fabric_calendar_list`: List upcoming calendar blocks and tracked focus sessions.
-- `fabric_sync_calendar_notion`: Synchronize pending calendar blocks into the user's Notion database.
-- `fabric_web_search`: Live search cross-referencing web context with vault items.
+### Active Fabric MCP Tools (3 Kernel Tools)
+- `fabric_search_knowledge(query, limit?, category?)`: Read-only search across 3,840+ curated Knowledge items and 97-node Graph Constellation.
+- `fabric_memory_read(domain?, query?, type?, limit?)`: Read active state, atomic facts, plans, commitments, and research briefs from Firestore RAM storage.
+- `fabric_memory_write(domain, key, title, content, type, sync_to_notion?, source_urls?)`: Save or update an atomic memory record. Upserts by `(domain, key)`: automatically supersedes older versions to prevent memory rot, and optionally syncs deep research briefs or finalized plans to the Notion Human Vault.
+
+*(Note: Other specialist tools such as `fabric_get_telemetry`, `fabric_convene_council`, and `fabric_calendar_*` are currently quarantined under testing).*
 
 ## 💎 Using with Gemini Gems (Gemini Advanced / Pro)
 - **Instructions**: Refer to `data/gemini/fabric_gem_instructions.md`

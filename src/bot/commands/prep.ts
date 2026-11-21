@@ -5,23 +5,19 @@ import path from "path";
 import { NotebookLMAdapter } from "../../browser/adapters/notebooklm.js";
 import { getIITMGrokkingBundles } from "../../integrations/notebooklm/exporter.js";
 
-export interface PrepQuestion {
-  num: string;
-  marks: string;
-  type: string;
-  text: string;
-  options: string[];
-  correct: string[];
-  answer: string;
-  source_paper: string;
-}
+import {
+  type PrepQuestion,
+  type SubjectBank,
+  type QuestionBank,
+  loadQuestionBank,
+} from "../../iitm/bank.js";
 
-export interface SubjectBank {
-  title: string;
-  questions: PrepQuestion[];
-}
-
-export type QuestionBank = Record<string, SubjectBank>;
+export {
+  type PrepQuestion,
+  type SubjectBank,
+  type QuestionBank,
+  loadQuestionBank,
+};
 
 export interface UserPrepScore {
   userId: string;
@@ -35,24 +31,7 @@ export interface UserPrepScore {
   lastUpdated: string;
 }
 
-const BANK_PATH = path.resolve(process.cwd(), "data/notebooklm_sources/iitm_prep_questions.json");
-
-let cachedBank: QuestionBank | null = null;
 const userScores = new Map<string, UserPrepScore>();
-
-export function loadQuestionBank(): QuestionBank {
-  if (cachedBank) return cachedBank;
-  try {
-    if (fs.existsSync(BANK_PATH)) {
-      const raw = fs.readFileSync(BANK_PATH, "utf-8");
-      cachedBank = JSON.parse(raw);
-      return cachedBank!;
-    }
-  } catch (err) {
-    console.error("Failed to load IITM question bank:", err);
-  }
-  return {};
-}
 
 export function getSubjectKey(alias: string): string | null {
   const norm = alias.toLowerCase().replace(/[^a-z0-9]/g, "");

@@ -4,27 +4,37 @@
   "outputDirectory": "dist",
   "cleanUrls": true,
   "functions": {
-    "api/**/*.ts": {
+    "api/*.ts": {
       "includeFiles": "data/**"
     }
   },
   "rewrites": [
+    { "source": "/mcp", "destination": "/api/mcp" },
+    { "source": "/mcp/:path*", "destination": "/api/mcp" },
+    { "source": "/.well-known/oauth-authorization-server", "destination": "/api/mcp?action=oauth-metadata" },
+    { "source": "/.well-known/openid-configuration", "destination": "/api/mcp?action=oauth-metadata" },
+    { "source": "/oauth/token", "destination": "/api/mcp?action=token" },
+    { "source": "/oauth/authorize", "destination": "/api/mcp?action=authorize" },
+    { "source": "/api/antigravity", "destination": "/api/subsystems" },
+    { "source": "/api/music/sync", "destination": "/api/music" },
+    { "source": "/api/a2a", "destination": "/api/webhook?type=a2a" },
+    { "source": "/api/sms/webhook", "destination": "/api/webhook" },
+    { "source": "/api/webhooks/:path*", "destination": "/api/webhook" },
+    { "source": "/health", "destination": "/api/webhook?type=health" },
     { "source": "/", "destination": "/api/dashboard" },
     { "source": "/dashboard", "destination": "/api/dashboard" },
     { "source": "/docs", "destination": "/api/docs" },
     { "source": "/explainability", "destination": "/api/docs" },
     { "source": "/island", "destination": "/api/island" },
-    { "source": "/a2a", "destination": "/api/a2a" },
-    { "source": "/quick", "destination": "/api/quick" },
-    { "source": "/health", "destination": "/api/webhooks/health" }
+    { "source": "/quick", "destination": "/api/quick" }
   ],
   "crons": [
     {
-      "path": "/api/cron/sentinel",
+      "path": "/api/cron?job=sentinel",
       "schedule": "0 14 * * 0"
     },
     {
-      "path": "/api/cron/briefing",
+      "path": "/api/cron?job=briefing",
       "schedule": "0 2 * * *"
     }
   ]

@@ -6,8 +6,8 @@
  */
 
 import type { IncomingMessage, ServerResponse } from "http";
-import { processIncomingSMS } from "../../src/services/sms/router.js";
-import type { SMSWebhookPayload } from "../../src/services/sms/types.js";
+import { processIncomingSMS } from "../services/sms/router.js";
+import type { SMSWebhookPayload } from "../services/sms/types.js";
 
 async function parseJsonBody(req: IncomingMessage): Promise<any> {
   if ((req as any).body !== undefined && (req as any).body !== null) {
