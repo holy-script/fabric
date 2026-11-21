@@ -189,7 +189,7 @@ describe("Fabric OS — Public HTTP/SSE MCP Server & OAuth Gateway QC Suite", ()
     expect(json.status).toBe("online");
   });
 
-  it("8. Rejects persistent SSE requests with 405 to enforce stateless Streamable HTTP", async () => {
+  it("8. Handles MCP SSE connection stream request with valid JWT and endpoint event", async () => {
     const { req, res } = createMockHttpReqRes({
       method: "GET",
       url: `/api/mcp?stream=1`,
@@ -200,10 +200,10 @@ describe("Fabric OS — Public HTTP/SSE MCP Server & OAuth Gateway QC Suite", ()
     });
 
     await handler(req, res);
-    expect(res.statusCode).toBe(405);
-    const json = JSON.parse(res.body);
-    expect(json.error.code).toBe(-32000);
-    expect(json.error.message).toContain("Streamable HTTP");
+    expect(res.statusCode).toBe(200);
+    expect(res.getHeader("content-type")).toContain("text/event-stream");
+    expect(res.body).toContain("event: endpoint");
+    expect(res.body).toContain("/mcp?sessionId=");
   });
 
   it("9. Handles MCP JSON-RPC 'initialize' call with valid JWT", async () => {

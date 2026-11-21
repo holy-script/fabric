@@ -10,6 +10,9 @@ const EXPECTED_CLIENT_ID = process.env.MCP_CLIENT_ID || "fabric-gemini";
 const EXPECTED_CLIENT_SECRET = process.env.MCP_CLIENT_SECRET || "fabric_mcp_sec_99a8b7c6";
 const JWT_SIGNING_SECRET = process.env.MCP_JWT_SECRET || EXPECTED_CLIENT_SECRET;
 
+// Active session registry for graceful SSE socket cleanup
+const activeSseSessions = new Map<string, ServerResponse>();
+
 function parseBasicAuth(header?: string): { clientId?: string; clientSecret?: string } {
   if (!header || !header.startsWith("Basic ")) return {};
   try {
@@ -287,31 +290,59 @@ export default async function handler(req: IncomingMessage, res: ServerResponse)
     return;
   }
 
-  // 5. GET Request: Server Health & Stateless Streamable HTTP Discovery
+  // 5. GET Request: SSE Transport or Server Health / Capabilities
   if (req.method === "GET") {
     const isSse =
       req.headers["accept"]?.includes("text/event-stream") ||
       url.searchParams.get("stream") === "1" ||
       url.searchParams.get("transport") === "sse";
 
-    // If a client requests long-lived SSE, reject with 405 to instruct the client
-    // to use stateless Streamable HTTP POST. This prevents browser connection pool exhaustion
-    // (Chrome's 6-connection limit) and eliminates 300s serverless timeout errors.
+    const sessionId =
+      (req.headers["mcp-session-id"] as string) ||
+      url.searchParams.get("sessionId") ||
+      crypto.randomUUID();
+
     if (isSse) {
-      res.statusCode = 405;
-      res.setHeader("Content-Type", "application/json");
-      res.setHeader("Allow", "POST");
-      res.end(
-        JSON.stringify({
-          jsonrpc: "2.0",
-          error: {
-            code: -32000,
-            message:
-              "Fabric OS operates as a high-performance stateless Streamable HTTP server. Persistent SSE streams are disabled to prevent browser connection exhaustion. Please send JSON-RPC requests directly via POST.",
-          },
-          id: null,
-        })
-      );
+      res.statusCode = 200;
+      res.setHeader("Content-Type", "text/event-stream; charset=utf-8");
+      res.setHeader("Cache-Control", "no-cache, no-transform");
+      res.setHeader("Connection", "keep-alive");
+      res.setHeader("Access-Control-Allow-Origin", "*");
+      res.setHeader("mcp-session-id", sessionId);
+
+      // Standard MCP SSE initial event (provide absolute URI so client is never misdirected)
+      const endpointUri = `${proto}://${host}/mcp?sessionId=${sessionId}`;
+      res.write(`event: endpoint\ndata: ${endpointUri}\n\n`);
+      res.write(`: keep-alive (session ${sessionId})\n\n`);
+
+      // Register session for coordinated socket recycling
+      activeSseSessions.set(sessionId, res);
+
+      // Graceful timeout: close connection after 10s of inactivity to recycle browser TCP socket
+      const socketRecycleTimer = setTimeout(() => {
+        try {
+          res.write(`: done\n\n`);
+          res.end();
+        } catch {
+          // ignore
+        }
+        activeSseSessions.delete(sessionId);
+      }, 10000);
+
+      if (typeof socketRecycleTimer.unref === "function") {
+        socketRecycleTimer.unref();
+      }
+
+      req.on?.("close", () => {
+        clearTimeout(socketRecycleTimer);
+        activeSseSessions.delete(sessionId);
+      });
+
+      req.on?.("error", () => {
+        clearTimeout(socketRecycleTimer);
+        activeSseSessions.delete(sessionId);
+      });
+
       return;
     }
 
@@ -324,7 +355,7 @@ export default async function handler(req: IncomingMessage, res: ServerResponse)
           status: "online",
           server: "fabric-os-mcp",
           version: "1.0.0",
-          transport: ["streamable-http"],
+          transport: ["streamable-http", "sse"],
           auth: "authenticated",
           totalTools: FABRIC_MCP_TOOLS.length,
           tools: FABRIC_MCP_TOOLS.map((t) => ({ name: t.name, description: t.description })),
@@ -422,6 +453,20 @@ export default async function handler(req: IncomingMessage, res: ServerResponse)
           console.log(`[MCP Tool Executing] ${toolName} args:`, JSON.stringify(toolArgs));
           const toolResult = await executeFabricTool(toolName, toolArgs);
           console.log(`[MCP Tool Executed] ${toolName} isError:`, Boolean(toolResult.isError));
+
+          // Recycle the associated SSE connection shortly after tool execution completes
+          const sseRes = activeSseSessions.get(sessionId);
+          if (sseRes) {
+            setTimeout(() => {
+              try {
+                sseRes.write(`: complete\n\n`);
+                sseRes.end();
+              } catch {
+                // ignore
+              }
+              activeSseSessions.delete(sessionId);
+            }, 1000);
+          }
 
           return {
             jsonrpc: "2.0",
