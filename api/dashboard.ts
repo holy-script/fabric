@@ -13,6 +13,7 @@ import { listPlansLocal } from "../src/tasks/store.js";
 import type { TaskPlan } from "../src/tasks/types.js";
 import { listSongs, listPlaylists } from "../src/music/store.js";
 import type { FabricSong, FabricPlaylist } from "../src/music/types.js";
+import { getLatestFociDiskTelemetry } from "../src/integrations/foci/bridge.js";
 
 function escapeHtml(str: string | undefined | null): string {
   if (!str) return "";
@@ -243,12 +244,16 @@ export default async function handler(
     const deepSleep = latestBiometrics?.sleep?.deepSleepHours ? `${latestBiometrics.sleep.deepSleepHours}h` : "1h 38m (21%)";
     const remSleep = latestBiometrics?.sleep?.remSleepHours ? `${latestBiometrics.sleep.remSleepHours}h` : "1h 55m (25%)";
 
+    const diskFoci = getLatestFociDiskTelemetry();
     const fociState = {
-      respirationRate: latestBiometrics?.respirationRate || 13.5,
-      state: "Flow",
-      fluidity: 95,
-      streakMinutes: 48,
-      guidance: "Coherent sinusoidal rhythm detected. Autonomic nervous system balanced for deep cognitive focus.",
+      respirationRate: diskFoci?.breath?.respirationRate ? Number(diskFoci.breath.respirationRate).toFixed(1) : (latestBiometrics?.respirationRate || 13.5),
+      state: (diskFoci?.mentalState || "Flow").toUpperCase(),
+      fluidity: diskFoci?.breath?.fluidity ?? 95,
+      streakMinutes: diskFoci?.streak?.durationSeconds ? Math.round(diskFoci.streak.durationSeconds / 60) : 48,
+      battery: diskFoci?.batteryLevel ?? 88,
+      guidance: diskFoci?.isWorn
+        ? "Diaphragmatic micro-motion verified. Autonomic nervous system balanced for deep cognitive focus."
+        : "FOCI clip resting on desk. Attach to waistband to initiate live diaphragmatic feedback.",
     };
 
     // Aristotelian 10-Dimension Definitions & Values

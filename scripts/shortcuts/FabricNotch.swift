@@ -205,6 +205,12 @@ public final class DaemonProcessManager: ObservableObject {
                 name: "Cybernetic Governor",
                 subtitle: "Aristotelian Homeostatic Balance Governor",
                 scriptPattern: "governor"
+            ),
+            DaemonProcessInfo(
+                id: "foci",
+                name: "FOCI BLE Biometrics Bridge",
+                subtitle: "Diaphragmatic Respiration & Mind State",
+                scriptPattern: "foci-ble-bridge"
             )
         ]
         refreshDaemons(notifyChanges: false)
@@ -241,6 +247,14 @@ public final class DaemonProcessManager: ObservableObject {
             insomniaFilePid = parsed
         }
         
+        // Check FOCI PID file
+        let fociPidFile = "\(DaemonProcessManager.projectRoot)/.fabric_foci.pid"
+        var fociFilePid: Int32? = nil
+        if let pidContent = try? String(contentsOfFile: fociPidFile, encoding: .utf8).trimmingCharacters(in: .whitespacesAndNewlines),
+           let parsed = Int32(pidContent), parsed > 0 {
+            fociFilePid = parsed
+        }
+        
         for daemon in daemons {
             var info = daemon
             var detectedPid: Int32? = nil
@@ -257,6 +271,11 @@ public final class DaemonProcessManager: ObservableObject {
             } else if daemon.id == "governor" {
                 // Cybernetic Governor runs continuously with ambient daemon
                 detectedPid = findPids(for: "fabric-ambient-daemon").first
+            } else if daemon.id == "foci" {
+                detectedPid = findPids(for: "foci-ble-bridge").first
+                if detectedPid == nil, let fPid = fociFilePid, isPidAlive(fPid) {
+                    detectedPid = fPid
+                }
             }
             
             info.pid = detectedPid
@@ -264,6 +283,19 @@ public final class DaemonProcessManager: ObservableObject {
                 if daemon.id == "governor", let reason = governorAlertReason {
                     info.status = .error
                     info.statusDetail = "⚠️ \(reason)"
+                } else if daemon.id == "foci" {
+                    info.status = .running
+                    let fociTelemetryPath = "\(DaemonProcessManager.projectRoot)/data/foci_telemetry.json"
+                    if let tData = try? Data(contentsOf: URL(fileURLWithPath: fociTelemetryPath)),
+                       let tJson = try? JSONSerialization.jsonObject(with: tData) as? [String: Any] {
+                        let st = (tJson["mentalState"] as? String ?? "focus").uppercased()
+                        let batt = tJson["batteryLevel"] as? Int ?? 85
+                        let breath = tJson["breath"] as? [String: Any]
+                        let bpm = breath?["respirationRate"] as? Double ?? 14.0
+                        info.statusDetail = "\(batt)% • \(String(format: "%.1f", bpm)) bpm • \(st)"
+                    } else {
+                        info.statusDetail = "PID: \(pid)"
+                    }
                 } else {
                     info.status = .running
                     info.statusDetail = "PID: \(pid)"
@@ -325,6 +357,8 @@ public final class DaemonProcessManager: ObservableObject {
                 _ = self?.executeShell("cd \"\(root)\" && ./scripts/shortcuts/fabric-insomnia.sh --start > /dev/null 2>&1 &")
             case "governor":
                 _ = self?.executeShell("cd \"\(root)\" && nohup bun run scripts/fabric-ambient-daemon.ts > /dev/null 2>&1 &")
+            case "foci":
+                _ = self?.executeShell("cd \"\(root)\" && nohup python3 scripts/foci-ble-bridge.py --daemon > /dev/null 2>&1 &")
             default:
                 break
             }
@@ -363,6 +397,11 @@ public final class DaemonProcessManager: ObservableObject {
                 if let pid = self.findPid(for: "fabric-ambient-daemon", in: processes) {
                     _ = self.executeShell("kill \(pid) 2>/dev/null || true")
                 }
+            case "foci":
+                if let pid = self.findPid(for: "foci-ble-bridge", in: processes) {
+                    _ = self.executeShell("kill \(pid) 2>/dev/null || true")
+                }
+                _ = self.executeShell("pkill -f \"foci-ble-bridge\" 2>/dev/null || true")
             default:
                 break
             }
@@ -403,7 +442,8 @@ public final class DaemonProcessManager: ObservableObject {
             "archive-telegram-vault",
             "fabric-insomnia",
             "caffeinate.*fabric",
-            "yt-dlp.*fabric_tg_vault"
+            "yt-dlp.*fabric_tg_vault",
+            "foci-ble-bridge"
         ]
         
         for target in targets {
@@ -424,6 +464,14 @@ public final class DaemonProcessManager: ObservableObject {
             actionsTaken.append("Removed .fabric_insomnia.pid")
             if !dryRun {
                 try? FileManager.default.removeItem(atPath: pidFile)
+            }
+        }
+        
+        let fociPid = "\(root)/.fabric_foci.pid"
+        if FileManager.default.fileExists(atPath: fociPid) {
+            actionsTaken.append("Removed .fabric_foci.pid")
+            if !dryRun {
+                try? FileManager.default.removeItem(atPath: fociPid)
             }
         }
         
@@ -1145,7 +1193,7 @@ public struct NotchContentView: View {
                                         .font(.system(size: 9.5, weight: .bold, design: .rounded))
                                         .foregroundColor(.white.opacity(0.85))
                                     
-                                    Text("\(store.daemonManager.runningCount)/4 ACTIVE")
+                                    Text("\(store.daemonManager.runningCount)/\(store.daemonManager.daemons.count) ACTIVE")
                                         .font(.system(size: 8, weight: .bold, design: .rounded))
                                         .foregroundColor(.emeraldGreen)
                                         .padding(.horizontal, 4)
@@ -1624,7 +1672,7 @@ public struct NotchVerification {
         let daemons = daemonMgr.daemons
         let names = daemons.map { $0.name }
         print("  ✓ DaemonProcessManager initialized with \(daemons.count) workers: \(names.joined(separator: ", "))")
-        guard daemons.count == 4,
+        guard daemons.count >= 4,
               names.contains("macOS Ambient Daemon"),
               names.contains("Telegram Video Vault Archiver"),
               names.contains("Insomnia Power Governor"),

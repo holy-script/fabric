@@ -197,7 +197,9 @@ export async function getIslandTelemetry(
 
   const latestPacket = fociBridge?.latestPacket;
   const rawState: string = latestPacket?.mentalState || "flow";
-  const { hex: colorHex, name: colorName } = mapFociColor(rawState);
+  const validStates = ["flow", "focus", "calm", "stress", "distraction", "fatigue"];
+  const resolvedState = validStates.includes(rawState) ? rawState : "calm";
+  const { hex: colorHex, name: colorName } = mapFociColor(resolvedState);
   const respirationRate = latestPacket?.breath?.respirationRate
     ? Number(latestPacket.breath.respirationRate.toFixed(1))
     : 14.5;
@@ -208,7 +210,7 @@ export async function getIslandTelemetry(
   const isConnected = fociBridge?.deviceStatus?.isConnected ?? true;
 
   const fociState: IslandFociState = {
-    mentalState: rawState as any,
+    mentalState: resolvedState as any,
     respirationRate,
     coherenceScore,
     color: colorHex,

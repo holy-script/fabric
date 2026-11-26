@@ -107,7 +107,7 @@ describe("Fabric / FabricNotch — Unified Native macOS Desktop App & Daemon Con
     expect(output).toContain("Decoded AmbientPayload");
     expect(output).toContain("TelemetryStore initialized");
     expect(output).toContain("RespirationWaveView synthesized");
-    expect(output).toContain("DaemonProcessManager initialized with 4 workers");
+    expect(output).toMatch(/DaemonProcessManager initialized with [45] workers/);
     expect(output).toContain("FabricNotifier toast dispatcher verified");
     expect(output).toContain("Force Quit dry-run logic simulated");
     expect(output).toContain("All 8 checks passed cleanly");

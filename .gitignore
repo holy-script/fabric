@@ -39,3 +39,7 @@ data/tasks/*
 data/music/playlists/mix-*.json
 data/voice_sessions/
 data/projects/
+.*.pid
+*.pid
+decompiled_foci/
+*.apk

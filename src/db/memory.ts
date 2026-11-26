@@ -409,10 +409,15 @@ export async function readMemoryRecords(filter: ReadMemoryFilter = {}): Promise<
     }
   }
 
-  // Fallback to local records if Firestore was empty or threw
-  if (records.length === 0) {
-    const local = await loadLocalMemories();
-    records = local;
+  // Always load and merge local memory records to ensure local test/offline records are queryable
+  const local = await loadLocalMemories();
+  const seenKeys = new Set(records.map((r) => r.id || `${r.domain}:${r.key}:${r.version}`));
+  for (const l of local) {
+    const k = l.id || `${l.domain}:${l.key}:${l.version}`;
+    if (!seenKeys.has(k)) {
+      records.push(l);
+      seenKeys.add(k);
+    }
   }
 
   // Apply filters

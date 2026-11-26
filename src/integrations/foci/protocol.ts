@@ -18,6 +18,16 @@ import type {
 // ============================================================================
 
 /**
+ * WeChat AirSync / Tencent Hardware Protocol GATT UUIDs (Physical FOCI 1 / FOCI 2 Hardware)
+ * Verified on physical hardware: MAC a4:11:63:e0:7e:87 (FOCI 78)
+ */
+export const AIRSYNC_SERVICE_UUID = "0000fee7-0000-1000-8000-00805f9b34fb";
+export const AIRSYNC_INDICATE_CHAR_UUID = "0000fec8-0000-1000-8000-00805f9b34fb";
+export const AIRSYNC_NOTIFY_CHAR_UUID   = "0000fed8-0000-1000-8000-00805f9b34fb";
+export const AIRSYNC_WRITE_CHAR_UUID    = "0000fec7-0000-1000-8000-00805f9b34fb";
+export const AIRSYNC_READ_CHAR_UUID     = "0000fec9-0000-1000-8000-00805f9b34fb";
+
+/**
  * Primary Nordic Semiconductor UART Service (NUS)
  * Commonly used by TinyLogics FOCI firmware for serial data streaming over BLE.
  */

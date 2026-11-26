@@ -7,6 +7,8 @@
  */
 
 import admin from "firebase-admin";
+import fs from "fs";
+import path from "path";
 import { Bot, InlineKeyboard } from "grammy";
 import { config } from "../../config/env.js";
 import {
@@ -91,11 +93,62 @@ export function resetFociStressTracking(userId: string): void {
   state.negativeStateStartedAt = null;
 }
 
+const FOCI_TELEMETRY_DISK_PATH = path.resolve(process.cwd(), "data/foci_telemetry.json");
+
+/**
+ * Reads the latest physical FOCI telemetry snapshot written by `scripts/foci-ble-bridge.py`.
+ */
+export function getLatestFociDiskTelemetry(): any | null {
+  try {
+    if (fs.existsSync(FOCI_TELEMETRY_DISK_PATH)) {
+      const raw = fs.readFileSync(FOCI_TELEMETRY_DISK_PATH, "utf-8");
+      return JSON.parse(raw);
+    }
+  } catch (err) {
+    // Graceful fallback if file is being written
+  }
+  return null;
+}
+
 export function getFociBridgeState(userId: string = config.telegramUserId || "1131646846") {
   const state = getOrCreateUserState(userId);
+  const disk = getLatestFociDiskTelemetry();
+
+  let latestPacket: FociTelemetryPacket | null = state.latestPacket;
+  let deviceStatus: FociDeviceStatus = { ...state.deviceStatus };
+
+  if (disk) {
+    deviceStatus = {
+      deviceId: disk.deviceId || deviceStatus.deviceId,
+      deviceName: disk.deviceName || deviceStatus.deviceName,
+      batteryLevel: disk.batteryLevel ?? deviceStatus.batteryLevel,
+      isCharging: false,
+      isConnected: Boolean(disk.isConnected),
+      firmwareVersion: disk.firmwareVersion || deviceStatus.firmwareVersion,
+      lastSeen: disk.timestamp ? new Date(disk.timestamp) : new Date(),
+    };
+
+    latestPacket = {
+      deviceId: disk.deviceId || "FOCI-BLE",
+      timestamp: disk.timestamp ? new Date(disk.timestamp) : new Date(),
+      mentalState: (disk.mentalState as FociMentalState) || "focus",
+      mentalStateConfidence: disk.mentalStateConfidence ?? 0.85,
+      breath: {
+        respirationRate: disk.breath?.respirationRate ?? 14.0,
+        breathWaveAmplitude: disk.breath?.breathWaveAmplitude ?? 0.5,
+        inhalationExhalationRatio: disk.breath?.inhalationExhalationRatio ?? 0.48,
+        breathWaveSamples: disk.breath?.breathWaveSamples ?? [0.1, 0.2, 0.4, 0.2],
+        diaphragmaticDepth: disk.breath?.diaphragmaticDepth ?? 70,
+        fluidity: disk.breath?.fluidity ?? 85,
+      },
+      posture: disk.isWorn ? "good" : "unknown",
+      batteryLevel: disk.batteryLevel ?? deviceStatus.batteryLevel,
+    };
+  }
+
   return {
-    deviceStatus: state.deviceStatus,
-    latestPacket: state.latestPacket,
+    deviceStatus,
+    latestPacket,
     bufferCount: state.buffer.length,
     bufferDurationSec: Math.round((Date.now() - state.bufferStartTime.getTime()) / 1000),
     negativeState: state.currentNegativeState,
