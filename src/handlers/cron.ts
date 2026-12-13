@@ -23,6 +23,7 @@ import {
   DEFAULT_CRON_TIMEZONE,
   formatLocalDateTime,
   formatTimeWindow,
+  getScheduleSlotKey,
 } from "../services/crons/parser.js";
 import {
   getQStashConfig,
@@ -160,17 +161,56 @@ function extractPathId(pathname: string): string | undefined {
   return decodeURIComponent(match[1]).trim() || undefined;
 }
 
+function checkManagedCronGate(
+  req: IncomingMessage,
+  managed: CronJobRecord | null
+): { skip: boolean; reason?: string; slotKey: string } {
+  const now = new Date();
+  const tz = managed?.timezone || DEFAULT_CRON_TIMEZONE;
+  const slotKey = managed?.nextRunAt
+    ? getScheduleSlotKey(new Date(managed.nextRunAt), tz)
+    : getScheduleSlotKey(now, tz);
+
+  if (managed && !managed.enabled) {
+    return {
+      skip: true,
+      reason: `${managed.key} is paused in Fabric Cron Manager`,
+      slotKey,
+    };
+  }
+
+  // Prevent double-send when automated Vercel Cron and QStash fire near the same scheduled window
+  const isAutomatedVercelCron = Boolean(req.headers["x-vercel-cron"]);
+  if (
+    isAutomatedVercelCron &&
+    managed?.lastRunSlot &&
+    managed?.nextRunAt &&
+    new Date(managed.nextRunAt).getTime() - now.getTime() > 6 * 3600_000
+  ) {
+    return {
+      skip: true,
+      reason: `${managed.key} already dispatched for current window (nextRunAt: ${managed.nextRunAt})`,
+      slotKey,
+    };
+  }
+
+  return { skip: false, slotKey };
+}
+
 export async function sentinelCronHandler(
   req: IncomingMessage & { method?: string },
   res: ServerResponse
 ) {
+  let slotKey = getScheduleSlotKey(new Date(), DEFAULT_CRON_TIMEZONE);
   try {
     try {
       const managed = await getCronJob("weekly_sentinel");
-      if (managed && !managed.enabled) {
+      const gate = checkManagedCronGate(req, managed);
+      slotKey = gate.slotKey;
+      if (gate.skip) {
         return sendJson(res, 200, {
           status: "skipped",
-          reason: "weekly_sentinel is paused in Fabric Cron Manager",
+          reason: gate.reason,
         });
       }
     } catch {
@@ -203,6 +243,7 @@ export async function sentinelCronHandler(
 
     await recordCronExecution("weekly_sentinel", {
       status: "ok",
+      slotKey,
       error: null,
     }).catch(() => {});
 
@@ -221,13 +262,18 @@ export async function briefingCronHandler(
   req: IncomingMessage & { method?: string },
   res: ServerResponse
 ) {
+  let slotKey = getScheduleSlotKey(new Date(), DEFAULT_CRON_TIMEZONE);
   try {
     try {
       const managed = await getCronJob("morning_briefing");
-      if (managed && !managed.enabled) {
+      const gate = checkManagedCronGate(req, managed);
+      slotKey = gate.slotKey;
+      if (gate.skip) {
+        const wakeup = await syncCronWakeup().catch(() => null);
         return sendJson(res, 200, {
           status: "skipped",
-          reason: "morning_briefing is paused in Fabric Cron Manager",
+          reason: gate.reason,
+          wakeup,
         });
       }
     } catch {
@@ -255,6 +301,7 @@ export async function briefingCronHandler(
 
     await recordCronExecution("morning_briefing", {
       status: "ok",
+      slotKey,
       error: null,
     }).catch(() => {});
 
