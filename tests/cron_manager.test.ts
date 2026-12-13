@@ -2,23 +2,33 @@ import { describe, it, expect, beforeEach, afterEach } from "bun:test";
 import fs from "fs";
 import os from "os";
 import path from "path";
+import crypto from "crypto";
 import { EventEmitter } from "events";
 import {
   parseCronExpression,
   computeNextCronRun,
+  computeNextIntervalRun,
+  parseIntervalMinutes,
+  parseTimeWindow,
   parseRunAtInput,
   validateTimezone,
   getScheduleSlotKey,
 } from "../src/services/crons/parser.js";
 import {
+  syncQStashWakeup,
+  verifyQStashSignature,
+} from "../src/services/crons/qstash.js";
+import {
   listCronJobs,
   getCronJob,
   createCronJob,
   updateCronJob,
+  snoozeCronJob,
   deleteCronJob,
   type CronStoreOptions,
 } from "../src/db/crons.js";
 import {
+  buildReminderActionKeyboard,
   dispatchDueCronJobs,
   triggerCronJobNow,
 } from "../src/services/crons/scheduler.js";
@@ -696,5 +706,358 @@ describe("Fabric OS — Dynamic Cron & Reminder Manager Suite", () => {
         fs.rmSync(defaultCronsFile, { force: true });
       }
     }
+  });
+
+  // =========================================================================
+  // 8. Intervals, Active/Quiet Windows, Auto-Expiry & QStash Wakeup Bridge
+  // =========================================================================
+
+  it("13. Evaluates interval schedules, activeWindow, quietHours, and expiresAt cleanly", async () => {
+    expect(parseIntervalMinutes("every 45m")).toBe(45);
+    expect(parseIntervalMinutes("1.5h")).toBe(90);
+
+    const activeWin = parseTimeWindow("09:00-21:30 mon-fri");
+    const quietWin = parseTimeWindow("13:00-14:00");
+
+    // 2026-12-11T07:15:00Z = Friday 12:45 IST -> +45m = 13:30 IST (inside quietHours 13:00-14:00)
+    // Should advance cleanly to 14:01 IST (08:31Z)
+    const fridayPreLunch = new Date("2026-12-11T07:15:00.000Z");
+    const nextAllowed = computeNextIntervalRun(45, "Asia/Kolkata", fridayPreLunch, {
+      activeWindow: activeWin,
+      quietHours: quietWin,
+    });
+    expect(nextAllowed.toISOString()).toBe("2026-12-11T08:31:00.000Z");
+
+    // Friday 21:20 IST (15:50Z) + 45m = 22:05 IST -> outside 09:00-21:30 mon-fri -> skips weekend -> Monday 09:00 IST (03:30Z)
+    const fridayNight = new Date("2026-12-11T15:50:00.000Z");
+    const nextMonday = computeNextIntervalRun(45, "Asia/Kolkata", fridayNight, {
+      activeWindow: activeWin,
+    });
+    expect(nextMonday.toISOString()).toBe("2026-12-14T03:30:00.000Z");
+
+    // Create interval job via MCP with active_window + expires_at in the past -> auto-disables
+    const created = await executeFabricTool(
+      "fabric_cron_write",
+      {
+        action: "create",
+        key: "hydration_interval",
+        title: "Hydration Loop",
+        interval: "every 45m",
+        active_window: "09:00-21:30",
+        quiet_hours: "22:30-07:30",
+        message: "Sip 250ml water + posture check.",
+      },
+      { cronStoreOptions: storeOptions }
+    );
+    expect(created.isError).toBeFalsy();
+    expect(created.content[0].text).toContain("Interval `every 45m`");
+    expect(created.content[0].text).toContain("09:00-21:30");
+
+    // Auto-expiry when expiresAt has already passed at dispatch time
+    const expiredJob = await createCronJob(
+      {
+        key: "expired_study_cron",
+        schedule: "*/5 * * * *",
+        expiresAt: new Date(Date.now() - 10_000).toISOString(),
+        message: "Should expire immediately",
+      },
+      storeOptions
+    );
+    expect(expiredJob.job.enabled).toBe(false);
+    expect(expiredJob.job.nextRunAt).toBeNull();
+  });
+
+  it("14. Verifies Upstash-Signature JWTs (current & next key rotation) and rejects forged signatures", async () => {
+    const currentKey = "sig_test_current_key";
+    const nextKey = "sig_test_next_key";
+    const callbackUrl = "https://fabric-one-sage.vercel.app/api/cron?job=dispatch";
+    const rawBody = JSON.stringify({ source: "qstash", trigger: "next_run_wakeup" });
+    const nowSec = Math.floor(Date.now() / 1000);
+
+    function mintQStashJwt(signingKey: string, overrides: Record<string, any> = {}) {
+      const header = Buffer.from(JSON.stringify({ alg: "HS256", typ: "JWT" })).toString("base64url");
+      const bodyHash = crypto.createHash("sha256").update(rawBody).digest("base64url");
+      const payload = Buffer.from(
+        JSON.stringify({
+          iss: "Upstash",
+          sub: callbackUrl,
+          exp: nowSec + 300,
+          nbf: nowSec - 10,
+          body: bodyHash,
+          ...overrides,
+        })
+      ).toString("base64url");
+      const sig = crypto
+        .createHmac("sha256", signingKey)
+        .update(`${header}.${payload}`)
+        .digest("base64url");
+      return `${header}.${payload}.${sig}`;
+    }
+
+    // Valid current key
+    const validJwt = mintQStashJwt(currentKey);
+    expect(
+      verifyQStashSignature({
+        signature: validJwt,
+        rawBody,
+        expectedUrl: callbackUrl,
+        currentSigningKey: currentKey,
+        nextSigningKey: nextKey,
+        nowSec,
+      }).valid
+    ).toBe(true);
+
+    // Valid rotated next key
+    const rotatedJwt = mintQStashJwt(nextKey);
+    expect(
+      verifyQStashSignature({
+        signature: rotatedJwt,
+        rawBody,
+        expectedUrl: callbackUrl,
+        currentSigningKey: currentKey,
+        nextSigningKey: nextKey,
+        nowSec,
+      }).valid
+    ).toBe(true);
+
+    // Tampered body hash rejected
+    expect(
+      verifyQStashSignature({
+        signature: validJwt,
+        rawBody: '{"tampered":true}',
+        expectedUrl: callbackUrl,
+        currentSigningKey: currentKey,
+        nextSigningKey: nextKey,
+        nowSec,
+      }).valid
+    ).toBe(false);
+
+    // HTTP dispatchCronHandler accepts verified Upstash-Signature
+    const qstashReqRes = createMockHttpReqRes({
+      method: "POST",
+      url: "/api/cron?job=dispatch&dryRun=true",
+      headers: {
+        "content-type": "application/json",
+        "upstash-signature": validJwt,
+      },
+      body: rawBody,
+    });
+    await dispatchCronHandler(qstashReqRes.req, qstashReqRes.res, {
+      storeOptions,
+      expectedQStashUrl: callbackUrl,
+      qstashSigningKeys: { current: currentKey, next: nextKey },
+    });
+    expect(qstashReqRes.res.statusCode).toBe(200);
+    expect(JSON.parse(qstashReqRes.res.body).success).toBe(true);
+
+    // HTTP dispatchCronHandler rejects forged Upstash-Signature
+    const forgedReqRes = createMockHttpReqRes({
+      method: "POST",
+      url: "/api/cron?job=dispatch",
+      headers: {
+        "content-type": "application/json",
+        "upstash-signature": mintQStashJwt("wrong_key"),
+      },
+      body: rawBody,
+    });
+    await dispatchCronHandler(forgedReqRes.req, forgedReqRes.res, {
+      storeOptions,
+      expectedQStashUrl: callbackUrl,
+      qstashSigningKeys: { current: currentKey, next: nextKey },
+    });
+    expect(forgedReqRes.res.statusCode).toBe(401);
+  });
+
+  it("15. Schedules, deduplicates, and cancels QStash next-run wakeups automatically", async () => {
+    const fetchCalls: Array<{ url: string; method: string; headers: Record<string, string> }> = [];
+    let msgCounter = 0;
+    const mockFetcher = (async (input: RequestInfo | URL, init?: RequestInit) => {
+      const urlStr = String(input);
+      const method = (init?.method || "GET").toUpperCase();
+      const headers = (init?.headers || {}) as Record<string, string>;
+      fetchCalls.push({ url: urlStr, method, headers });
+      if (method === "POST") {
+        msgCounter++;
+        return new Response(JSON.stringify({ messageId: `msg_${msgCounter}` }), { status: 200 });
+      }
+      return new Response("", { status: 200 });
+    }) as typeof fetch;
+
+    const metaPath = path.join(tmpDir, "qstash_wakeup.json");
+    const baseNow = new Date("2026-12-13T10:00:00.000Z");
+    const target1 = new Date("2026-12-13T10:30:00.000Z").toISOString();
+
+    const r1 = await syncQStashWakeup(target1, {
+      now: baseNow,
+      skipFirestore: true,
+      metaFilePath: metaPath,
+      fetcher: mockFetcher,
+      configOverride: {
+        url: "https://qstash-us-east-1.upstash.io",
+        token: "test_token",
+        callbackUrl: "https://fabric-one-sage.vercel.app/api/cron?job=dispatch",
+      },
+    });
+    expect(r1.action).toBe("scheduled");
+    expect(r1.messageId).toBe("msg_1");
+    expect(fetchCalls[0].headers["Upstash-Not-Before"]).toBe(
+      String(Math.floor(new Date(target1).getTime() / 1000))
+    );
+
+    // Same timestamp -> unchanged (no duplicate QStash API call)
+    const r2 = await syncQStashWakeup(target1, {
+      now: baseNow,
+      skipFirestore: true,
+      metaFilePath: metaPath,
+      fetcher: mockFetcher,
+      configOverride: { url: "https://qstash-us-east-1.upstash.io", token: "test_token" },
+    });
+    expect(r2.action).toBe("unchanged");
+    expect(fetchCalls.length).toBe(1);
+
+    // Earlier timestamp -> cancels msg_1 and publishes msg_2
+    const target2 = new Date("2026-12-13T10:15:00.000Z").toISOString();
+    const r3 = await syncQStashWakeup(target2, {
+      now: baseNow,
+      skipFirestore: true,
+      metaFilePath: metaPath,
+      fetcher: mockFetcher,
+      configOverride: { url: "https://qstash-us-east-1.upstash.io", token: "test_token" },
+    });
+    expect(r3.action).toBe("scheduled");
+    expect(r3.messageId).toBe("msg_2");
+    expect(fetchCalls[1].method).toBe("DELETE");
+    expect(fetchCalls[1].url).toContain("/v2/messages/msg_1");
+    expect(fetchCalls[2].method).toBe("POST");
+
+    // Beyond 7 days -> skips publish
+    const farFuture = new Date(baseNow.getTime() + 10 * 86400 * 1000).toISOString();
+    const r4 = await syncQStashWakeup(farFuture, {
+      now: baseNow,
+      skipFirestore: true,
+      metaFilePath: metaPath,
+      fetcher: mockFetcher,
+      configOverride: { url: "https://qstash-us-east-1.upstash.io", token: "test_token" },
+    });
+    expect(r4.action).toBe("beyond_7d_horizon");
+  });
+
+  it("16. Supports conditional suppression, webhook/htn_task jobs, and recentRuns audit history", async () => {
+    const { job: condJob } = await createCronJob(
+      {
+        key: "sedentary_guard",
+        title: "Sedentary Guard",
+        schedule: "*/15 * * * *",
+        condition: "if_no_active_spark",
+        message: "Move for 5 minutes!",
+      },
+      storeOptions
+    );
+
+    const dispatchNow = new Date(new Date(condJob.nextRunAt!).getTime() + 1000);
+    const telegramCalls: string[] = [];
+
+    // Condition fails -> suppressed, recorded in recentRuns, advances nextRunAt
+    const suppressed = await dispatchDueCronJobs({
+      now: dispatchNow,
+      storeOptions,
+      conditionEvaluator: async () => ({
+        pass: false,
+        reason: "Suppressed: active /spark session is running.",
+      }),
+      telegramSender: async (_u, text) => {
+        telegramCalls.push(text);
+      },
+    });
+    expect(suppressed.skippedCount).toBeGreaterThanOrEqual(1);
+    expect(telegramCalls.length).toBe(0);
+
+    const afterSuppressed = await getCronJob("sedentary_guard", storeOptions);
+    expect(afterSuppressed?.recentRuns?.length).toBe(1);
+    expect(afterSuppressed?.recentRuns?.[0].status).toBe("skipped");
+    expect(afterSuppressed?.recentRuns?.[0].suppressedReason).toContain("active /spark");
+
+    // Verify fabric_cron_read renders recentRuns history
+    const readRes = await executeFabricTool(
+      "fabric_cron_read",
+      { id: "sedentary_guard", include_history: true },
+      { cronStoreOptions: storeOptions }
+    );
+    expect(readRes.content[0].text).toContain("Recent Runs (1)");
+    expect(readRes.content[0].text).toContain("active /spark");
+
+    // Webhook job execution
+    const webhookHits: Array<{ url: string; body: string }> = [];
+    const { job: whJob } = await createCronJob(
+      {
+        key: "notion_ping_hook",
+        title: "Ping External Webhook",
+        schedule: "0 12 * * *",
+        jobType: "webhook",
+        webhookUrl: "https://example.com/hook",
+        webhookMethod: "POST",
+        message: "Daily sync pulse",
+      },
+      storeOptions
+    );
+    expect(whJob.channel).toBe("webhook");
+
+    const whRes = await triggerCronJobNow("notion_ping_hook", {
+      storeOptions,
+      fetcher: (async (url: RequestInfo | URL, init?: RequestInit) => {
+        webhookHits.push({ url: String(url), body: String(init?.body || "") });
+        return new Response(JSON.stringify({ ok: true }), { status: 200 });
+      }) as typeof fetch,
+    });
+    expect(whRes.status).toBe("ok");
+    expect(whRes.deliveredChannels).toContain("webhook");
+    expect(webhookHits.length).toBe(1);
+    expect(webhookHits[0].url).toBe("https://example.com/hook");
+    expect(webhookHits[0].body).toContain("notion_ping_hook");
+  });
+
+  it("17. Builds <=64-byte interactive Done/Snooze/Pause buttons and supports snooze via MCP & store", async () => {
+    const { job: onceJob } = await createCronJob(
+      {
+        key: "take_vitamins",
+        title: "Take Vitamin D3 + Omega-3",
+        runAt: "+10m",
+        message: "Take with fatty meal.",
+      },
+      storeOptions
+    );
+
+    const kb = buildReminderActionKeyboard(onceJob);
+    expect(kb).toBeDefined();
+    for (const row of kb!.inline_keyboard) {
+      for (const btn of row) {
+        if ("callback_data" in btn && btn.callback_data) {
+          expect(Buffer.byteLength(btn.callback_data, "utf8")).toBeLessThanOrEqual(64);
+        }
+      }
+    }
+
+    // Snooze one-shot updates same record
+    const snzRes = await executeFabricTool(
+      "fabric_cron_write",
+      { action: "snooze", id: "take_vitamins", duration: "+30m" },
+      { cronStoreOptions: storeOptions }
+    );
+    expect(snzRes.isError).toBeFalsy();
+    expect(snzRes.content[0].text).toContain("Reminder Snoozed");
+
+    // Snooze recurring creates follow-up reminder without overwriting recurring job
+    await createCronJob(
+      {
+        key: "daily_standup",
+        schedule: "0 9 * * *",
+        message: "Review priorities.",
+      },
+      storeOptions
+    );
+    const recSnooze = await snoozeCronJob("daily_standup", "+20m", storeOptions);
+    expect(recSnooze.createdFollowup).toBe(true);
+    expect(recSnooze.job.scheduleType).toBe("once");
+    expect(recSnooze.job.title).toContain("Snoozed:");
   });
 });

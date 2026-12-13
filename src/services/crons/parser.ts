@@ -68,6 +68,35 @@ export interface LocalDateTimeParts {
   weekday: number; // 0 = Sun ... 6 = Sat
 }
 
+export interface CronTimeWindow {
+  startHour: number;
+  startMinute: number;
+  endHour: number;
+  endMinute: number;
+  daysOfWeek?: number[];
+}
+
+const formatterCache = new Map<string, Intl.DateTimeFormat>();
+
+function getDateTimeFormatter(tz: string): Intl.DateTimeFormat {
+  let fmt = formatterCache.get(tz);
+  if (!fmt) {
+    fmt = new Intl.DateTimeFormat("en-US", {
+      timeZone: tz,
+      year: "numeric",
+      month: "2-digit",
+      day: "2-digit",
+      hour: "2-digit",
+      minute: "2-digit",
+      second: "2-digit",
+      weekday: "short",
+      hourCycle: "h23",
+    });
+    formatterCache.set(tz, fmt);
+  }
+  return fmt;
+}
+
 /**
  * Validates that an IANA timezone string is accepted by the JS runtime.
  */
@@ -86,17 +115,7 @@ export function validateTimezone(timezone: string): string {
  */
 export function getLocalDateTimeParts(date: Date, timezone: string = DEFAULT_CRON_TIMEZONE): LocalDateTimeParts {
   const tz = validateTimezone(timezone);
-  const formatter = new Intl.DateTimeFormat("en-US", {
-    timeZone: tz,
-    year: "numeric",
-    month: "2-digit",
-    day: "2-digit",
-    hour: "2-digit",
-    minute: "2-digit",
-    second: "2-digit",
-    weekday: "short",
-    hourCycle: "h23",
-  });
+  const formatter = getDateTimeFormatter(tz);
 
   const parts = formatter.formatToParts(date);
   const getNum = (type: string) => {
@@ -325,7 +344,11 @@ export function computeNextCronRun(
   schedule: string,
   timezone: string = DEFAULT_CRON_TIMEZONE,
   fromDate: Date = new Date(),
-  options: { inclusive?: boolean } = {}
+  options: {
+    inclusive?: boolean;
+    activeWindow?: CronTimeWindow;
+    quietHours?: CronTimeWindow;
+  } = {}
 ): Date {
   const tz = validateTimezone(timezone);
   const parsed = parseCronExpression(schedule);
@@ -355,6 +378,14 @@ export function computeNextCronRun(
       continue;
     }
 
+    if (
+      options.activeWindow?.daysOfWeek &&
+      options.activeWindow.daysOfWeek.length > 0 &&
+      !options.activeWindow.daysOfWeek.includes(weekday)
+    ) {
+      continue;
+    }
+
     const minHour = dayOffset === 0 ? startLocal.hour : 0;
     for (const h of sortedHours) {
       if (h < minHour) continue;
@@ -372,7 +403,8 @@ export function computeNextCronRun(
           verifyLocal.day === d &&
           verifyLocal.hour === h &&
           verifyLocal.minute === min &&
-          candidateUtc.getTime() >= startMs
+          candidateUtc.getTime() >= startMs &&
+          isTimestampAllowed(candidateUtc, tz, options.activeWindow, options.quietHours)
         ) {
           return candidateUtc;
         }
@@ -533,5 +565,225 @@ export function parseRunAtInput(
 
   throw new Error(
     `Could not parse reminder time '${input}'. Try ISO 8601 ('2026-12-11T18:30:00+05:30'), local time ('today 18:30', 'tomorrow 9am'), or relative offset ('+30m', 'in 2 hours').`
+  );
+}
+
+/**
+ * Parses an interval string or number into positive integer minutes.
+ * Supports: 45, "45m", "every 45m", "every 1.5h", "2 hours", "1d".
+ */
+export function parseIntervalMinutes(input: string | number): number {
+  if (typeof input === "number") {
+    if (!Number.isFinite(input) || input < 1) {
+      throw new Error(`Invalid interval minutes '${input}'. Must be >= 1 minute.`);
+    }
+    return Math.round(input);
+  }
+
+  const raw = (input || "").trim();
+  if (!raw) {
+    throw new Error("Interval cannot be empty. Examples: 'every 45m', '90m', 'every 2h'.");
+  }
+
+  if (/^\d+$/.test(raw)) {
+    const val = parseInt(raw, 10);
+    if (val < 1) throw new Error("Interval must be >= 1 minute.");
+    return val;
+  }
+
+  const match = raw.match(
+    /^(?:every\s+)?(\d+(?:\.\d+)?)\s*(m|min|mins|minute|minutes|h|hr|hrs|hour|hours|d|day|days)$/i
+  );
+  if (!match) {
+    throw new Error(
+      `Invalid interval '${input}'. Expected formats like 'every 45m', '90m', 'every 2h', or '1d'.`
+    );
+  }
+
+  const amount = parseFloat(match[1]);
+  const unit = match[2].toLowerCase();
+  let minutes = amount;
+  if (unit.startsWith("h")) minutes = amount * 60;
+  else if (unit.startsWith("d")) minutes = amount * 1440;
+
+  const rounded = Math.round(minutes);
+  if (rounded < 1) {
+    throw new Error(`Interval '${input}' resolves to less than 1 minute.`);
+  }
+  return rounded;
+}
+
+function parseDaysSpec(raw: unknown): number[] | undefined {
+  if (!raw) return undefined;
+  const tokens = Array.isArray(raw)
+    ? raw.map((x) => String(x).trim().toLowerCase())
+    : String(raw)
+        .split(/[,\s]+/)
+        .map((x) => x.trim().toLowerCase())
+        .filter(Boolean);
+
+  if (tokens.length === 0) return undefined;
+  const set = new Set<number>();
+
+  for (const tok of tokens) {
+    if (tok === "weekdays" || tok === "mon-fri") {
+      [1, 2, 3, 4, 5].forEach((d) => set.add(d));
+      continue;
+    }
+    if (tok === "weekends") {
+      [0, 6].forEach((d) => set.add(d));
+      continue;
+    }
+    const dow = parseCronField(tok, 0, 7, {
+      aliases: WEEKDAY_ALIASES,
+      mapSevenToZero: true,
+      fieldName: "dayOfWeek",
+    });
+    dow.values.forEach((v) => set.add(v));
+  }
+  return Array.from(set).sort((a, b) => a - b);
+}
+
+/**
+ * Parses an activeWindow or quietHours specification from string or object.
+ * Examples: "09:00-21:30", "09:00-21:30 mon-fri", { start: "22:30", end: "07:30" }.
+ */
+export function parseTimeWindow(input: unknown): CronTimeWindow {
+  if (!input) {
+    throw new Error("Time window cannot be empty.");
+  }
+
+  if (typeof input === "object" && input !== null) {
+    const obj = input as Record<string, any>;
+    if (
+      typeof obj.startHour === "number" &&
+      typeof obj.startMinute === "number" &&
+      typeof obj.endHour === "number" &&
+      typeof obj.endMinute === "number"
+    ) {
+      return {
+        startHour: obj.startHour,
+        startMinute: obj.startMinute,
+        endHour: obj.endHour,
+        endMinute: obj.endMinute,
+        daysOfWeek: parseDaysSpec(obj.daysOfWeek ?? obj.days),
+      };
+    }
+
+    const startStr = String(obj.start || obj.from || "").trim();
+    const endStr = String(obj.end || obj.to || "").trim();
+    const startClock = parseClockTime(startStr);
+    const endClock = parseClockTime(endStr);
+    if (!startClock || !endClock) {
+      throw new Error(
+        `Invalid window start/end ('${startStr}' -> '${endStr}'). Expected 'HH:mm' format like '09:00'.`
+      );
+    }
+    return {
+      startHour: startClock.hour,
+      startMinute: startClock.minute,
+      endHour: endClock.hour,
+      endMinute: endClock.minute,
+      daysOfWeek: parseDaysSpec(obj.daysOfWeek ?? obj.days),
+    };
+  }
+
+  const raw = String(input).trim();
+  const match = raw.match(
+    /^(\d{1,2}(?::\d{2})?\s*(?:am|pm)?)\s*(?:-|to|–)\s*(\d{1,2}(?::\d{2})?\s*(?:am|pm)?)(?:\s+(.+))?$/i
+  );
+  if (!match) {
+    throw new Error(
+      `Invalid time window '${raw}'. Expected format like '09:00-21:30' or '09:00-21:30 mon-fri'.`
+    );
+  }
+  const startClock = parseClockTime(match[1]);
+  const endClock = parseClockTime(match[2]);
+  if (!startClock || !endClock) {
+    throw new Error(`Invalid clock time in window '${raw}'.`);
+  }
+
+  return {
+    startHour: startClock.hour,
+    startMinute: startClock.minute,
+    endHour: endClock.hour,
+    endMinute: endClock.minute,
+    daysOfWeek: parseDaysSpec(match[3]),
+  };
+}
+
+export function formatTimeWindow(win?: CronTimeWindow | null): string | null {
+  if (!win) return null;
+  const pad = (n: number) => String(n).padStart(2, "0");
+  const range = `${pad(win.startHour)}:${pad(win.startMinute)}-${pad(win.endHour)}:${pad(win.endMinute)}`;
+  if (win.daysOfWeek && win.daysOfWeek.length > 0) {
+    const names = ["sun", "mon", "tue", "wed", "thu", "fri", "sat"];
+    return `${range} ${win.daysOfWeek.map((d) => names[d]).join(",")}`;
+  }
+  return range;
+}
+
+export function isInsideTimeWindow(parts: LocalDateTimeParts, window: CronTimeWindow): boolean {
+  if (window.daysOfWeek && window.daysOfWeek.length > 0 && !window.daysOfWeek.includes(parts.weekday)) {
+    return false;
+  }
+  const cur = parts.hour * 60 + parts.minute;
+  const start = window.startHour * 60 + window.startMinute;
+  const end = window.endHour * 60 + window.endMinute;
+  if (start <= end) {
+    return cur >= start && cur <= end;
+  }
+  return cur >= start || cur <= end;
+}
+
+export function isTimestampAllowed(
+  date: Date,
+  timezone: string = DEFAULT_CRON_TIMEZONE,
+  activeWindow?: CronTimeWindow,
+  quietHours?: CronTimeWindow
+): boolean {
+  if (!activeWindow && !quietHours) return true;
+  const parts = getLocalDateTimeParts(date, timezone);
+  if (activeWindow && !isInsideTimeWindow(parts, activeWindow)) return false;
+  if (quietHours && isInsideTimeWindow(parts, quietHours)) return false;
+  return true;
+}
+
+/**
+ * Computes the next UTC Date for an interval schedule (`every N minutes`),
+ * advancing cleanly past any blocked `activeWindow` / `quietHours`.
+ */
+export function computeNextIntervalRun(
+  intervalMinutes: number,
+  timezone: string = DEFAULT_CRON_TIMEZONE,
+  fromDate: Date = new Date(),
+  options: { activeWindow?: CronTimeWindow; quietHours?: CronTimeWindow } = {}
+): Date {
+  const tz = validateTimezone(timezone);
+  const mins = parseIntervalMinutes(intervalMinutes);
+  const baseMs = fromDate.getTime() + mins * 60_000;
+  let candidate = new Date(baseMs);
+
+  if (!options.activeWindow && !options.quietHours) {
+    return candidate;
+  }
+
+  if (isTimestampAllowed(candidate, tz, options.activeWindow, options.quietHours)) {
+    return candidate;
+  }
+
+  // Align to minute boundary and search up to 8 days (11,520 mins) for next open window
+  let cursorMs = candidate.getTime() - (candidate.getUTCSeconds() * 1000 + candidate.getUTCMilliseconds());
+  if (cursorMs < baseMs) cursorMs += 60_000;
+
+  for (let step = 0; step < 11_520; step++) {
+    const probe = new Date(cursorMs + step * 60_000);
+    if (isTimestampAllowed(probe, tz, options.activeWindow, options.quietHours)) {
+      return probe;
+    }
+  }
+
+  throw new Error(
+    `Could not find an allowed window within 8 days for interval (${mins}m) with activeWindow/quietHours.`
   );
 }

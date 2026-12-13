@@ -45,8 +45,8 @@ To connect Gemini CLI or any MCP-compatible client to Fabric OS, add the followi
 - `fabric_search_knowledge(query, limit?, category?)`: Read-only search across 3,840+ curated Knowledge items and 97-node Graph Constellation.
 - `fabric_memory_read(domain?, query?, type?, limit?)`: Read active state, atomic facts, plans, commitments, and research briefs from Firestore RAM storage.
 - `fabric_memory_write(domain, key, title, content, type, sync_to_notion?, source_urls?)`: Save or update an atomic memory record. Upserts by `(domain, key)`: automatically supersedes older versions to prevent memory rot, and optionally syncs deep research briefs or finalized plans to the Notion Human Vault.
-- `fabric_cron_read(id?, key?, query?, enabled?, job_type?, schedule_type?, limit?)`: Read-only lookup of scheduled Fabric OS cron jobs and on-demand reminders (morning briefings, weekly sentinel audits, and custom Telegram/SMS reminders).
-- `fabric_cron_write(action?, id?, key?, title?, message?, schedule?, run_at?, timezone?, job_type?, channel?, enabled?)`: Create, update, pause, resume, delete, or trigger recurring cron jobs and one-shot Telegram/SMS reminders.
+- `fabric_cron_read(id?, key?, query?, enabled?, job_type?, schedule_type?, include_history?, limit?)`: Read-only lookup of scheduled Fabric OS cron jobs, intervals, and on-demand reminders (including recent execution history).
+- `fabric_cron_write(action?, id?, key?, title?, message?, schedule?, interval?, run_at?, duration?, timezone?, active_window?, quiet_hours?, expires_at?, job_type?, channel?, context_sources?, condition?, webhook_url?, enabled?)`: Create, update, snooze, pause, resume, delete, or trigger recurring crons, windowed intervals, context-aware AI prompts, webhooks, and one-shot Telegram/SMS reminders (backed by Upstash QStash exact-second wakeups).
 
 *(Note: Other specialist tools such as `fabric_get_telemetry`, `fabric_convene_council`, and `fabric_calendar_*` are currently quarantined under testing).*
 

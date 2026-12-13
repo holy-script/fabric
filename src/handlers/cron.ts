@@ -10,15 +10,24 @@ import {
   getCronJob,
   createCronJob,
   updateCronJob,
+  snoozeCronJob,
   deleteCronJob,
   recordCronExecution,
+  syncCronWakeup,
   type CronJobRecord,
   type CronStoreOptions,
+  type CreateCronJobInput,
+  type UpdateCronJobInput,
 } from "../db/crons.js";
 import {
   DEFAULT_CRON_TIMEZONE,
   formatLocalDateTime,
+  formatTimeWindow,
 } from "../services/crons/parser.js";
+import {
+  getQStashConfig,
+  verifyQStashSignature,
+} from "../services/crons/qstash.js";
 import {
   buildSentinelReportForUser,
   dispatchDueCronJobs,
@@ -32,6 +41,8 @@ export interface CronsApiOptions {
   skipAuth?: boolean;
   storeOptions?: CronStoreOptions;
   dispatchOptions?: CronDispatchOptions;
+  expectedQStashUrl?: string;
+  qstashSigningKeys?: { current?: string; next?: string };
 }
 
 function sendJson(res: ServerResponse, statusCode: number, data: unknown): void {
@@ -41,13 +52,13 @@ function sendJson(res: ServerResponse, statusCode: number, data: unknown): void 
   res.end(payload);
 }
 
-async function readJsonBody(req: IncomingMessage): Promise<Record<string, any>> {
+async function readRawBody(req: IncomingMessage): Promise<string> {
+  const preParsedRaw = (req as any).rawBody;
+  if (typeof preParsedRaw === "string") return preParsedRaw;
+
   const preParsed = (req as any).body;
   if (preParsed !== undefined && preParsed !== null) {
-    if (typeof preParsed === "object") return preParsed;
-    if (typeof preParsed === "string") {
-      return preParsed.trim() ? JSON.parse(preParsed) : {};
-    }
+    return typeof preParsed === "string" ? preParsed : JSON.stringify(preParsed);
   }
 
   return new Promise((resolve, reject) => {
@@ -58,16 +69,24 @@ async function readJsonBody(req: IncomingMessage): Promise<Record<string, any>> 
         reject(new Error("Request payload too large"));
       }
     });
-    req.on("end", () => {
-      if (!raw.trim()) return resolve({});
-      try {
-        resolve(JSON.parse(raw));
-      } catch {
-        reject(new Error("Invalid JSON body"));
-      }
-    });
+    req.on("end", () => resolve(raw));
     req.on("error", reject);
   });
+}
+
+async function readJsonBody(req: IncomingMessage): Promise<Record<string, any>> {
+  const preParsed = (req as any).body;
+  if (preParsed !== undefined && preParsed !== null && typeof preParsed === "object") {
+    return preParsed;
+  }
+
+  const raw = await readRawBody(req);
+  if (!raw.trim()) return {};
+  try {
+    return JSON.parse(raw);
+  } catch {
+    throw new Error("Invalid JSON body");
+  }
 }
 
 function decorateJob(job: CronJobRecord) {
@@ -75,6 +94,63 @@ function decorateJob(job: CronJobRecord) {
     ...job,
     nextRunLocal: formatLocalDateTime(job.nextRunAt, job.timezone),
     lastRunLocal: job.lastRunAt ? formatLocalDateTime(job.lastRunAt, job.timezone) : null,
+    activeWindowFormatted: formatTimeWindow(job.activeWindow),
+    quietHoursFormatted: formatTimeWindow(job.quietHours),
+  };
+}
+
+function buildCreateInputFromBody(body: Record<string, any>): CreateCronJobInput {
+  return {
+    key: body.key,
+    title: body.title || body.name,
+    userId: body.userId,
+    scheduleType: body.scheduleType,
+    schedule: body.schedule || body.cron,
+    interval: body.interval,
+    intervalMinutes: body.intervalMinutes,
+    runAt: body.runAt,
+    timezone: body.timezone,
+    activeWindow: body.activeWindow,
+    quietHours: body.quietHours,
+    expiresAt: body.expiresAt,
+    jobType: body.jobType,
+    message: body.message ?? body.text ?? body.prompt ?? "",
+    channel: body.channel,
+    contextSources: body.contextSources,
+    condition: body.condition,
+    webhookUrl: body.webhookUrl,
+    webhookMethod: body.webhookMethod,
+    webhookHeaders: body.webhookHeaders,
+    enabled: body.enabled,
+    maxRuns: body.maxRuns,
+    upsert: Boolean(body.upsert),
+  };
+}
+
+function buildUpdateInputFromBody(body: Record<string, any>): UpdateCronJobInput {
+  return {
+    key: body.newKey,
+    title: body.title ?? body.name,
+    userId: body.userId,
+    scheduleType: body.scheduleType,
+    schedule: body.schedule ?? body.cron,
+    interval: body.interval,
+    intervalMinutes: body.intervalMinutes,
+    runAt: body.runAt,
+    timezone: body.timezone,
+    activeWindow: body.activeWindow,
+    quietHours: body.quietHours,
+    expiresAt: body.expiresAt,
+    jobType: body.jobType,
+    message: body.message ?? body.text ?? body.prompt,
+    channel: body.channel,
+    contextSources: body.contextSources,
+    condition: body.condition,
+    webhookUrl: body.webhookUrl,
+    webhookMethod: body.webhookMethod,
+    webhookHeaders: body.webhookHeaders,
+    enabled: body.enabled,
+    maxRuns: body.maxRuns,
   };
 }
 
@@ -182,9 +258,13 @@ export async function briefingCronHandler(
       error: null,
     }).catch(() => {});
 
+    // Sweep long-horizon (>7d) jobs entering the QStash wakeup window
+    const wakeup = await syncCronWakeup().catch(() => null);
+
     return sendJson(res, 200, {
       status: "ok",
       processedUsers: results.length,
+      wakeup,
       details: results,
     });
   } catch (error: any) {
@@ -198,7 +278,8 @@ export async function briefingCronHandler(
 
 /**
  * Dispatcher tick handler: `/api/cron?job=dispatch`
- * Evaluates all dynamic recurring crons & one-shot reminders and sends due updates.
+ * Evaluates all dynamic recurring crons, intervals, & one-shot reminders and sends due updates.
+ * Accepts Upstash-Signature (QStash), Bearer/JWT, x-api-key, ?key=..., CRON_SECRET, or x-vercel-cron.
  */
 export async function dispatchCronHandler(
   req: IncomingMessage & { method?: string; url?: string },
@@ -209,9 +290,27 @@ export async function dispatchCronHandler(
   const proto = (req.headers["x-forwarded-proto"] as string) || "https";
   const url = new URL(req.url || "/api/cron?job=dispatch", `${proto}://${host}`);
 
+  const rawBody = req.method === "POST" ? await readRawBody(req).catch(() => "") : "";
+  const upstashSig = (req.headers["upstash-signature"] || req.headers["Upstash-Signature"]) as
+    | string
+    | undefined;
+
+  let isQStashVerified = false;
+  if (upstashSig) {
+    const qstashCheck = verifyQStashSignature({
+      signature: upstashSig,
+      rawBody,
+      expectedUrl: options.expectedQStashUrl || getQStashConfig().callbackUrl,
+      currentSigningKey: options.qstashSigningKeys?.current,
+      nextSigningKey: options.qstashSigningKeys?.next,
+    });
+    isQStashVerified = qstashCheck.valid;
+  }
+
   const isVercelCron = Boolean(req.headers["x-vercel-cron"]) && !process.env.CRON_SECRET;
   const isAuthed =
     options.skipAuth ||
+    isQStashVerified ||
     isVercelCron ||
     authenticateApiRequest(req, url, { allowCronSecret: true });
 
@@ -219,7 +318,8 @@ export async function dispatchCronHandler(
     res.setHeader("WWW-Authenticate", 'Bearer realm="Fabric Cron Dispatcher"');
     return sendJson(res, 401, {
       success: false,
-      error: "Unauthorized. Provide Bearer secret/JWT, x-api-key, ?key=..., or CRON_SECRET.",
+      error:
+        "Unauthorized. Provide Upstash-Signature, Bearer secret/JWT, x-api-key, ?key=..., or CRON_SECRET.",
     });
   }
 
@@ -395,21 +495,7 @@ export async function cronsApiHandler(
         case "create": {
           try {
             const { job, updatedExisting } = await createCronJob(
-              {
-                key: body.key,
-                title: body.title || body.name,
-                userId: body.userId,
-                scheduleType: body.scheduleType,
-                schedule: body.schedule || body.cron,
-                runAt: body.runAt,
-                timezone: body.timezone,
-                jobType: body.jobType,
-                message: body.message ?? body.text ?? body.prompt ?? "",
-                channel: body.channel,
-                enabled: body.enabled,
-                maxRuns: body.maxRuns,
-                upsert: Boolean(body.upsert),
-              },
+              buildCreateInputFromBody(body),
               storeOptions
             );
             return sendJson(res, updatedExisting ? 200 : 201, {
@@ -432,20 +518,7 @@ export async function cronsApiHandler(
           try {
             const job = await updateCronJob(
               String(targetId),
-              {
-                key: body.newKey,
-                title: body.title ?? body.name,
-                userId: body.userId,
-                scheduleType: body.scheduleType,
-                schedule: body.schedule ?? body.cron,
-                runAt: body.runAt,
-                timezone: body.timezone,
-                jobType: body.jobType,
-                message: body.message ?? body.text ?? body.prompt,
-                channel: body.channel,
-                enabled: body.enabled,
-                maxRuns: body.maxRuns,
-              },
+              buildUpdateInputFromBody(body),
               storeOptions
             );
             return sendJson(res, 200, { success: true, action: "update", job: decorateJob(job) });
@@ -453,6 +526,25 @@ export async function cronsApiHandler(
             const msg = err?.message || "Update failed";
             const status = msg.includes("not found") ? 404 : 400;
             return sendJson(res, status, { success: false, error: msg });
+          }
+        }
+
+        case "snooze": {
+          if (!targetId) {
+            return sendJson(res, 400, { success: false, error: "Missing 'id' or 'key' to snooze." });
+          }
+          try {
+            const duration = String(body.duration || body.runAt || "+15m").trim();
+            const snoozed = await snoozeCronJob(String(targetId), duration, storeOptions);
+            return sendJson(res, 200, {
+              success: true,
+              action: "snooze",
+              createdFollowup: snoozed.createdFollowup,
+              job: decorateJob(snoozed.job),
+            });
+          } catch (err: any) {
+            const msg = err?.message || "Snooze failed";
+            return sendJson(res, msg.includes("not found") ? 404 : 400, { success: false, error: msg });
           }
         }
 
@@ -542,10 +634,16 @@ export async function cronsApiHandler(
           return sendJson(res, 200, { success: true, action: "dispatch", ...summary });
         }
 
+        case "sync":
+        case "sync_wakeup": {
+          const wakeup = await syncCronWakeup(storeOptions);
+          return sendJson(res, 200, { success: true, action: "sync_wakeup", wakeup });
+        }
+
         default:
           return sendJson(res, 400, {
             success: false,
-            error: `Unknown action '${action}'. Supported: list, get, create, update, delete, pause, resume, toggle, trigger, dispatch.`,
+            error: `Unknown action '${action}'. Supported: list, get, create, update, snooze, delete, pause, resume, toggle, trigger, dispatch, sync_wakeup.`,
           });
       }
     }
@@ -569,20 +667,7 @@ export async function cronsApiHandler(
       try {
         const job = await updateCronJob(
           String(targetId),
-          {
-            key: body.newKey,
-            title: body.title ?? body.name,
-            userId: body.userId,
-            scheduleType: body.scheduleType,
-            schedule: body.schedule ?? body.cron,
-            runAt: body.runAt,
-            timezone: body.timezone,
-            jobType: body.jobType,
-            message: body.message ?? body.text ?? body.prompt,
-            channel: body.channel,
-            enabled: body.enabled,
-            maxRuns: body.maxRuns,
-          },
+          buildUpdateInputFromBody(body),
           storeOptions
         );
         return sendJson(res, 200, { success: true, action: "update", job: decorateJob(job) });

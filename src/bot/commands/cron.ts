@@ -20,6 +20,7 @@ import {
   listCronJobs,
   createCronJob,
   updateCronJob,
+  snoozeCronJob,
   deleteCronJob,
   type CronJobRecord,
 } from "../../db/crons.js";
@@ -65,6 +66,8 @@ function formatCronHelp(): string {
     `• \`/remind +30m Drink electrolytes\` — One-shot reminder\n` +
     `• \`/cron remind today 18:30 | Call mentor\` — Scheduled reminder\n` +
     `• \`/cron add 0 9 * * 1-5 | Standup prep\` — Recurring cron\n` +
+    `• \`/cron every 45m | 09:00-21:30 | Hydrate & stretch\` — Windowed interval\n` +
+    `• \`/cron snooze <key> +15m\` — Snooze a reminder\n` +
     `• \`/cron pause morning_briefing\` — Pause a schedule\n` +
     `• \`/cron resume morning_briefing\` — Resume a schedule\n` +
     `• \`/cron run morning_briefing\` — Trigger immediately\n` +
@@ -90,6 +93,8 @@ export function buildCronListPayload(jobs: CronJobRecord[]): {
     const sched =
       job.scheduleType === "once"
         ? `Once`
+        : job.scheduleType === "interval"
+        ? `\`${job.interval || `every ${job.intervalMinutes}m`}\``
         : `\`${job.schedule}\``;
     const nextStr = job.nextRunAt
       ? formatLocalDateTime(job.nextRunAt, job.timezone)
@@ -236,6 +241,55 @@ export async function handleCronCommand(ctx: Context): Promise<void> {
           `• *Key:* \`${job.key}\`\n` +
           `• *Schedule:* \`${job.schedule}\` (${job.timezone})\n` +
           `• *Next Run:* ${formatLocalDateTime(job.nextRunAt, job.timezone)}`
+      );
+      return;
+    }
+
+    if (subCmd === "every" || subCmd === "interval") {
+      const parts = rest.split("|").map((s) => s.trim()).filter(Boolean);
+      if (parts.length < 2) {
+        await replySafe(
+          ctx,
+          `Usage: \`/cron every <interval> | [activeWindow |] <message>\`\nExample: \`/cron every 45m | 09:00-21:30 | Drink water and decompress spine\``
+        );
+        return;
+      }
+
+      const intervalExpr = parts[0];
+      const hasWindow = parts.length >= 3 && /(?:-|to|–)/.test(parts[1]);
+      const activeWindow = hasWindow ? parts[1] : undefined;
+      const message = hasWindow ? parts.slice(2).join(" | ") : parts.slice(1).join(" | ");
+
+      const { job } = await createCronJob({
+        userId,
+        scheduleType: "interval",
+        interval: intervalExpr,
+        activeWindow,
+        jobType: "reminder",
+        message,
+      });
+
+      await replySafe(
+        ctx,
+        `✅ *Interval Cron Created!*\n\n` +
+          `• *Title:* ${job.title}\n` +
+          `• *Key:* \`${job.key}\`\n` +
+          `• *Interval:* \`${job.interval}\` (${job.timezone})\n` +
+          `• *Next Run:* ${formatLocalDateTime(job.nextRunAt, job.timezone)}`
+      );
+      return;
+    }
+
+    if (subCmd === "snooze") {
+      const [keyOrId, duration = "+15m"] = rest.split(/\s+/);
+      if (!keyOrId) {
+        await replySafe(ctx, `Usage: \`/cron snooze <key_or_id> [+15m]\``);
+        return;
+      }
+      const snz = await snoozeCronJob(keyOrId, duration.startsWith("+") || /^\d/.test(duration) ? duration : `+${duration}`);
+      await replySafe(
+        ctx,
+        `⏰ *Snoozed:* ${snz.job.title} (\`${snz.job.key}\`)\n• *Next Run:* ${formatLocalDateTime(snz.job.nextRunAt, snz.job.timezone)}`
       );
       return;
     }

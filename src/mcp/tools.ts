@@ -30,11 +30,12 @@ import {
   getCronJob,
   createCronJob,
   updateCronJob,
+  snoozeCronJob,
   deleteCronJob,
   type CronJobRecord,
   type CronStoreOptions,
 } from "../db/crons.js";
-import { formatLocalDateTime } from "../services/crons/parser.js";
+import { formatLocalDateTime, formatTimeWindow } from "../services/crons/parser.js";
 import { triggerCronJobNow, type CronDispatchOptions } from "../services/crons/scheduler.js";
 
 const DEFAULT_USER_ID = process.env.TELEGRAM_USER_ID || "1131646846";
@@ -222,13 +223,19 @@ export const FABRIC_MCP_TOOLS: Tool[] = [
             "heartbeat_midday",
             "heartbeat_twilight",
             "prompt",
+            "webhook",
+            "htn_task",
           ],
           description: "Optional filter by job type",
         },
         schedule_type: {
           type: "string",
-          enum: ["cron", "once"],
-          description: "Optional filter: 'cron' for recurring schedules or 'once' for one-shot reminders",
+          enum: ["cron", "interval", "once"],
+          description: "Optional filter: 'cron', 'interval' (every N mins/hours), or 'once'",
+        },
+        include_history: {
+          type: "boolean",
+          description: "Include recent execution history logs (default: true for single job lookup)",
         },
         limit: {
           type: "number",
@@ -248,23 +255,23 @@ export const FABRIC_MCP_TOOLS: Tool[] = [
     name: "fabric_cron_write",
     title: "Manage Cron Jobs & Reminders",
     description:
-      "Create, update, pause, resume, delete, or trigger Fabric OS scheduled cron jobs and on-demand Telegram/SMS reminders. Supports recurring 5-field cron expressions (e.g. '30 7 * * *', '@daily', '@weekdays') and one-shot reminders (e.g. '+30m', 'today 18:30', ISO timestamp).",
+      "Create, update, snooze, pause, resume, delete, or trigger Fabric OS scheduled cron jobs and on-demand Telegram/SMS/Webhook reminders. Supports recurring 5-field cron ('30 7 * * *', '@weekdays'), intervals ('every 45m'), active/quiet windows ('09:00-21:30'), context-injected AI prompts, conditional firing, and one-shot reminders ('+30m', 'today 18:30').",
     inputSchema: {
       type: "object",
       properties: {
         action: {
           type: "string",
-          enum: ["create", "update", "delete", "pause", "resume", "trigger"],
+          enum: ["create", "update", "snooze", "delete", "pause", "resume", "trigger"],
           description:
-            "CRUD action: 'create' (default for new reminders/crons) | 'update' (modify schedule, message, title, or enabled) | 'pause' | 'resume' | 'delete' | 'trigger' (run immediately on demand)",
+            "CRUD action: 'create' (default) | 'update' | 'snooze' | 'pause' | 'resume' | 'delete' | 'trigger' (run immediately)",
         },
         id: {
           type: "string",
-          description: "Target cron job ID or slug key (required for update, delete, pause, resume, trigger)",
+          description: "Target cron job ID or slug key (required for update, snooze, delete, pause, resume, trigger)",
         },
         key: {
           type: "string",
-          description: "Programmatic slug key (e.g. 'morning_briefing', 'evening_creatine_reminder')",
+          description: "Programmatic slug key (e.g. 'morning_briefing', 'hydration_loop')",
         },
         title: {
           type: "string",
@@ -272,25 +279,45 @@ export const FABRIC_MCP_TOOLS: Tool[] = [
         },
         message: {
           type: "string",
-          description: "Reminder body text or AI prompt text (required when creating a reminder or prompt job)",
+          description: "Reminder body text, AI prompt text, or HTN task goal (required when creating reminder/prompt/htn_task)",
         },
         schedule: {
           type: "string",
           description: "Recurring 5-field cron schedule (e.g. '30 7 * * *', '0 9 * * 1-5') or macro ('@daily', '@hourly', '@weekdays', '@weekly')",
+        },
+        interval: {
+          type: "string",
+          description: "Interval schedule (e.g. 'every 45m', '90m', 'every 2h') when schedule_type is 'interval'",
         },
         run_at: {
           type: "string",
           description:
             "One-shot reminder timestamp: ISO 8601 ('2026-12-11T18:30:00+05:30'), local clock ('today 18:30', 'tomorrow 9am'), or relative offset ('+30m', 'in 2 hours')",
         },
+        duration: {
+          type: "string",
+          description: "Snooze duration for action='snooze' (default: '+15m'; supports '+30m', '1h', 'today 18:00')",
+        },
         schedule_type: {
           type: "string",
-          enum: ["cron", "once"],
-          description: "Optional explicit schedule type ('cron' or 'once'; auto-inferred from schedule vs run_at)",
+          enum: ["cron", "interval", "once"],
+          description: "Optional explicit schedule type ('cron', 'interval', or 'once'; auto-inferred from fields)",
         },
         timezone: {
           type: "string",
           description: "IANA timezone (default: 'Asia/Kolkata')",
+        },
+        active_window: {
+          type: "string",
+          description: "Allowed local time window, e.g. '09:00-21:30' or '09:00-21:30 mon-fri'",
+        },
+        quiet_hours: {
+          type: "string",
+          description: "Quiet hours block where job will not fire, e.g. '22:30-07:30'",
+        },
+        expires_at: {
+          type: "string",
+          description: "Optional auto-expiry date/offset (e.g. '+7d' or ISO timestamp)",
         },
         job_type: {
           type: "string",
@@ -303,13 +330,37 @@ export const FABRIC_MCP_TOOLS: Tool[] = [
             "heartbeat_midday",
             "heartbeat_twilight",
             "prompt",
+            "webhook",
+            "htn_task",
           ],
           description: "Job payload type (default: 'reminder')",
         },
         channel: {
           type: "string",
-          enum: ["telegram", "sms", "both"],
-          description: "Notification delivery channel (default: 'telegram')",
+          enum: ["telegram", "sms", "both", "webhook"],
+          description: "Notification delivery channel (default: 'telegram', or 'webhook' for webhook jobs)",
+        },
+        context_sources: {
+          type: "array",
+          items: { type: "string" },
+          description: "Live Fabric context sources to inject for prompt jobs: 'telemetry', 'memory:vitality', 'memory:study', 'calendar', 'goldbees', 'foci'",
+        },
+        condition: {
+          type: "string",
+          description: "Optional suppression guard: 'if_no_active_spark', 'if_active_spark', 'if_no_trade_within_hours:3', 'if_goldbees_dip', 'if_negative_energy'",
+        },
+        webhook_url: {
+          type: "string",
+          description: "Target URL when job_type is 'webhook'",
+        },
+        webhook_method: {
+          type: "string",
+          enum: ["POST", "GET", "PUT"],
+          description: "HTTP method for webhook jobs (default: 'POST')",
+        },
+        max_runs: {
+          type: "number",
+          description: "Optional max executions before auto-disabling",
         },
         enabled: {
           type: "boolean",
@@ -321,7 +372,7 @@ export const FABRIC_MCP_TOOLS: Tool[] = [
         },
         dry_run: {
           type: "boolean",
-          description: "If true on trigger, previews execution without delivering Telegram/SMS messages",
+          description: "If true on trigger, previews execution without delivering messages",
         },
         hard_delete: {
           type: "boolean",
@@ -629,18 +680,42 @@ function parseOptionalBoolean(val: any): boolean | undefined {
   return undefined;
 }
 
-function formatCronJobMarkdown(job: CronJobRecord, index?: number): string {
+function formatCronJobMarkdown(
+  job: CronJobRecord,
+  index?: number,
+  includeHistory: boolean = false
+): string {
   const statusBadge = job.enabled ? "🟢 ACTIVE" : "⏸️ PAUSED";
   const prefix = index !== undefined ? `### ${index + 1}. ` : `### `;
   const scheduleLabel =
     job.scheduleType === "once"
       ? `One-shot (\`${formatLocalDateTime(job.runAt || job.nextRunAt, job.timezone)}\`)`
+      : job.scheduleType === "interval"
+      ? `Interval \`${job.interval || `every ${job.intervalMinutes}m`}\` (${job.timezone})`
       : `Cron \`${job.schedule}\` (${job.timezone})`;
 
   let text = `${prefix}${job.title} [${statusBadge}]\n`;
   text += `* **Key**: \`${job.key}\` | **ID**: \`${job.id}\`\n`;
   text += `* **Type**: \`${job.jobType}\` | **Channel**: \`${job.channel}\` | **Schedule**: ${scheduleLabel}\n`;
   text += `* **Next Run**: ${job.nextRunAt ? formatLocalDateTime(job.nextRunAt, job.timezone) : "_None (paused or completed)_"}\n`;
+  const activeStr = formatTimeWindow(job.activeWindow);
+  const quietStr = formatTimeWindow(job.quietHours);
+  if (activeStr || quietStr || job.expiresAt) {
+    const guards: string[] = [];
+    if (activeStr) guards.push(`Active: \`${activeStr}\``);
+    if (quietStr) guards.push(`Quiet: \`${quietStr}\``);
+    if (job.expiresAt) guards.push(`Expires: ${formatLocalDateTime(job.expiresAt, job.timezone)}`);
+    text += `* **Guards**: ${guards.join(" | ")}\n`;
+  }
+  if (job.condition || (job.contextSources && job.contextSources.length > 0)) {
+    const extras: string[] = [];
+    if (job.condition) extras.push(`Condition: \`${job.condition}\``);
+    if (job.contextSources?.length) extras.push(`Context: \`${job.contextSources.join(", ")}\``);
+    text += `* **Intelligence**: ${extras.join(" | ")}\n`;
+  }
+  if (job.webhookUrl) {
+    text += `* **Webhook**: \`${job.webhookMethod || "POST"} ${job.webhookUrl}\`\n`;
+  }
   if (job.lastRunAt) {
     text += `* **Last Run**: ${formatLocalDateTime(job.lastRunAt, job.timezone)} (\`${job.lastStatus || "ok"}\`, total runs: \`${job.runCount}\`)\n`;
   } else {
@@ -650,6 +725,19 @@ function formatCronJobMarkdown(job: CronJobRecord, index?: number): string {
     text += `* **Last Error**: ${job.lastError}\n`;
   }
   text += `* **Message / Prompt**: ${job.message}`;
+
+  if (includeHistory && job.recentRuns && job.recentRuns.length > 0) {
+    const histLines = job.recentRuns
+      .slice(0, 5)
+      .map(
+        (r) =>
+          `  - \`${r.at}\` • **${r.status}**${r.suppressedReason ? ` (${r.suppressedReason})` : ""}${
+            r.error ? ` — _${r.error}_` : ""
+          }`
+      )
+      .join("\n");
+    text += `\n* **Recent Runs (${job.recentRuns.length})**:\n${histLines}`;
+  }
   return text;
 }
 
@@ -714,17 +802,19 @@ export async function executeFabricTool(
             ],
           };
         }
+        const includeHistory = parseOptionalBoolean(norm.includehistory) ?? true;
         return {
           content: [
             {
               type: "text",
-              text: `# ⏰ Fabric OS Cron Job Details\n\n${formatCronJobMarkdown(job)}`,
+              text: `# ⏰ Fabric OS Cron Job Details\n\n${formatCronJobMarkdown(job, undefined, includeHistory)}`,
             },
           ],
         };
       }
 
       const enabledFilter = parseOptionalBoolean(norm.enabled);
+      const includeHistory = parseOptionalBoolean(norm.includehistory) ?? false;
       const rawLimit = norm.limit;
       const limit = rawLimit ? Math.min(Math.max(parseInt(String(rawLimit), 10) || 20, 1), 100) : 20;
       const jobs = await listCronJobs(
@@ -752,7 +842,7 @@ export async function executeFabricTool(
         };
       }
 
-      const body = jobs.map((j, idx) => formatCronJobMarkdown(j, idx)).join("\n\n---\n\n");
+      const body = jobs.map((j, idx) => formatCronJobMarkdown(j, idx, includeHistory)).join("\n\n---\n\n");
       return {
         content: [
           {
@@ -856,6 +946,27 @@ export async function executeFabricTool(
         };
       }
 
+      if (action === "snooze") {
+        if (!targetId) {
+          return {
+            content: [{ type: "text", text: `❌ Missing required 'id' or 'key' to snooze.` }],
+            isError: true,
+          };
+        }
+        const duration = String(norm.duration || norm.runat || "+15m").trim();
+        const snz = await snoozeCronJob(String(targetId).trim(), duration, storeOptions);
+        return {
+          content: [
+            {
+              type: "text",
+              text:
+                `⏰ **${snz.createdFollowup ? "Follow-up Snooze Reminder Created" : "Reminder Snoozed"}**\n\n` +
+                `${formatCronJobMarkdown(snz.job)}`,
+            },
+          ],
+        };
+      }
+
       if (action === "trigger" || action === "run") {
         if (!targetId) {
           return {
@@ -886,7 +997,8 @@ export async function executeFabricTool(
               text:
                 `⚡ **Cron Job Triggered${res.dryRun ? " (Dry Run)" : ""}**\n\n` +
                 `* **Job**: ${res.title} (\`${res.key}\`)\n` +
-                `* **Delivered Channels**: ${res.deliveredChannels.length > 0 ? res.deliveredChannels.join(", ") : "none (dry run)"}\n` +
+                `* **Status**: \`${res.status}\`${res.suppressedReason ? ` (${res.suppressedReason})` : ""}\n` +
+                `* **Delivered Channels**: ${res.deliveredChannels.length > 0 ? res.deliveredChannels.join(", ") : "none"}\n` +
                 `* **Output Preview**:\n${res.outputPreview || "_Completed_"}`,
             },
           ],
@@ -903,6 +1015,7 @@ export async function executeFabricTool(
         const messagePatch = norm.message ?? norm.text ?? norm.content ?? norm.prompt ?? norm.reminder;
         const schedulePatch = norm.schedule ?? norm.cron ?? norm.cronexpression;
         const runAtPatch = norm.runat ?? norm.at ?? norm.when ?? norm.time;
+        const intervalPatch = norm.interval ?? norm.intervalminutes;
 
         const job = await updateCronJob(
           String(targetId).trim(),
@@ -911,11 +1024,21 @@ export async function executeFabricTool(
             title: (norm.title ?? norm.name) !== undefined ? String(norm.title ?? norm.name) : undefined,
             scheduleType: norm.scheduletype ? String(norm.scheduletype).trim() as any : undefined,
             schedule: schedulePatch !== undefined ? String(schedulePatch).trim() : undefined,
+            interval: intervalPatch !== undefined ? intervalPatch : undefined,
             runAt: runAtPatch !== undefined ? String(runAtPatch).trim() : undefined,
             timezone: norm.timezone ? String(norm.timezone).trim() : undefined,
+            activeWindow: norm.activewindow,
+            quietHours: norm.quiethours,
+            expiresAt: norm.expiresat !== undefined ? (norm.expiresat ? String(norm.expiresat).trim() : null) : undefined,
             jobType: norm.jobtype ? String(norm.jobtype).trim() as any : undefined,
             message: messagePatch !== undefined ? String(messagePatch) : undefined,
             channel: norm.channel ? String(norm.channel).trim() as any : undefined,
+            contextSources: norm.contextsources,
+            condition: norm.condition !== undefined ? (norm.condition ? String(norm.condition).trim() : null) : undefined,
+            webhookUrl: norm.webhookurl !== undefined ? (norm.webhookurl ? String(norm.webhookurl).trim() : null) : undefined,
+            webhookMethod: norm.webhookmethod ? String(norm.webhookmethod).toUpperCase().trim() as any : undefined,
+            webhookHeaders: norm.webhookheaders,
+            maxRuns: norm.maxruns !== undefined ? Number(norm.maxruns) : undefined,
             enabled: parseOptionalBoolean(norm.enabled),
           },
           storeOptions
@@ -935,6 +1058,7 @@ export async function executeFabricTool(
       const message = String(norm.message ?? norm.text ?? norm.content ?? norm.prompt ?? norm.reminder ?? "").trim();
       const schedule = norm.schedule ?? norm.cron ?? norm.cronexpression;
       const runAt = norm.runat ?? norm.at ?? norm.when ?? norm.time;
+      const interval = norm.interval ?? norm.intervalminutes;
 
       const created = await createCronJob(
         {
@@ -943,11 +1067,21 @@ export async function executeFabricTool(
           userId: norm.userid ? String(norm.userid).trim() : undefined,
           scheduleType: norm.scheduletype ? String(norm.scheduletype).trim() as any : undefined,
           schedule: schedule ? String(schedule).trim() : undefined,
+          interval,
           runAt: runAt ? String(runAt).trim() : undefined,
           timezone: norm.timezone ? String(norm.timezone).trim() : undefined,
+          activeWindow: norm.activewindow,
+          quietHours: norm.quiethours,
+          expiresAt: norm.expiresat ? String(norm.expiresat).trim() : undefined,
           jobType: norm.jobtype ? String(norm.jobtype).trim() as any : undefined,
           message,
           channel: norm.channel ? String(norm.channel).trim() as any : undefined,
+          contextSources: norm.contextsources,
+          condition: norm.condition ? String(norm.condition).trim() : undefined,
+          webhookUrl: norm.webhookurl ? String(norm.webhookurl).trim() : undefined,
+          webhookMethod: norm.webhookmethod ? String(norm.webhookmethod).toUpperCase().trim() as any : undefined,
+          webhookHeaders: norm.webhookheaders,
+          maxRuns: norm.maxruns !== undefined ? Number(norm.maxruns) : undefined,
           enabled: parseOptionalBoolean(norm.enabled),
           upsert: Boolean(parseOptionalBoolean(norm.upsert)),
         },

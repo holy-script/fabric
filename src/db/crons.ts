@@ -18,12 +18,21 @@ import { config } from "../config/env.js";
 import {
   DEFAULT_CRON_TIMEZONE,
   computeNextCronRun,
+  computeNextIntervalRun,
+  parseIntervalMinutes,
   parseRunAtInput,
+  parseTimeWindow,
   validateCronExpression,
   validateTimezone,
+  type CronTimeWindow,
 } from "../services/crons/parser.js";
+import {
+  syncQStashWakeup,
+  type QStashSyncOptions,
+  type QStashSyncResult,
+} from "../services/crons/qstash.js";
 
-export type CronScheduleType = "cron" | "once";
+export type CronScheduleType = "cron" | "once" | "interval";
 
 export type CronJobType =
   | "reminder"
@@ -33,10 +42,22 @@ export type CronJobType =
   | "heartbeat_dawn"
   | "heartbeat_midday"
   | "heartbeat_twilight"
-  | "prompt";
+  | "prompt"
+  | "webhook"
+  | "htn_task";
 
-export type CronChannel = "telegram" | "sms" | "both";
+export type CronChannel = "telegram" | "sms" | "both" | "webhook";
 export type CronRunStatus = "ok" | "error" | "skipped";
+
+export interface CronRunHistoryEntry {
+  at: string;
+  status: CronRunStatus;
+  durationMs?: number;
+  deliveredChannels?: string[];
+  suppressedReason?: string | null;
+  preview?: string | null;
+  error?: string | null;
+}
 
 export interface CronJobRecord {
   id: string;
@@ -45,11 +66,21 @@ export interface CronJobRecord {
   userId: string;
   scheduleType: CronScheduleType;
   schedule?: string;
+  interval?: string;
+  intervalMinutes?: number;
   runAt?: string;
   timezone: string;
+  activeWindow?: CronTimeWindow | null;
+  quietHours?: CronTimeWindow | null;
+  expiresAt?: string | null;
   jobType: CronJobType;
   message: string;
   channel: CronChannel;
+  contextSources?: string[];
+  condition?: string | null;
+  webhookUrl?: string | null;
+  webhookMethod?: "POST" | "GET" | "PUT";
+  webhookHeaders?: Record<string, string> | null;
   enabled: boolean;
   systemManaged?: boolean;
   nextRunAt: string | null;
@@ -59,6 +90,7 @@ export interface CronJobRecord {
   lastError?: string | null;
   runCount: number;
   maxRuns?: number | null;
+  recentRuns?: CronRunHistoryEntry[];
   isDeleted?: boolean;
   deletedAt?: string;
   createdAt: string;
@@ -70,6 +102,8 @@ export interface CronStoreOptions {
   skipFirestore?: boolean;
   seedDefaults?: boolean;
   firestoreTimeoutMs?: number;
+  skipWakeupSync?: boolean;
+  qstashOptions?: QStashSyncOptions;
 }
 
 export interface CronListFilter {
@@ -90,11 +124,21 @@ export interface CreateCronJobInput {
   userId?: string;
   scheduleType?: CronScheduleType;
   schedule?: string;
+  interval?: string | number;
+  intervalMinutes?: number;
   runAt?: string;
   timezone?: string;
+  activeWindow?: CronTimeWindow | string | Record<string, any> | null;
+  quietHours?: CronTimeWindow | string | Record<string, any> | null;
+  expiresAt?: string | null;
   jobType?: CronJobType;
   message: string;
   channel?: CronChannel;
+  contextSources?: string[];
+  condition?: string | null;
+  webhookUrl?: string | null;
+  webhookMethod?: "POST" | "GET" | "PUT";
+  webhookHeaders?: Record<string, string> | null;
   enabled?: boolean;
   maxRuns?: number | null;
   upsert?: boolean;
@@ -106,11 +150,21 @@ export interface UpdateCronJobInput {
   userId?: string;
   scheduleType?: CronScheduleType;
   schedule?: string;
+  interval?: string | number;
+  intervalMinutes?: number;
   runAt?: string;
   timezone?: string;
+  activeWindow?: CronTimeWindow | string | Record<string, any> | null;
+  quietHours?: CronTimeWindow | string | Record<string, any> | null;
+  expiresAt?: string | null;
   jobType?: CronJobType;
   message?: string;
   channel?: CronChannel;
+  contextSources?: string[] | null;
+  condition?: string | null;
+  webhookUrl?: string | null;
+  webhookMethod?: "POST" | "GET" | "PUT";
+  webhookHeaders?: Record<string, string> | null;
   enabled?: boolean;
   maxRuns?: number | null;
 }
@@ -151,9 +205,13 @@ export const VALID_JOB_TYPES: CronJobType[] = [
   "heartbeat_midday",
   "heartbeat_twilight",
   "prompt",
+  "webhook",
+  "htn_task",
 ];
 
-export const VALID_CHANNELS: CronChannel[] = ["telegram", "sms", "both"];
+const MAX_RECENT_RUNS = 10;
+
+export const VALID_CHANNELS: CronChannel[] = ["telegram", "sms", "both", "webhook"];
 
 function resolveFilePath(options?: CronStoreOptions): string {
   return options?.filePath ? path.resolve(options.filePath) : DEFAULT_CRONS_FILE;
@@ -453,8 +511,110 @@ export async function getCronJob(
   return match || null;
 }
 
+function normalizeOptionalContextSources(raw: unknown): string[] | undefined {
+  if (!raw) return undefined;
+  const items = Array.isArray(raw)
+    ? raw.map((x) => String(x).trim().toLowerCase()).filter(Boolean)
+    : String(raw)
+        .split(",")
+        .map((x) => x.trim().toLowerCase())
+        .filter(Boolean);
+  return items.length > 0 ? Array.from(new Set(items)) : undefined;
+}
+
+function normalizeOptionalWindow(raw: unknown): CronTimeWindow | null | undefined {
+  if (raw === undefined) return undefined;
+  if (raw === null || raw === "") return null;
+  return parseTimeWindow(raw);
+}
+
+function normalizeOptionalExpiresAt(
+  raw: unknown,
+  timezone: string,
+  now: Date
+): string | null | undefined {
+  if (raw === undefined) return undefined;
+  if (raw === null || raw === "") return null;
+  return parseRunAtInput(String(raw), timezone, now).toISOString();
+}
+
+function applyExpiryAndComputeNext(params: {
+  scheduleType: CronScheduleType;
+  schedule?: string;
+  intervalMinutes?: number;
+  runAt?: string;
+  timezone: string;
+  enabled: boolean;
+  activeWindow?: CronTimeWindow | null;
+  quietHours?: CronTimeWindow | null;
+  expiresAt?: string | null;
+  fromDate: Date;
+}): { enabled: boolean; nextRunAt: string | null } {
+  if (!params.enabled) {
+    return { enabled: false, nextRunAt: null };
+  }
+
+  let candidateIso: string | null = null;
+  if (params.scheduleType === "cron" && params.schedule) {
+    candidateIso = computeNextCronRun(params.schedule, params.timezone, params.fromDate, {
+      activeWindow: params.activeWindow ?? undefined,
+      quietHours: params.quietHours ?? undefined,
+    }).toISOString();
+  } else if (params.scheduleType === "interval" && params.intervalMinutes) {
+    candidateIso = computeNextIntervalRun(
+      params.intervalMinutes,
+      params.timezone,
+      params.fromDate,
+      {
+        activeWindow: params.activeWindow ?? undefined,
+        quietHours: params.quietHours ?? undefined,
+      }
+    ).toISOString();
+  } else if (params.scheduleType === "once" && params.runAt) {
+    candidateIso = params.runAt;
+  }
+
+  if (candidateIso && params.expiresAt) {
+    const candMs = new Date(candidateIso).getTime();
+    const expMs = new Date(params.expiresAt).getTime();
+    if (!Number.isNaN(expMs) && candMs > expMs) {
+      return { enabled: false, nextRunAt: null };
+    }
+  }
+
+  return { enabled: params.enabled, nextRunAt: candidateIso };
+}
+
 /**
- * Creates a new recurring cron job or one-shot reminder.
+ * Synchronizes Upstash QStash wakeup with the earliest `nextRunAt` across all enabled jobs.
+ */
+export async function syncCronWakeup(
+  options?: CronStoreOptions
+): Promise<QStashSyncResult> {
+  if (options?.skipWakeupSync) {
+    return { action: "unconfigured" };
+  }
+  const enabledJobs = await listCronJobs({ enabled: true, limit: 200 }, options);
+  let earliestIso: string | null = null;
+  let earliestMs = Number.MAX_SAFE_INTEGER;
+
+  for (const j of enabledJobs) {
+    if (!j.nextRunAt) continue;
+    const ms = new Date(j.nextRunAt).getTime();
+    if (!Number.isNaN(ms) && ms < earliestMs) {
+      earliestMs = ms;
+      earliestIso = j.nextRunAt;
+    }
+  }
+
+  return syncQStashWakeup(earliestIso, {
+    ...options?.qstashOptions,
+    skipFirestore: options?.skipFirestore ?? options?.qstashOptions?.skipFirestore,
+  });
+}
+
+/**
+ * Creates a new recurring cron job, interval schedule, or one-shot reminder.
  */
 export async function createCronJob(
   input: CreateCronJobInput,
@@ -464,15 +624,17 @@ export async function createCronJob(
   const nowIso = now.toISOString();
   const message = (input.message || "").trim();
   const jobType = validateJobType(input.jobType);
-  const channel = validateChannel(input.channel);
+  const channel = validateChannel(
+    input.channel || (jobType === "webhook" ? "webhook" : "telegram")
+  );
   const timezone = validateTimezone(input.timezone || DEFAULT_CRON_TIMEZONE);
   const userId = (input.userId || config.telegramUserId || "1131646846").trim();
 
-  if (!message && jobType === "reminder") {
-    throw new Error("Missing required 'message' for reminder job.");
+  if (!message && (jobType === "reminder" || jobType === "prompt" || jobType === "htn_task")) {
+    throw new Error(`Missing required 'message' for ${jobType} job.`);
   }
-  if (!message && jobType === "prompt") {
-    throw new Error("Missing required 'message' (prompt text) for prompt job.");
+  if (jobType === "webhook" && !input.webhookUrl) {
+    throw new Error("Missing required 'webhookUrl' for webhook job.");
   }
 
   const effectiveMessage =
@@ -485,37 +647,69 @@ export async function createCronJob(
   }
 
   // Infer scheduleType from fields if omitted
+  const hasInterval = input.interval !== undefined || input.intervalMinutes !== undefined;
   let scheduleType: CronScheduleType = input.scheduleType
     ? input.scheduleType
-    : input.runAt && !input.schedule
+    : hasInterval && !input.schedule && !input.runAt
+    ? "interval"
+    : input.runAt && !input.schedule && !hasInterval
     ? "once"
     : "cron";
 
-  if (scheduleType !== "cron" && scheduleType !== "once") {
-    throw new Error(`Invalid scheduleType '${scheduleType}'. Expected 'cron' or 'once'.`);
+  if (scheduleType !== "cron" && scheduleType !== "once" && scheduleType !== "interval") {
+    throw new Error(`Invalid scheduleType '${scheduleType}'. Expected 'cron', 'interval', or 'once'.`);
   }
 
+  const activeWindow = normalizeOptionalWindow(input.activeWindow);
+  const quietHours = normalizeOptionalWindow(input.quietHours);
+  const expiresAt = normalizeOptionalExpiresAt(input.expiresAt, timezone, now);
+  const contextSources = normalizeOptionalContextSources(input.contextSources);
+
   let normalizedSchedule: string | undefined;
+  let intervalLabel: string | undefined;
+  let intervalMinutes: number | undefined;
   let runAtIso: string | undefined;
-  let nextRunAt: string | null = null;
-  const enabled = input.enabled !== undefined ? Boolean(input.enabled) : true;
+  const requestedEnabled = input.enabled !== undefined ? Boolean(input.enabled) : true;
 
   if (scheduleType === "cron") {
     if (!input.schedule) {
       throw new Error(
-        "Missing required 'schedule' (5-field cron or macro like '@daily') for recurring cron job, or provide 'runAt' for a one-shot reminder."
+        "Missing required 'schedule' (5-field cron or macro like '@daily') for recurring cron job, or provide 'interval' / 'runAt'."
       );
     }
     normalizedSchedule = validateCronExpression(input.schedule);
-    nextRunAt = enabled ? computeNextCronRun(normalizedSchedule, timezone, now).toISOString() : null;
+  } else if (scheduleType === "interval") {
+    const rawInt = input.intervalMinutes ?? input.interval;
+    if (rawInt === undefined || rawInt === null || rawInt === "") {
+      throw new Error("Missing required 'interval' (e.g. 'every 45m', '90m', '2h') for interval job.");
+    }
+    intervalMinutes = parseIntervalMinutes(rawInt);
+    intervalLabel =
+      typeof input.interval === "string" && input.interval.trim()
+        ? input.interval.trim()
+        : `every ${intervalMinutes}m`;
   } else {
     if (!input.runAt) {
-      throw new Error("Missing required 'runAt' timestamp or offset (e.g. '+30m', 'today 18:30', ISO 8601) for one-shot reminder.");
+      throw new Error(
+        "Missing required 'runAt' timestamp or offset (e.g. '+30m', 'today 18:30', ISO 8601) for one-shot reminder."
+      );
     }
     const parsedRunAt = parseRunAtInput(input.runAt, timezone, now);
     runAtIso = parsedRunAt.toISOString();
-    nextRunAt = enabled ? runAtIso : null;
   }
+
+  const { enabled, nextRunAt } = applyExpiryAndComputeNext({
+    scheduleType,
+    schedule: normalizedSchedule,
+    intervalMinutes,
+    runAt: runAtIso,
+    timezone,
+    enabled: requestedEnabled,
+    activeWindow,
+    quietHours,
+    expiresAt,
+    fromDate: now,
+  });
 
   // Handle key derivation and collision checking
   const explicitKey = input.key ? normalizeKey(input.key) : undefined;
@@ -530,12 +724,22 @@ export async function createCronJob(
             userId,
             scheduleType,
             schedule: normalizedSchedule,
+            interval: intervalLabel,
+            intervalMinutes,
             runAt: runAtIso,
             timezone,
+            activeWindow,
+            quietHours,
+            expiresAt,
             jobType,
             message: effectiveMessage,
             channel,
-            enabled,
+            contextSources: contextSources ?? null,
+            condition: input.condition ?? null,
+            webhookUrl: input.webhookUrl ?? null,
+            webhookMethod: input.webhookMethod,
+            webhookHeaders: input.webhookHeaders ?? null,
+            enabled: requestedEnabled,
             maxRuns: input.maxRuns !== undefined ? input.maxRuns : existing.maxRuns,
           },
           options
@@ -567,11 +771,21 @@ export async function createCronJob(
     userId,
     scheduleType,
     ...(normalizedSchedule ? { schedule: normalizedSchedule } : {}),
+    ...(intervalLabel ? { interval: intervalLabel, intervalMinutes } : {}),
     ...(runAtIso ? { runAt: runAtIso } : {}),
     timezone,
+    ...(activeWindow !== undefined ? { activeWindow } : {}),
+    ...(quietHours !== undefined ? { quietHours } : {}),
+    ...(expiresAt !== undefined ? { expiresAt } : {}),
     jobType,
     message: effectiveMessage,
     channel,
+    ...(contextSources ? { contextSources } : {}),
+    ...(input.condition ? { condition: input.condition.trim() } : {}),
+    ...(input.webhookUrl
+      ? { webhookUrl: input.webhookUrl.trim(), webhookMethod: input.webhookMethod || "POST" }
+      : {}),
+    ...(input.webhookHeaders ? { webhookHeaders: input.webhookHeaders } : {}),
     enabled,
     systemManaged: false,
     nextRunAt,
@@ -581,11 +795,13 @@ export async function createCronJob(
     lastError: null,
     runCount: 0,
     maxRuns,
+    recentRuns: [],
     createdAt: nowIso,
     updatedAt: nowIso,
   };
 
   await persistJobRecord(newJob, options);
+  await syncCronWakeup(options).catch(() => {});
   return { job: newJob, updatedExisting: false };
 }
 
@@ -606,10 +822,44 @@ export async function updateCronJob(
   const timezone = patch.timezone ? validateTimezone(patch.timezone) : existing.timezone;
   const jobType = patch.jobType ? validateJobType(patch.jobType) : existing.jobType;
   const channel = patch.channel ? validateChannel(patch.channel) : existing.channel;
-  const enabled = patch.enabled !== undefined ? Boolean(patch.enabled) : existing.enabled;
+  const requestedEnabled = patch.enabled !== undefined ? Boolean(patch.enabled) : existing.enabled;
   const title = patch.title !== undefined ? patch.title.trim() || existing.title : existing.title;
   const message = patch.message !== undefined ? patch.message.trim() : existing.message;
   const userId = patch.userId !== undefined ? patch.userId.trim() || existing.userId : existing.userId;
+
+  const activeWindow =
+    patch.activeWindow !== undefined ? normalizeOptionalWindow(patch.activeWindow) : existing.activeWindow;
+  const quietHours =
+    patch.quietHours !== undefined ? normalizeOptionalWindow(patch.quietHours) : existing.quietHours;
+  const expiresAt =
+    patch.expiresAt !== undefined
+      ? normalizeOptionalExpiresAt(patch.expiresAt, timezone, now)
+      : existing.expiresAt;
+  const contextSources =
+    patch.contextSources === null
+      ? undefined
+      : patch.contextSources !== undefined
+      ? normalizeOptionalContextSources(patch.contextSources)
+      : existing.contextSources;
+  const condition =
+    patch.condition === null
+      ? null
+      : patch.condition !== undefined
+      ? patch.condition.trim() || null
+      : existing.condition;
+  const webhookUrl =
+    patch.webhookUrl === null
+      ? null
+      : patch.webhookUrl !== undefined
+      ? patch.webhookUrl.trim() || null
+      : existing.webhookUrl;
+  const webhookMethod = patch.webhookMethod ?? existing.webhookMethod;
+  const webhookHeaders =
+    patch.webhookHeaders === null
+      ? null
+      : patch.webhookHeaders !== undefined
+      ? patch.webhookHeaders
+      : existing.webhookHeaders;
 
   let nextKey = existing.key;
   if (patch.key !== undefined) {
@@ -623,15 +873,18 @@ export async function updateCronJob(
     }
   }
 
+  const hasIntervalPatch = patch.interval !== undefined || patch.intervalMinutes !== undefined;
   let scheduleType: CronScheduleType = patch.scheduleType || existing.scheduleType;
   if (!patch.scheduleType) {
-    if (patch.runAt && !patch.schedule) scheduleType = "once";
-    else if (patch.schedule && !patch.runAt) scheduleType = "cron";
+    if (hasIntervalPatch && !patch.schedule && !patch.runAt) scheduleType = "interval";
+    else if (patch.runAt && !patch.schedule && !hasIntervalPatch) scheduleType = "once";
+    else if (patch.schedule && !patch.runAt && !hasIntervalPatch) scheduleType = "cron";
   }
 
   let schedule = existing.schedule;
+  let intervalLabel = existing.interval;
+  let intervalMinutes = existing.intervalMinutes;
   let runAt = existing.runAt;
-  let nextRunAt: string | null = existing.nextRunAt;
 
   if (scheduleType === "cron") {
     const rawExpr = patch.schedule !== undefined ? patch.schedule : existing.schedule;
@@ -639,8 +892,23 @@ export async function updateCronJob(
       throw new Error("Cannot switch to scheduleType='cron' without a valid 'schedule' expression.");
     }
     schedule = validateCronExpression(rawExpr);
+    intervalLabel = undefined;
+    intervalMinutes = undefined;
     runAt = undefined;
-    nextRunAt = enabled ? computeNextCronRun(schedule, timezone, now).toISOString() : null;
+  } else if (scheduleType === "interval") {
+    const rawInt = patch.intervalMinutes ?? patch.interval ?? existing.intervalMinutes ?? existing.interval;
+    if (rawInt === undefined || rawInt === null || rawInt === "") {
+      throw new Error("Cannot switch to scheduleType='interval' without a valid 'interval' (e.g. 'every 45m').");
+    }
+    intervalMinutes = parseIntervalMinutes(rawInt);
+    intervalLabel =
+      typeof patch.interval === "string" && patch.interval.trim()
+        ? patch.interval.trim()
+        : existing.interval && patch.intervalMinutes === undefined
+        ? existing.interval
+        : `every ${intervalMinutes}m`;
+    schedule = undefined;
+    runAt = undefined;
   } else {
     const rawRunAt = patch.runAt !== undefined ? patch.runAt : existing.runAt;
     if (!rawRunAt) {
@@ -649,8 +917,22 @@ export async function updateCronJob(
     const parsed = parseRunAtInput(rawRunAt, timezone, now);
     runAt = parsed.toISOString();
     schedule = undefined;
-    nextRunAt = enabled ? runAt : null;
+    intervalLabel = undefined;
+    intervalMinutes = undefined;
   }
+
+  const { enabled, nextRunAt } = applyExpiryAndComputeNext({
+    scheduleType,
+    schedule,
+    intervalMinutes,
+    runAt,
+    timezone,
+    enabled: requestedEnabled,
+    activeWindow,
+    quietHours,
+    expiresAt,
+    fromDate: now,
+  });
 
   const maxRuns =
     patch.maxRuns !== undefined
@@ -666,11 +948,21 @@ export async function updateCronJob(
     userId,
     scheduleType,
     schedule,
+    interval: intervalLabel,
+    intervalMinutes,
     runAt,
     timezone,
+    activeWindow,
+    quietHours,
+    expiresAt,
     jobType,
     message,
     channel,
+    contextSources,
+    condition,
+    webhookUrl,
+    webhookMethod,
+    webhookHeaders,
     enabled,
     nextRunAt,
     maxRuns,
@@ -678,10 +970,58 @@ export async function updateCronJob(
   };
 
   if (!schedule) delete updated.schedule;
+  if (!intervalLabel) {
+    delete updated.interval;
+    delete updated.intervalMinutes;
+  }
   if (!runAt) delete updated.runAt;
+  if (!contextSources) delete updated.contextSources;
 
   await persistJobRecord(updated, options);
+  await syncCronWakeup(options).catch(() => {});
   return updated;
+}
+
+/**
+ * Snoozes a one-shot reminder or creates a snoozed follow-up for a recurring schedule.
+ */
+export async function snoozeCronJob(
+  idOrKey: string,
+  durationInput: string = "+15m",
+  options?: CronStoreOptions
+): Promise<{ job: CronJobRecord; createdFollowup: boolean }> {
+  const existing = await getCronJob(idOrKey, options);
+  if (!existing) {
+    throw new Error(`Cron job or reminder '${idOrKey}' not found.`);
+  }
+
+  if (existing.scheduleType === "once") {
+    const updated = await updateCronJob(
+      existing.id,
+      {
+        runAt: durationInput,
+        enabled: true,
+      },
+      options
+    );
+    return { job: updated, createdFollowup: false };
+  }
+
+  const { job } = await createCronJob(
+    {
+      title: `Snoozed: ${existing.title}`,
+      userId: existing.userId,
+      scheduleType: "once",
+      runAt: durationInput,
+      timezone: existing.timezone,
+      jobType: existing.jobType === "prompt" ? "prompt" : "reminder",
+      message: existing.message,
+      channel: existing.channel,
+      contextSources: existing.contextSources,
+    },
+    options
+  );
+  return { job, createdFollowup: true };
 }
 
 /**
@@ -716,6 +1056,7 @@ export async function deleteCronJob(
         console.warn("[CronStore] Firestore hard delete warning:", err?.message);
       }
     }
+    await syncCronWakeup(options).catch(() => {});
     return { deleted: true, job: existing };
   }
 
@@ -730,11 +1071,12 @@ export async function deleteCronJob(
   };
 
   await persistJobRecord(archived, options);
+  await syncCronWakeup(options).catch(() => {});
   return { deleted: true, job: archived };
 }
 
 /**
- * Records an execution outcome and advances `nextRunAt` (or disables one-shot/maxRuns jobs).
+ * Records an execution outcome, appends to `recentRuns` ring buffer, and advances `nextRunAt`.
  */
 export async function recordCronExecution(
   idOrKey: string,
@@ -744,6 +1086,10 @@ export async function recordCronExecution(
     error?: string | null;
     now?: Date;
     advanceSchedule?: boolean;
+    durationMs?: number;
+    deliveredChannels?: string[];
+    suppressedReason?: string | null;
+    preview?: string | null;
   },
   options?: CronStoreOptions
 ): Promise<CronJobRecord | null> {
@@ -768,10 +1114,35 @@ export async function recordCronExecution(
     if ((existing.scheduleType === "once" && incrementRun) || reachedMaxRuns) {
       enabled = false;
       nextRunAt = null;
-    } else if (existing.schedule && existing.enabled) {
-      nextRunAt = computeNextCronRun(existing.schedule, existing.timezone, now).toISOString();
+    } else if (existing.enabled) {
+      const next = applyExpiryAndComputeNext({
+        scheduleType: existing.scheduleType,
+        schedule: existing.schedule,
+        intervalMinutes: existing.intervalMinutes,
+        runAt: existing.runAt,
+        timezone: existing.timezone,
+        enabled: existing.enabled,
+        activeWindow: existing.activeWindow,
+        quietHours: existing.quietHours,
+        expiresAt: existing.expiresAt,
+        fromDate: now,
+      });
+      enabled = next.enabled;
+      nextRunAt = next.nextRunAt;
     }
   }
+
+  const historyEntry: CronRunHistoryEntry = {
+    at: nowIso,
+    status: outcome.status,
+    ...(outcome.durationMs !== undefined ? { durationMs: outcome.durationMs } : {}),
+    ...(outcome.deliveredChannels ? { deliveredChannels: outcome.deliveredChannels } : {}),
+    ...(outcome.suppressedReason ? { suppressedReason: outcome.suppressedReason } : {}),
+    ...(outcome.preview ? { preview: outcome.preview.slice(0, 180) } : {}),
+    ...(outcome.error ? { error: outcome.error } : {}),
+  };
+
+  const recentRuns = [historyEntry, ...(existing.recentRuns || [])].slice(0, MAX_RECENT_RUNS);
 
   const updated: CronJobRecord = {
     ...existing,
@@ -782,9 +1153,13 @@ export async function recordCronExecution(
     lastStatus: outcome.status,
     lastError: outcome.error ?? null,
     runCount: newRunCount,
+    recentRuns,
     updatedAt: nowIso,
   };
 
   await persistJobRecord(updated, options);
+  if (!options?.skipWakeupSync) {
+    await syncCronWakeup(options).catch(() => {});
+  }
   return updated;
 }

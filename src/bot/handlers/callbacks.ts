@@ -801,6 +801,40 @@ export async function handleCallbackQuery(ctx: Context) {
         { parse_mode: "Markdown" }
       );
     }
+  } else if (data.startsWith("cron:done:")) {
+    const key = data.slice("cron:done:".length);
+    const { getCronJob, updateCronJob } = await import("../../db/crons.js");
+    const existing = await getCronJob(key);
+    if (!existing) {
+      await ctx.reply(`✅ Acknowledged reminder \`${key}\`.`, { parse_mode: "Markdown" });
+    } else if (existing.scheduleType === "once") {
+      await updateCronJob(existing.id, { enabled: false });
+      await ctx.reply(`✅ Completed reminder *${existing.title}* (\`${existing.key}\`).`, {
+        parse_mode: "Markdown",
+      });
+    } else {
+      await ctx.reply(
+        `✅ Logged completion for *${existing.title}* (\`${existing.key}\`). Next run remains scheduled.`,
+        { parse_mode: "Markdown" }
+      );
+    }
+  } else if (data.startsWith("cron:snz:")) {
+    const rest = data.slice("cron:snz:".length);
+    const colonIdx = rest.indexOf(":");
+    const durationRaw = colonIdx > 0 ? rest.slice(0, colonIdx) : "15m";
+    const key = colonIdx > 0 ? rest.slice(colonIdx + 1) : rest;
+    const { snoozeCronJob } = await import("../../db/crons.js");
+    const { formatLocalDateTime } = await import("../../services/crons/parser.js");
+    try {
+      const duration = durationRaw.startsWith("+") ? durationRaw : `+${durationRaw}`;
+      const snz = await snoozeCronJob(key, duration);
+      await ctx.reply(
+        `⏰ *Snoozed ${durationRaw}:* *${snz.job.title}* (\`${snz.job.key}\`)\nNext fire: ${formatLocalDateTime(snz.job.nextRunAt, snz.job.timezone)}`,
+        { parse_mode: "Markdown" }
+      );
+    } catch (err: any) {
+      await ctx.reply(`❌ Snooze failed: ${err?.message || String(err)}`);
+    }
   } else if (data.startsWith("cron:r:")) {
     const key = data.slice("cron:r:".length);
     const { triggerCronJobNow } = await import("../../services/crons/scheduler.js");
