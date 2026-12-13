@@ -29,6 +29,7 @@ import { handlePortfolio } from "./commands/portfolio.js";
 import { handleWins, handleGotchas, handleSearch, handleGarden } from "./commands/garden.js";
 import { handleGoal, handleGoals, handleClaim } from "./commands/goals.js";
 import { handleBriefing } from "./commands/briefing.js";
+import { handleCronCommand } from "./commands/cron.js";
 import { handleHeartbeat } from "./commands/heartbeat.js";
 import { handleDashboard } from "./commands/dashboard.js";
 import { handleSentinel } from "./commands/sentinel.js";
@@ -67,6 +68,8 @@ export function createBot() {
       { command: "pulse", description: "Current-moment telemetry pulse & health check" },
       { command: "sentinel", description: "Autonomous Cognitive Audit & Mean Calibrator" },
       { command: "briefing", description: "Daily Flight Plan & Focus Budget" },
+      { command: "cron", description: "Manage scheduled cron jobs & reminders" },
+      { command: "remind", description: "Create a quick one-shot Telegram reminder" },
       { command: "spark", description: "Start a focused execution session" },
       { command: "settle", description: "Finish active session & log trade" },
       { command: "balance", description: "View currency balances & telemetry" },
@@ -121,6 +124,7 @@ export function createBot() {
   bot.command("dashboard", handleDashboard);
   bot.command("sentinel", handleSentinel);
   bot.command("briefing", handleBriefing);
+  bot.command(["cron", "crons", "remind"], handleCronCommand);
   bot.command("spark", handleSpark);
   bot.command("settle", handleSettle);
   bot.command("log", handleLog);

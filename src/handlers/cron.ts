@@ -1,73 +1,112 @@
 import type { IncomingMessage, ServerResponse } from "http";
-import { db, getRecentTrades, getUserState } from "../db/firestore.js";
-import { evaluateAristotleMean, renderMeanBar } from "../ai/gemini.js";
-import { GoogleGenerativeAI } from "@google/generative-ai";
-import { config } from "../config/env.js";
 import { Bot } from "grammy";
+import { db } from "../db/firestore.js";
+import { config } from "../config/env.js";
 import { exportSentinelReconToNotion, isNotionConfigured } from "../notion/exporter.js";
 import { generateMorningBriefing } from "../bot/commands/briefing.js";
+import { authenticateApiRequest, isApiTokenValid } from "../auth/api-auth.js";
+import {
+  listCronJobs,
+  getCronJob,
+  createCronJob,
+  updateCronJob,
+  deleteCronJob,
+  recordCronExecution,
+  type CronJobRecord,
+  type CronStoreOptions,
+} from "../db/crons.js";
+import {
+  DEFAULT_CRON_TIMEZONE,
+  formatLocalDateTime,
+} from "../services/crons/parser.js";
+import {
+  buildSentinelReportForUser,
+  dispatchDueCronJobs,
+  triggerCronJobNow,
+  type CronDispatchOptions,
+} from "../services/crons/scheduler.js";
 
-const genAI = new GoogleGenerativeAI(config.geminiApiKey);
-const model = genAI.getGenerativeModel({ model: "gemini-2.5-flash" });
 const bot = new Bot(config.telegramToken);
 
-const SENTINEL_AUDIT_PROMPT = `
-You are the Sentinel Agent for "The Fabric" 4F Meta-OS.
-Your purpose is to conduct a weekly reconnaissance audit of the user's currency trades and protect them from cognitive burnout and behavioral malware.
+export interface CronsApiOptions {
+  skipAuth?: boolean;
+  storeOptions?: CronStoreOptions;
+  dispatchOptions?: CronDispatchOptions;
+}
 
-Analyze the 7-day trade logs and cumulative telemetry:
-1. "Malware Detection": Did any routine or project consume significantly more Focus than planned, or consistently yield negative energy deltas?
-2. "Capability Return": What was the highest-leverage Fact or artifact acquired this week?
-3. "Aristotelian Calibration": Is the user drifting into excess (overwork, obsessive coding) or deficiency (sedentary desk lock, 0 creative play)?
-4. "Recommendation": Give exactly ONE concrete, actionable adjustment for next week.
+function sendJson(res: ServerResponse, statusCode: number, data: unknown): void {
+  const payload = JSON.stringify(data);
+  res.setHeader("Content-Type", "application/json");
+  res.statusCode = statusCode;
+  res.end(payload);
+}
 
-Format your output in clean Telegram Markdown with sections:
-🛡️ *SENTINEL WEEKLY RECON*
-📊 *Weekly Telemetry Summary*
-🎯 *7-Day Audit Findings*
-⚔️ *Prescribed Adjustment*
-`;
+async function readJsonBody(req: IncomingMessage): Promise<Record<string, any>> {
+  const preParsed = (req as any).body;
+  if (preParsed !== undefined && preParsed !== null) {
+    if (typeof preParsed === "object") return preParsed;
+    if (typeof preParsed === "string") {
+      return preParsed.trim() ? JSON.parse(preParsed) : {};
+    }
+  }
+
+  return new Promise((resolve, reject) => {
+    let raw = "";
+    req.on("data", (chunk) => {
+      raw += chunk;
+      if (raw.length > 2 * 1024 * 1024) {
+        reject(new Error("Request payload too large"));
+      }
+    });
+    req.on("end", () => {
+      if (!raw.trim()) return resolve({});
+      try {
+        resolve(JSON.parse(raw));
+      } catch {
+        reject(new Error("Invalid JSON body"));
+      }
+    });
+    req.on("error", reject);
+  });
+}
+
+function decorateJob(job: CronJobRecord) {
+  return {
+    ...job,
+    nextRunLocal: formatLocalDateTime(job.nextRunAt, job.timezone),
+    lastRunLocal: job.lastRunAt ? formatLocalDateTime(job.lastRunAt, job.timezone) : null,
+  };
+}
+
+function extractPathId(pathname: string): string | undefined {
+  const match = pathname.match(/\/api\/crons\/([^/?#]+)/i);
+  if (!match) return undefined;
+  return decodeURIComponent(match[1]).trim() || undefined;
+}
 
 export async function sentinelCronHandler(
   req: IncomingMessage & { method?: string },
   res: ServerResponse
 ) {
   try {
+    try {
+      const managed = await getCronJob("weekly_sentinel");
+      if (managed && !managed.enabled) {
+        return sendJson(res, 200, {
+          status: "skipped",
+          reason: "weekly_sentinel is paused in Fabric Cron Manager",
+        });
+      }
+    } catch {
+      // Proceed even if metadata store check fails
+    }
+
     const userDocs = await db.collection("userState").get();
     const results = [];
 
     for (const doc of userDocs.docs) {
       const userId = doc.id;
-      const state = await getUserState(userId);
-      const trades = await getRecentTrades(userId, 50);
-
-      const oneWeekAgo = new Date(Date.now() - 7 * 24 * 60 * 60 * 1000);
-      const weeklyTrades = trades.filter((t) => new Date(t.timestamp) >= oneWeekAgo);
-
-      const weeklyFocus = weeklyTrades.reduce((acc, t) => acc + (t.focusActualHours || 0), 0);
-      const weeklyEnergyDelta = weeklyTrades.reduce((acc, t) => acc + (t.energyDelta || 0), 0);
-      const weeklyFacts = weeklyTrades.filter((t) => t.factsYield).map((t) => t.factsYield);
-
-      const contextText = `User Telemetry (7 Days):
-- Total Weekly Focus: ${weeklyFocus}h
-- Cumulative Energy Delta: ${weeklyEnergyDelta}
-- Trades Recorded: ${weeklyTrades.length}
-- Facts Acquired: ${weeklyFacts.join("; ")}
-- Current Golden Means: ${JSON.stringify(state?.goldenMeans || {})}`;
-
-      let reconReport = "";
-      try {
-        const response = await model.generateContent([
-          { text: SENTINEL_AUDIT_PROMPT },
-          { text: contextText },
-        ]);
-        reconReport = response.response.text();
-      } catch (geminiErr) {
-        console.error("Gemini Recon Audit Failed:", geminiErr);
-        reconReport = `🛡️ *SENTINEL WEEKLY RECON*
-
-Unable to generate full AI audit. Logged ${weeklyTrades.length} trades with ${weeklyFocus}h focus.`;
-      }
+      const reconReport = await buildSentinelReportForUser(userId);
 
       try {
         await bot.api.sendMessage(userId, reconReport, { parse_mode: "Markdown" });
@@ -86,14 +125,19 @@ Unable to generate full AI audit. Logged ${weeklyTrades.length} trades with ${we
       results.push({ userId, status: "completed" });
     }
 
-    res.setHeader("Content-Type", "application/json");
-    res.statusCode = 200;
-    res.end(JSON.stringify({ status: "ok", results }));
+    await recordCronExecution("weekly_sentinel", {
+      status: "ok",
+      error: null,
+    }).catch(() => {});
+
+    return sendJson(res, 200, { status: "ok", results });
   } catch (error: any) {
     console.error("Sentinel cron error:", error);
-    res.setHeader("Content-Type", "application/json");
-    res.statusCode = 500;
-    res.end(JSON.stringify({ error: error.message }));
+    await recordCronExecution("weekly_sentinel", {
+      status: "error",
+      error: error?.message || String(error),
+    }).catch(() => {});
+    return sendJson(res, 500, { error: error.message });
   }
 }
 
@@ -102,6 +146,18 @@ export async function briefingCronHandler(
   res: ServerResponse
 ) {
   try {
+    try {
+      const managed = await getCronJob("morning_briefing");
+      if (managed && !managed.enabled) {
+        return sendJson(res, 200, {
+          status: "skipped",
+          reason: "morning_briefing is paused in Fabric Cron Manager",
+        });
+      }
+    } catch {
+      // Proceed even if metadata store check fails
+    }
+
     const userDocs = await db.collection("userState").get();
     const results = [];
 
@@ -121,12 +177,460 @@ export async function briefingCronHandler(
       }
     }
 
-    res.setHeader("Content-Type", "application/json");
-    res.statusCode = 200;
-    res.end(JSON.stringify({ status: "ok", processedUsers: results.length, details: results }));
+    await recordCronExecution("morning_briefing", {
+      status: "ok",
+      error: null,
+    }).catch(() => {});
+
+    return sendJson(res, 200, {
+      status: "ok",
+      processedUsers: results.length,
+      details: results,
+    });
   } catch (error: any) {
-    res.setHeader("Content-Type", "application/json");
-    res.statusCode = 500;
-    res.end(JSON.stringify({ error: error.message }));
+    await recordCronExecution("morning_briefing", {
+      status: "error",
+      error: error?.message || String(error),
+    }).catch(() => {});
+    return sendJson(res, 500, { error: error.message });
+  }
+}
+
+/**
+ * Dispatcher tick handler: `/api/cron?job=dispatch`
+ * Evaluates all dynamic recurring crons & one-shot reminders and sends due updates.
+ */
+export async function dispatchCronHandler(
+  req: IncomingMessage & { method?: string; url?: string },
+  res: ServerResponse,
+  options: CronsApiOptions = {}
+) {
+  const host = req.headers.host || "localhost";
+  const proto = (req.headers["x-forwarded-proto"] as string) || "https";
+  const url = new URL(req.url || "/api/cron?job=dispatch", `${proto}://${host}`);
+
+  const isVercelCron = Boolean(req.headers["x-vercel-cron"]) && !process.env.CRON_SECRET;
+  const isAuthed =
+    options.skipAuth ||
+    isVercelCron ||
+    authenticateApiRequest(req, url, { allowCronSecret: true });
+
+  if (!isAuthed) {
+    res.setHeader("WWW-Authenticate", 'Bearer realm="Fabric Cron Dispatcher"');
+    return sendJson(res, 401, {
+      success: false,
+      error: "Unauthorized. Provide Bearer secret/JWT, x-api-key, ?key=..., or CRON_SECRET.",
+    });
+  }
+
+  try {
+    const dryRun = url.searchParams.get("dryRun") === "true" || url.searchParams.get("dryRun") === "1";
+    const graceRaw = url.searchParams.get("graceWindowMinutes");
+    const graceWindowMinutes = graceRaw ? parseInt(graceRaw, 10) : undefined;
+
+    const summary = await dispatchDueCronJobs({
+      ...options.dispatchOptions,
+      storeOptions: options.storeOptions ?? options.dispatchOptions?.storeOptions,
+      dryRun,
+      graceWindowMinutes: Number.isFinite(graceWindowMinutes) ? graceWindowMinutes : undefined,
+    });
+
+    return sendJson(res, 200, {
+      success: true,
+      ...summary,
+    });
+  } catch (error: any) {
+    return sendJson(res, 500, {
+      success: false,
+      error: error?.message || "Failed to dispatch cron jobs",
+    });
+  }
+}
+
+/**
+ * Full REST & RPC CRUD API for dynamic cron jobs and reminders (`/api/crons` and `/api/crons/:id`).
+ */
+export async function cronsApiHandler(
+  req: IncomingMessage & { method?: string; url?: string },
+  res: ServerResponse,
+  options: CronsApiOptions = {}
+) {
+  res.setHeader("Access-Control-Allow-Origin", "*");
+  res.setHeader("Access-Control-Allow-Methods", "GET, POST, PUT, PATCH, DELETE, OPTIONS");
+  res.setHeader(
+    "Access-Control-Allow-Headers",
+    "Content-Type, Authorization, x-api-key, X-Requested-With"
+  );
+
+  if (req.method === "OPTIONS") {
+    res.statusCode = 204;
+    res.end();
+    return;
+  }
+
+  const host = req.headers.host || "localhost";
+  const proto = (req.headers["x-forwarded-proto"] as string) || "https";
+  const url = new URL(req.url || "/api/crons", `${proto}://${host}`);
+
+  if (!options.skipAuth && !authenticateApiRequest(req, url)) {
+    res.setHeader("WWW-Authenticate", 'Bearer realm="Fabric Cron API"');
+    return sendJson(res, 401, {
+      success: false,
+      error: "Authentication required. Provide Authorization: Bearer <token>, Basic Auth, x-api-key, or ?key=<secret>.",
+    });
+  }
+
+  const storeOptions = options.storeOptions ?? options.dispatchOptions?.storeOptions;
+  const pathId = extractPathId(url.pathname);
+  const rawQueryKey = url.searchParams.get("key");
+  const safeQueryKey = rawQueryKey && !isApiTokenValid(rawQueryKey) ? rawQueryKey : undefined;
+  const queryId =
+    pathId ||
+    url.searchParams.get("id") ||
+    url.searchParams.get("jobKey") ||
+    url.searchParams.get("cronKey") ||
+    safeQueryKey;
+
+  try {
+    // ---------------------------------------------------------
+    // GET /api/crons — List or Get Single Cron/Reminder
+    // ---------------------------------------------------------
+    if (req.method === "GET") {
+      if (queryId) {
+        const job = await getCronJob(queryId, storeOptions);
+        if (!job) {
+          return sendJson(res, 404, {
+            success: false,
+            error: `Cron job or reminder '${queryId}' not found.`,
+          });
+        }
+        return sendJson(res, 200, {
+          success: true,
+          job: decorateJob(job),
+        });
+      }
+
+      const enabledParam = url.searchParams.get("enabled");
+      const enabled =
+        enabledParam === "true" || enabledParam === "1"
+          ? true
+          : enabledParam === "false" || enabledParam === "0"
+          ? false
+          : undefined;
+
+      const jobs = await listCronJobs(
+        {
+          enabled,
+          jobType: url.searchParams.get("jobType") || undefined,
+          scheduleType: url.searchParams.get("scheduleType") || undefined,
+          userId: url.searchParams.get("userId") || undefined,
+          query: url.searchParams.get("q") || url.searchParams.get("query") || undefined,
+          includeDeleted: url.searchParams.get("includeDeleted") === "true",
+          limit: url.searchParams.get("limit")
+            ? parseInt(url.searchParams.get("limit")!, 10)
+            : undefined,
+        },
+        storeOptions
+      );
+
+      return sendJson(res, 200, {
+        success: true,
+        count: jobs.length,
+        timezone: DEFAULT_CRON_TIMEZONE,
+        jobs: jobs.map(decorateJob),
+      });
+    }
+
+    // ---------------------------------------------------------
+    // POST /api/crons — Create or RPC Action Dispatcher
+    // ---------------------------------------------------------
+    if (req.method === "POST") {
+      let body: Record<string, any> = {};
+      try {
+        body = await readJsonBody(req);
+      } catch (err: any) {
+        return sendJson(res, 400, { success: false, error: err.message });
+      }
+
+      const action = String(
+        body.action || url.searchParams.get("action") || "create"
+      )
+        .toLowerCase()
+        .trim();
+
+      const targetId = queryId || body.id || body.target || body.key;
+
+      switch (action) {
+        case "list": {
+          const jobs = await listCronJobs(
+            {
+              enabled: body.enabled,
+              jobType: body.jobType,
+              scheduleType: body.scheduleType,
+              userId: body.userId,
+              query: body.query,
+              limit: body.limit,
+            },
+            storeOptions
+          );
+          return sendJson(res, 200, {
+            success: true,
+            action: "list",
+            count: jobs.length,
+            jobs: jobs.map(decorateJob),
+          });
+        }
+
+        case "get": {
+          if (!targetId) {
+            return sendJson(res, 400, { success: false, error: "Missing 'id' or 'key' for get action." });
+          }
+          const job = await getCronJob(String(targetId), storeOptions);
+          if (!job) {
+            return sendJson(res, 404, { success: false, error: `Cron job '${targetId}' not found.` });
+          }
+          return sendJson(res, 200, { success: true, action: "get", job: decorateJob(job) });
+        }
+
+        case "create": {
+          try {
+            const { job, updatedExisting } = await createCronJob(
+              {
+                key: body.key,
+                title: body.title || body.name,
+                userId: body.userId,
+                scheduleType: body.scheduleType,
+                schedule: body.schedule || body.cron,
+                runAt: body.runAt,
+                timezone: body.timezone,
+                jobType: body.jobType,
+                message: body.message ?? body.text ?? body.prompt ?? "",
+                channel: body.channel,
+                enabled: body.enabled,
+                maxRuns: body.maxRuns,
+                upsert: Boolean(body.upsert),
+              },
+              storeOptions
+            );
+            return sendJson(res, updatedExisting ? 200 : 201, {
+              success: true,
+              action: updatedExisting ? "update" : "create",
+              updatedExisting,
+              job: decorateJob(job),
+            });
+          } catch (err: any) {
+            const msg = err?.message || "Invalid cron job payload";
+            const status = msg.includes("already exists") ? 409 : 400;
+            return sendJson(res, status, { success: false, error: msg });
+          }
+        }
+
+        case "update": {
+          if (!targetId) {
+            return sendJson(res, 400, { success: false, error: "Missing 'id' or 'key' to update." });
+          }
+          try {
+            const job = await updateCronJob(
+              String(targetId),
+              {
+                key: body.newKey,
+                title: body.title ?? body.name,
+                userId: body.userId,
+                scheduleType: body.scheduleType,
+                schedule: body.schedule ?? body.cron,
+                runAt: body.runAt,
+                timezone: body.timezone,
+                jobType: body.jobType,
+                message: body.message ?? body.text ?? body.prompt,
+                channel: body.channel,
+                enabled: body.enabled,
+                maxRuns: body.maxRuns,
+              },
+              storeOptions
+            );
+            return sendJson(res, 200, { success: true, action: "update", job: decorateJob(job) });
+          } catch (err: any) {
+            const msg = err?.message || "Update failed";
+            const status = msg.includes("not found") ? 404 : 400;
+            return sendJson(res, status, { success: false, error: msg });
+          }
+        }
+
+        case "pause":
+        case "disable": {
+          if (!targetId) {
+            return sendJson(res, 400, { success: false, error: `Missing 'id' or 'key' to ${action}.` });
+          }
+          try {
+            const job = await updateCronJob(String(targetId), { enabled: false }, storeOptions);
+            return sendJson(res, 200, { success: true, action, job: decorateJob(job) });
+          } catch (err: any) {
+            return sendJson(res, 404, { success: false, error: err.message });
+          }
+        }
+
+        case "resume":
+        case "enable": {
+          if (!targetId) {
+            return sendJson(res, 400, { success: false, error: `Missing 'id' or 'key' to ${action}.` });
+          }
+          try {
+            const job = await updateCronJob(String(targetId), { enabled: true }, storeOptions);
+            return sendJson(res, 200, { success: true, action, job: decorateJob(job) });
+          } catch (err: any) {
+            const msg = err?.message || "Enable failed";
+            return sendJson(res, msg.includes("not found") ? 404 : 400, { success: false, error: msg });
+          }
+        }
+
+        case "toggle": {
+          if (!targetId) {
+            return sendJson(res, 400, { success: false, error: "Missing 'id' or 'key' to toggle." });
+          }
+          const existing = await getCronJob(String(targetId), storeOptions);
+          if (!existing) {
+            return sendJson(res, 404, { success: false, error: `Cron job '${targetId}' not found.` });
+          }
+          const job = await updateCronJob(existing.id, { enabled: !existing.enabled }, storeOptions);
+          return sendJson(res, 200, { success: true, action: "toggle", job: decorateJob(job) });
+        }
+
+        case "delete":
+        case "remove": {
+          if (!targetId) {
+            return sendJson(res, 400, { success: false, error: "Missing 'id' or 'key' to delete." });
+          }
+          const resDel = await deleteCronJob(String(targetId), {
+            ...storeOptions,
+            hardDelete: Boolean(body.hardDelete),
+          });
+          if (!resDel.deleted) {
+            return sendJson(res, 404, { success: false, error: `Cron job '${targetId}' not found.` });
+          }
+          return sendJson(res, 200, {
+            success: true,
+            action: "delete",
+            deleted: true,
+            job: resDel.job ? decorateJob(resDel.job) : undefined,
+          });
+        }
+
+        case "trigger":
+        case "run": {
+          if (!targetId) {
+            return sendJson(res, 400, { success: false, error: "Missing 'id' or 'key' to trigger." });
+          }
+          try {
+            const result = await triggerCronJobNow(String(targetId), {
+              ...options.dispatchOptions,
+              storeOptions,
+              dryRun: Boolean(body.dryRun),
+            });
+            return sendJson(res, 200, { success: true, action: "trigger", result });
+          } catch (err: any) {
+            const msg = err?.message || "Trigger failed";
+            return sendJson(res, msg.includes("not found") ? 404 : 500, { success: false, error: msg });
+          }
+        }
+
+        case "dispatch": {
+          const summary = await dispatchDueCronJobs({
+            ...options.dispatchOptions,
+            storeOptions,
+            dryRun: Boolean(body.dryRun),
+          });
+          return sendJson(res, 200, { success: true, action: "dispatch", ...summary });
+        }
+
+        default:
+          return sendJson(res, 400, {
+            success: false,
+            error: `Unknown action '${action}'. Supported: list, get, create, update, delete, pause, resume, toggle, trigger, dispatch.`,
+          });
+      }
+    }
+
+    // ---------------------------------------------------------
+    // PUT / PATCH /api/crons — Update Existing Cron/Reminder
+    // ---------------------------------------------------------
+    if (req.method === "PUT" || req.method === "PATCH") {
+      let body: Record<string, any> = {};
+      try {
+        body = await readJsonBody(req);
+      } catch (err: any) {
+        return sendJson(res, 400, { success: false, error: err.message });
+      }
+
+      const targetId = queryId || body.id || body.key;
+      if (!targetId) {
+        return sendJson(res, 400, { success: false, error: "Missing 'id' or 'key' to update." });
+      }
+
+      try {
+        const job = await updateCronJob(
+          String(targetId),
+          {
+            key: body.newKey,
+            title: body.title ?? body.name,
+            userId: body.userId,
+            scheduleType: body.scheduleType,
+            schedule: body.schedule ?? body.cron,
+            runAt: body.runAt,
+            timezone: body.timezone,
+            jobType: body.jobType,
+            message: body.message ?? body.text ?? body.prompt,
+            channel: body.channel,
+            enabled: body.enabled,
+            maxRuns: body.maxRuns,
+          },
+          storeOptions
+        );
+        return sendJson(res, 200, { success: true, action: "update", job: decorateJob(job) });
+      } catch (err: any) {
+        const msg = err?.message || "Update failed";
+        return sendJson(res, msg.includes("not found") ? 404 : 400, { success: false, error: msg });
+      }
+    }
+
+    // ---------------------------------------------------------
+    // DELETE /api/crons — Delete Cron/Reminder
+    // ---------------------------------------------------------
+    if (req.method === "DELETE") {
+      let body: Record<string, any> = {};
+      try {
+        body = await readJsonBody(req);
+      } catch {
+        // Optional body on DELETE
+      }
+      const targetId = queryId || body.id || body.key;
+      if (!targetId) {
+        return sendJson(res, 400, { success: false, error: "Missing 'id' or 'key' to delete." });
+      }
+
+      const hardDelete =
+        url.searchParams.get("hard") === "true" ||
+        url.searchParams.get("hardDelete") === "true" ||
+        Boolean(body.hardDelete);
+
+      const resDel = await deleteCronJob(String(targetId), { ...storeOptions, hardDelete });
+      if (!resDel.deleted) {
+        return sendJson(res, 404, { success: false, error: `Cron job '${targetId}' not found.` });
+      }
+
+      return sendJson(res, 200, {
+        success: true,
+        action: "delete",
+        deleted: true,
+        job: resDel.job ? decorateJob(resDel.job) : undefined,
+      });
+    }
+
+    return sendJson(res, 405, { success: false, error: `Method '${req.method}' not allowed` });
+  } catch (err: any) {
+    console.error("[CronsAPI] Error:", err);
+    return sendJson(res, 500, {
+      success: false,
+      error: err?.message || "Internal cron API error",
+    });
   }
 }

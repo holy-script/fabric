@@ -782,5 +782,37 @@ export async function handleCallbackQuery(ctx: Context) {
         parse_mode: "Markdown",
       });
     }
+  } else if (data === "cron:list") {
+    const { listCronJobs } = await import("../../db/crons.js");
+    const { buildCronListPayload } = await import("../commands/cron.js");
+    const jobs = await listCronJobs({ limit: 20 });
+    const { text, keyboard } = buildCronListPayload(jobs);
+    await ctx.reply(text, { parse_mode: "Markdown", reply_markup: keyboard });
+  } else if (data.startsWith("cron:t:")) {
+    const key = data.slice("cron:t:".length);
+    const { getCronJob, updateCronJob } = await import("../../db/crons.js");
+    const existing = await getCronJob(key);
+    if (!existing) {
+      await ctx.reply(`❌ Cron job \`${key}\` not found.`, { parse_mode: "Markdown" });
+    } else {
+      const updated = await updateCronJob(existing.id, { enabled: !existing.enabled });
+      await ctx.reply(
+        `${updated.enabled ? "▶️ Resumed" : "⏸️ Paused"} *${updated.title}* (\`${updated.key}\`).`,
+        { parse_mode: "Markdown" }
+      );
+    }
+  } else if (data.startsWith("cron:r:")) {
+    const key = data.slice("cron:r:".length);
+    const { triggerCronJobNow } = await import("../../services/crons/scheduler.js");
+    try {
+      const result = await triggerCronJobNow(key, { bot: { api: ctx.api } });
+      if (result.status === "error") {
+        await ctx.reply(`❌ Trigger failed for \`${key}\`: ${result.error}`, { parse_mode: "Markdown" });
+      } else {
+        await ctx.reply(`⚡ Triggered *${result.title}* (\`${result.key}\`).`, { parse_mode: "Markdown" });
+      }
+    } catch (err: any) {
+      await ctx.reply(`❌ Trigger error: ${err?.message || String(err)}`);
+    }
   }
 }

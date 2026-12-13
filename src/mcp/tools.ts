@@ -25,6 +25,17 @@ import { defaultCalendarService, type CalendarEventCategory } from "../services/
 import { defaultCalendarNotionBridge } from "../services/calendar-notion-sync.js";
 import { getDeepResearchAdapter, runDeepResearch } from "../browser/tool.js";
 import { readMemoryRecords, writeMemoryRecord, deleteMemoryRecord, type MemoryDomain, type MemoryType } from "../db/memory.js";
+import {
+  listCronJobs,
+  getCronJob,
+  createCronJob,
+  updateCronJob,
+  deleteCronJob,
+  type CronJobRecord,
+  type CronStoreOptions,
+} from "../db/crons.js";
+import { formatLocalDateTime } from "../services/crons/parser.js";
+import { triggerCronJobNow, type CronDispatchOptions } from "../services/crons/scheduler.js";
 
 const DEFAULT_USER_ID = process.env.TELEGRAM_USER_ID || "1131646846";
 const VAULT_TRACKER_FILE = path.resolve(process.cwd(), ".telegram_vault_tracker.json");
@@ -49,6 +60,7 @@ const bot = new Bot(config.telegramToken);
 export const FABRIC_MCP_TOOLS: Tool[] = [
   {
     name: "fabric_search_knowledge",
+    title: "Search Knowledge Base",
     description:
       "Search The Fabric's 3,840+ curated Knowledge Base (reels, architecture patterns, tech tools, philosophy, systems engineering). Returns actionable takeaways, tags, Notion links, and playable Telegram video streaming links.",
     inputSchema: {
@@ -69,9 +81,17 @@ export const FABRIC_MCP_TOOLS: Tool[] = [
       },
       required: ["query"],
     },
+    annotations: {
+      title: "Search Knowledge Base",
+      readOnlyHint: true,
+      destructiveHint: false,
+      idempotentHint: true,
+      openWorldHint: false,
+    },
   },
   {
     name: "fabric_memory_read",
+    title: "Read Memory Records",
     description:
       "Retrieve active memory records, plans, commitments, facts, and saved research briefs from Fabric OS working memory. Partitioned by domain (ops, vitality, study, business, research, core). Returns current active versions (superseded versions are filtered out).",
     inputSchema: {
@@ -102,9 +122,17 @@ export const FABRIC_MCP_TOOLS: Tool[] = [
         },
       },
     },
+    annotations: {
+      title: "Read Memory Records",
+      readOnlyHint: true,
+      destructiveHint: false,
+      idempotentHint: true,
+      openWorldHint: false,
+    },
   },
   {
     name: "fabric_memory_write",
+    title: "Write Memory Record",
     description:
       "Save, update, or delete an atomic memory record in Fabric OS working memory. Supports full CRUD controls: Create (new key), Update (upserts existing key, automatically superseding previous version to prevent memory duplicates), and Delete (action: 'delete', archives and removes record from active memory). Optionally syncs deep research or finalized plans to Notion Human Vault.",
     inputSchema: {
@@ -150,6 +178,163 @@ export const FABRIC_MCP_TOOLS: Tool[] = [
           description: "Optional list of citation links, web URLs, or reference materials",
         },
       },
+    },
+    annotations: {
+      title: "Write Memory Record",
+      readOnlyHint: false,
+      destructiveHint: false,
+      idempotentHint: false,
+      openWorldHint: false,
+    },
+  },
+  {
+    name: "fabric_cron_read",
+    title: "Read Cron Jobs & Reminders",
+    description:
+      "List or inspect scheduled Fabric OS cron jobs and on-demand reminders (including morning briefings, weekly sentinel audits, and custom Telegram/SMS reminders). Read-only lookup by id, key, enabled state, job_type, schedule_type, or search query.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        id: {
+          type: "string",
+          description: "Optional job ID or slug key to inspect a single cron job or reminder (e.g. 'morning_briefing')",
+        },
+        key: {
+          type: "string",
+          description: "Optional slug key to filter or look up a specific cron job or reminder",
+        },
+        query: {
+          type: "string",
+          description: "Keywords to search across title, key, message, or cron expression",
+        },
+        enabled: {
+          type: "boolean",
+          description: "Optional filter: true for active schedules only, false for paused or completed jobs",
+        },
+        job_type: {
+          type: "string",
+          enum: [
+            "reminder",
+            "briefing",
+            "sentinel",
+            "consolidation",
+            "heartbeat_dawn",
+            "heartbeat_midday",
+            "heartbeat_twilight",
+            "prompt",
+          ],
+          description: "Optional filter by job type",
+        },
+        schedule_type: {
+          type: "string",
+          enum: ["cron", "once"],
+          description: "Optional filter: 'cron' for recurring schedules or 'once' for one-shot reminders",
+        },
+        limit: {
+          type: "number",
+          description: "Maximum number of jobs to return (default: 20, max: 100)",
+        },
+      },
+    },
+    annotations: {
+      title: "Read Cron Jobs & Reminders",
+      readOnlyHint: true,
+      destructiveHint: false,
+      idempotentHint: true,
+      openWorldHint: false,
+    },
+  },
+  {
+    name: "fabric_cron_write",
+    title: "Manage Cron Jobs & Reminders",
+    description:
+      "Create, update, pause, resume, delete, or trigger Fabric OS scheduled cron jobs and on-demand Telegram/SMS reminders. Supports recurring 5-field cron expressions (e.g. '30 7 * * *', '@daily', '@weekdays') and one-shot reminders (e.g. '+30m', 'today 18:30', ISO timestamp).",
+    inputSchema: {
+      type: "object",
+      properties: {
+        action: {
+          type: "string",
+          enum: ["create", "update", "delete", "pause", "resume", "trigger"],
+          description:
+            "CRUD action: 'create' (default for new reminders/crons) | 'update' (modify schedule, message, title, or enabled) | 'pause' | 'resume' | 'delete' | 'trigger' (run immediately on demand)",
+        },
+        id: {
+          type: "string",
+          description: "Target cron job ID or slug key (required for update, delete, pause, resume, trigger)",
+        },
+        key: {
+          type: "string",
+          description: "Programmatic slug key (e.g. 'morning_briefing', 'evening_creatine_reminder')",
+        },
+        title: {
+          type: "string",
+          description: "Human-readable title for the cron job or reminder",
+        },
+        message: {
+          type: "string",
+          description: "Reminder body text or AI prompt text (required when creating a reminder or prompt job)",
+        },
+        schedule: {
+          type: "string",
+          description: "Recurring 5-field cron schedule (e.g. '30 7 * * *', '0 9 * * 1-5') or macro ('@daily', '@hourly', '@weekdays', '@weekly')",
+        },
+        run_at: {
+          type: "string",
+          description:
+            "One-shot reminder timestamp: ISO 8601 ('2026-12-11T18:30:00+05:30'), local clock ('today 18:30', 'tomorrow 9am'), or relative offset ('+30m', 'in 2 hours')",
+        },
+        schedule_type: {
+          type: "string",
+          enum: ["cron", "once"],
+          description: "Optional explicit schedule type ('cron' or 'once'; auto-inferred from schedule vs run_at)",
+        },
+        timezone: {
+          type: "string",
+          description: "IANA timezone (default: 'Asia/Kolkata')",
+        },
+        job_type: {
+          type: "string",
+          enum: [
+            "reminder",
+            "briefing",
+            "sentinel",
+            "consolidation",
+            "heartbeat_dawn",
+            "heartbeat_midday",
+            "heartbeat_twilight",
+            "prompt",
+          ],
+          description: "Job payload type (default: 'reminder')",
+        },
+        channel: {
+          type: "string",
+          enum: ["telegram", "sms", "both"],
+          description: "Notification delivery channel (default: 'telegram')",
+        },
+        enabled: {
+          type: "boolean",
+          description: "Whether the schedule is active (default: true)",
+        },
+        upsert: {
+          type: "boolean",
+          description: "If true on create and key exists, updates existing job instead of returning duplicate error",
+        },
+        dry_run: {
+          type: "boolean",
+          description: "If true on trigger, previews execution without delivering Telegram/SMS messages",
+        },
+        hard_delete: {
+          type: "boolean",
+          description: "If true on delete, permanently deletes the record instead of soft-archiving",
+        },
+      },
+    },
+    annotations: {
+      title: "Manage Cron Jobs & Reminders",
+      readOnlyHint: false,
+      destructiveHint: false,
+      idempotentHint: false,
+      openWorldHint: false,
     },
   },
 ];
@@ -435,11 +620,59 @@ function normalizeArgs(args: Record<string, any>): Record<string, any> {
   return norm;
 }
 
-export async function executeFabricTool(name: string, args: Record<string, any> = {}): Promise<{
+function parseOptionalBoolean(val: any): boolean | undefined {
+  if (val === undefined || val === null || val === "") return undefined;
+  if (typeof val === "boolean") return val;
+  const s = String(val).trim().toLowerCase();
+  if (s === "true" || s === "1" || s === "yes") return true;
+  if (s === "false" || s === "0" || s === "no") return false;
+  return undefined;
+}
+
+function formatCronJobMarkdown(job: CronJobRecord, index?: number): string {
+  const statusBadge = job.enabled ? "🟢 ACTIVE" : "⏸️ PAUSED";
+  const prefix = index !== undefined ? `### ${index + 1}. ` : `### `;
+  const scheduleLabel =
+    job.scheduleType === "once"
+      ? `One-shot (\`${formatLocalDateTime(job.runAt || job.nextRunAt, job.timezone)}\`)`
+      : `Cron \`${job.schedule}\` (${job.timezone})`;
+
+  let text = `${prefix}${job.title} [${statusBadge}]\n`;
+  text += `* **Key**: \`${job.key}\` | **ID**: \`${job.id}\`\n`;
+  text += `* **Type**: \`${job.jobType}\` | **Channel**: \`${job.channel}\` | **Schedule**: ${scheduleLabel}\n`;
+  text += `* **Next Run**: ${job.nextRunAt ? formatLocalDateTime(job.nextRunAt, job.timezone) : "_None (paused or completed)_"}\n`;
+  if (job.lastRunAt) {
+    text += `* **Last Run**: ${formatLocalDateTime(job.lastRunAt, job.timezone)} (\`${job.lastStatus || "ok"}\`, total runs: \`${job.runCount}\`)\n`;
+  } else {
+    text += `* **Run Count**: \`${job.runCount}\`\n`;
+  }
+  if (job.lastError) {
+    text += `* **Last Error**: ${job.lastError}\n`;
+  }
+  text += `* **Message / Prompt**: ${job.message}`;
+  return text;
+}
+
+export interface ExecuteFabricToolContext {
+  cronStoreOptions?: CronStoreOptions;
+  cronDispatchOptions?: CronDispatchOptions;
+}
+
+export async function executeFabricTool(
+  name: string,
+  args: Record<string, any> = {},
+  context: ExecuteFabricToolContext = {}
+): Promise<{
   content: Array<{ type: string; text: string }>;
   isError?: boolean;
 }> {
-  const activeToolNames = ["fabric_search_knowledge", "fabric_memory_read", "fabric_memory_write"];
+  const activeToolNames = [
+    "fabric_search_knowledge",
+    "fabric_memory_read",
+    "fabric_memory_write",
+    "fabric_cron_read",
+    "fabric_cron_write",
+  ];
 
   // Guard: Check if tool is active
   if (!activeToolNames.includes(name)) {
@@ -447,7 +680,7 @@ export async function executeFabricTool(name: string, args: Record<string, any> 
       content: [
         {
           type: "text",
-          text: `⚠️ Tool '${name}' is currently inactive / under testing. Currently active tools: 'fabric_search_knowledge', 'fabric_memory_read', 'fabric_memory_write'.`,
+          text: `⚠️ Tool '${name}' is currently inactive / under testing. Currently active tools: ${activeToolNames.map((t) => `'${t}'`).join(", ")}.`,
         },
       ],
       isError: true,
@@ -457,6 +690,281 @@ export async function executeFabricTool(name: string, args: Record<string, any> 
   const norm = normalizeArgs(args);
 
   try {
+    // 0a. Tool: fabric_cron_read
+    if (name === "fabric_cron_read") {
+      const storeOptions = context.cronStoreOptions;
+      const singleId = norm.id || norm.jobid || norm.target || norm.key;
+      const hasListFilters =
+        norm.query !== undefined ||
+        norm.q !== undefined ||
+        norm.search !== undefined ||
+        norm.enabled !== undefined ||
+        norm.jobtype !== undefined ||
+        norm.scheduletype !== undefined;
+
+      if (singleId && !hasListFilters) {
+        const job = await getCronJob(String(singleId).trim(), storeOptions);
+        if (!job) {
+          return {
+            content: [
+              {
+                type: "text",
+                text: `No cron job or reminder found matching '${singleId}'. Call \`fabric_cron_read\` with no id to list all schedules.`,
+              },
+            ],
+          };
+        }
+        return {
+          content: [
+            {
+              type: "text",
+              text: `# ⏰ Fabric OS Cron Job Details\n\n${formatCronJobMarkdown(job)}`,
+            },
+          ],
+        };
+      }
+
+      const enabledFilter = parseOptionalBoolean(norm.enabled);
+      const rawLimit = norm.limit;
+      const limit = rawLimit ? Math.min(Math.max(parseInt(String(rawLimit), 10) || 20, 1), 100) : 20;
+      const jobs = await listCronJobs(
+        {
+          key: norm.key ? String(norm.key).trim() : undefined,
+          query: (norm.query || norm.q || norm.search)
+            ? String(norm.query || norm.q || norm.search).trim()
+            : undefined,
+          enabled: enabledFilter,
+          jobType: norm.jobtype ? String(norm.jobtype).trim() : undefined,
+          scheduleType: norm.scheduletype ? String(norm.scheduletype).trim() : undefined,
+          limit,
+        },
+        storeOptions
+      );
+
+      if (jobs.length === 0) {
+        return {
+          content: [
+            {
+              type: "text",
+              text: `No cron jobs or reminders matched your filter. Use \`fabric_cron_write\` to create a new recurring cron or one-shot reminder.`,
+            },
+          ],
+        };
+      }
+
+      const body = jobs.map((j, idx) => formatCronJobMarkdown(j, idx)).join("\n\n---\n\n");
+      return {
+        content: [
+          {
+            type: "text",
+            text: `# ⏰ Fabric OS Scheduled Crons & Reminders (${jobs.length})\n\n${body}`,
+          },
+        ],
+      };
+    }
+
+    // 0b. Tool: fabric_cron_write
+    if (name === "fabric_cron_write") {
+      const storeOptions = context.cronStoreOptions;
+      const action = String(
+        norm.action ||
+          norm.operation ||
+          (norm.delete === true ? "delete" : "") ||
+          "create"
+      )
+        .toLowerCase()
+        .trim();
+      const targetId = norm.id || norm.jobid || norm.target || norm.key;
+
+      if (action === "delete" || action === "remove" || action === "archive") {
+        if (!targetId) {
+          return {
+            content: [
+              {
+                type: "text",
+                text: `❌ Missing required 'id' or 'key' to delete a cron job or reminder.`,
+              },
+            ],
+            isError: true,
+          };
+        }
+
+        const delRes = await deleteCronJob(String(targetId).trim(), {
+          ...storeOptions,
+          hardDelete: Boolean(parseOptionalBoolean(norm.harddelete)),
+        });
+
+        if (!delRes.deleted || !delRes.job) {
+          return {
+            content: [
+              {
+                type: "text",
+                text: `❌ Cron job or reminder '${targetId}' was not found.`,
+              },
+            ],
+            isError: true,
+          };
+        }
+
+        return {
+          content: [
+            {
+              type: "text",
+              text:
+                `🗑️ **Cron Job / Reminder Deleted**\n\n` +
+                `* **Title**: ${delRes.job.title}\n` +
+                `* **Key**: \`${delRes.job.key}\` | **ID**: \`${delRes.job.id}\`\n` +
+                `* **Status**: Removed from active schedule.`,
+            },
+          ],
+        };
+      }
+
+      if (action === "pause" || action === "disable") {
+        if (!targetId) {
+          return {
+            content: [{ type: "text", text: `❌ Missing required 'id' or 'key' to pause.` }],
+            isError: true,
+          };
+        }
+        const job = await updateCronJob(String(targetId).trim(), { enabled: false }, storeOptions);
+        return {
+          content: [
+            {
+              type: "text",
+              text: `⏸️ **Cron Job Paused**\n\n${formatCronJobMarkdown(job)}`,
+            },
+          ],
+        };
+      }
+
+      if (action === "resume" || action === "enable") {
+        if (!targetId) {
+          return {
+            content: [{ type: "text", text: `❌ Missing required 'id' or 'key' to resume.` }],
+            isError: true,
+          };
+        }
+        const job = await updateCronJob(String(targetId).trim(), { enabled: true }, storeOptions);
+        return {
+          content: [
+            {
+              type: "text",
+              text: `▶️ **Cron Job Resumed**\n\n${formatCronJobMarkdown(job)}`,
+            },
+          ],
+        };
+      }
+
+      if (action === "trigger" || action === "run") {
+        if (!targetId) {
+          return {
+            content: [{ type: "text", text: `❌ Missing required 'id' or 'key' to trigger.` }],
+            isError: true,
+          };
+        }
+        const res = await triggerCronJobNow(String(targetId).trim(), {
+          ...context.cronDispatchOptions,
+          storeOptions,
+          dryRun: Boolean(parseOptionalBoolean(norm.dryrun)),
+        });
+        if (res.status === "error") {
+          return {
+            content: [
+              {
+                type: "text",
+                text: `❌ Failed to execute cron job '${targetId}': ${res.error}`,
+              },
+            ],
+            isError: true,
+          };
+        }
+        return {
+          content: [
+            {
+              type: "text",
+              text:
+                `⚡ **Cron Job Triggered${res.dryRun ? " (Dry Run)" : ""}**\n\n` +
+                `* **Job**: ${res.title} (\`${res.key}\`)\n` +
+                `* **Delivered Channels**: ${res.deliveredChannels.length > 0 ? res.deliveredChannels.join(", ") : "none (dry run)"}\n` +
+                `* **Output Preview**:\n${res.outputPreview || "_Completed_"}`,
+            },
+          ],
+        };
+      }
+
+      if (action === "update") {
+        if (!targetId) {
+          return {
+            content: [{ type: "text", text: `❌ Missing required 'id' or 'key' to update.` }],
+            isError: true,
+          };
+        }
+        const messagePatch = norm.message ?? norm.text ?? norm.content ?? norm.prompt ?? norm.reminder;
+        const schedulePatch = norm.schedule ?? norm.cron ?? norm.cronexpression;
+        const runAtPatch = norm.runat ?? norm.at ?? norm.when ?? norm.time;
+
+        const job = await updateCronJob(
+          String(targetId).trim(),
+          {
+            key: norm.newkey ? String(norm.newkey).trim() : undefined,
+            title: (norm.title ?? norm.name) !== undefined ? String(norm.title ?? norm.name) : undefined,
+            scheduleType: norm.scheduletype ? String(norm.scheduletype).trim() as any : undefined,
+            schedule: schedulePatch !== undefined ? String(schedulePatch).trim() : undefined,
+            runAt: runAtPatch !== undefined ? String(runAtPatch).trim() : undefined,
+            timezone: norm.timezone ? String(norm.timezone).trim() : undefined,
+            jobType: norm.jobtype ? String(norm.jobtype).trim() as any : undefined,
+            message: messagePatch !== undefined ? String(messagePatch) : undefined,
+            channel: norm.channel ? String(norm.channel).trim() as any : undefined,
+            enabled: parseOptionalBoolean(norm.enabled),
+          },
+          storeOptions
+        );
+
+        return {
+          content: [
+            {
+              type: "text",
+              text: `✅ **Cron Job / Reminder Updated**\n\n${formatCronJobMarkdown(job)}`,
+            },
+          ],
+        };
+      }
+
+      // Default: create (or upsert)
+      const message = String(norm.message ?? norm.text ?? norm.content ?? norm.prompt ?? norm.reminder ?? "").trim();
+      const schedule = norm.schedule ?? norm.cron ?? norm.cronexpression;
+      const runAt = norm.runat ?? norm.at ?? norm.when ?? norm.time;
+
+      const created = await createCronJob(
+        {
+          key: norm.key ? String(norm.key).trim() : undefined,
+          title: (norm.title || norm.name) ? String(norm.title || norm.name).trim() : undefined,
+          userId: norm.userid ? String(norm.userid).trim() : undefined,
+          scheduleType: norm.scheduletype ? String(norm.scheduletype).trim() as any : undefined,
+          schedule: schedule ? String(schedule).trim() : undefined,
+          runAt: runAt ? String(runAt).trim() : undefined,
+          timezone: norm.timezone ? String(norm.timezone).trim() : undefined,
+          jobType: norm.jobtype ? String(norm.jobtype).trim() as any : undefined,
+          message,
+          channel: norm.channel ? String(norm.channel).trim() as any : undefined,
+          enabled: parseOptionalBoolean(norm.enabled),
+          upsert: Boolean(parseOptionalBoolean(norm.upsert)),
+        },
+        storeOptions
+      );
+
+      return {
+        content: [
+          {
+            type: "text",
+            text:
+              `✅ **${created.updatedExisting ? "Cron Job Updated" : "Cron Job / Reminder Created"}**\n\n` +
+              `${formatCronJobMarkdown(created.job)}`,
+          },
+        ],
+      };
+    }
     // 1. Tool: fabric_memory_read
     if (name === "fabric_memory_read") {
       const domain = norm.domain ? String(norm.domain).trim() : undefined;

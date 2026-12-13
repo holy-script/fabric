@@ -2,77 +2,18 @@ import type { IncomingMessage, ServerResponse } from "http";
 import crypto from "crypto";
 import { FABRIC_MCP_TOOLS, executeFabricTool } from "../src/mcp/tools.js";
 import { mintJwt, verifyJwt } from "../src/auth/jwt.js";
+import {
+  EXPECTED_CLIENT_ID,
+  EXPECTED_CLIENT_SECRET,
+  JWT_SIGNING_SECRET,
+  parseBasicAuth,
+  authenticateApiRequest,
+} from "../src/auth/api-auth.js";
 
 export const maxDuration = 60;
 
-// Configurable Credentials
-const EXPECTED_CLIENT_ID = process.env.MCP_CLIENT_ID || "fabric-gemini";
-const EXPECTED_CLIENT_SECRET = process.env.MCP_CLIENT_SECRET || "fabric_mcp_sec_99a8b7c6";
-const JWT_SIGNING_SECRET = process.env.MCP_JWT_SECRET || EXPECTED_CLIENT_SECRET;
-
 // Active session registry for graceful SSE socket cleanup
 const activeSseSessions = new Map<string, ServerResponse>();
-
-function parseBasicAuth(header?: string): { clientId?: string; clientSecret?: string } {
-  if (!header || !header.startsWith("Basic ")) return {};
-  try {
-    const creds = Buffer.from(header.slice(6), "base64").toString("utf-8");
-    const [clientId, clientSecret] = creds.split(":");
-    return { clientId, clientSecret };
-  } catch {
-    return {};
-  }
-}
-
-function parseBearerToken(header?: string): string | undefined {
-  if (!header || !header.startsWith("Bearer ")) return undefined;
-  return header.slice(7).trim();
-}
-
-/**
- * Validates token statelessly.
- * Accepts direct client secret OR cryptographically verified HMAC-SHA256 signed JWTs.
- */
-function isTokenValid(token?: string): boolean {
-  if (!token) return false;
-  const clean = token.trim();
-
-  // 1. Direct master client secret / admin token
-  if (clean === EXPECTED_CLIENT_SECRET) return true;
-
-  // 2. Cryptographically verify stateless JWT
-  const verification = verifyJwt(clean, JWT_SIGNING_SECRET);
-  return verification.valid;
-}
-
-function authenticateRequest(req: IncomingMessage, url: URL): boolean {
-  // 1. Query parameter token (?key=... or ?token=... or ?secret=...)
-  const queryKey = url.searchParams.get("key") || url.searchParams.get("token") || url.searchParams.get("secret");
-  if (isTokenValid(queryKey || undefined)) {
-    return true;
-  }
-
-  // 2. Bearer token in Authorization header
-  const authHeader = req.headers["authorization"] || req.headers["Authorization"];
-  const bearerToken = typeof authHeader === "string" ? parseBearerToken(authHeader) : undefined;
-  if (isTokenValid(bearerToken)) {
-    return true;
-  }
-
-  // 3. Basic Auth (Client ID & Client Secret)
-  const basic = typeof authHeader === "string" ? parseBasicAuth(authHeader) : {};
-  if (basic.clientId === EXPECTED_CLIENT_ID && basic.clientSecret === EXPECTED_CLIENT_SECRET) {
-    return true;
-  }
-
-  // 4. Custom API key header (x-api-key)
-  const xApiKey = req.headers["x-api-key"] as string | undefined;
-  if (isTokenValid(xApiKey)) {
-    return true;
-  }
-
-  return false;
-}
 
 async function readBody(req: IncomingMessage): Promise<string> {
   return new Promise((resolve, reject) => {
@@ -271,7 +212,7 @@ export default async function handler(req: IncomingMessage, res: ServerResponse)
   }
 
   // 4. Authenticate incoming MCP requests
-  const isAuthorized = authenticateRequest(req, url);
+  const isAuthorized = authenticateApiRequest(req, url);
   if (!isAuthorized) {
     res.statusCode = 401;
     res.setHeader("WWW-Authenticate", 'Bearer realm="Fabric MCP Server"');
@@ -358,7 +299,12 @@ export default async function handler(req: IncomingMessage, res: ServerResponse)
           transport: ["streamable-http", "sse"],
           auth: "authenticated",
           totalTools: FABRIC_MCP_TOOLS.length,
-          tools: FABRIC_MCP_TOOLS.map((t) => ({ name: t.name, description: t.description })),
+          tools: FABRIC_MCP_TOOLS.map((t) => ({
+            name: t.name,
+            title: t.title,
+            description: t.description,
+            annotations: t.annotations,
+          })),
           endpoint: `${proto}://${host}/api/mcp`,
         },
         null,
@@ -417,7 +363,7 @@ export default async function handler(req: IncomingMessage, res: ServerResponse)
             result: {
               protocolVersion: "2024-11-05",
               capabilities: {
-                tools: { listChanged: false },
+                tools: { listChanged: true },
                 logging: {},
               },
               serverInfo: {

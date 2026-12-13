@@ -155,7 +155,7 @@ describe("Fabric OS — Public HTTP/SSE MCP Server & OAuth Gateway QC Suite", ()
     const json = JSON.parse(res.body);
     expect(json.status).toBe("online");
     expect(json.server).toBe("fabric-os-mcp");
-    expect(json.totalTools).toBe(3);
+    expect(json.totalTools).toBe(5);
   });
 
   it("6. Authenticates successfully with Basic Auth (Client ID & Client Secret)", async () => {
@@ -170,11 +170,13 @@ describe("Fabric OS — Public HTTP/SSE MCP Server & OAuth Gateway QC Suite", ()
     await handler(req, res);
     expect(res.statusCode).toBe(200);
     const json = JSON.parse(res.body);
-    expect(json.totalTools).toBe(3);
+    expect(json.totalTools).toBe(5);
     const toolNames = json.tools.map((t: any) => t.name);
     expect(toolNames).toContain("fabric_search_knowledge");
     expect(toolNames).toContain("fabric_memory_read");
     expect(toolNames).toContain("fabric_memory_write");
+    expect(toolNames).toContain("fabric_cron_read");
+    expect(toolNames).toContain("fabric_cron_write");
   });
 
   it("7. Authenticates successfully with direct query key parameter", async () => {
@@ -235,7 +237,7 @@ describe("Fabric OS — Public HTTP/SSE MCP Server & OAuth Gateway QC Suite", ()
     expect(json.result.capabilities.tools).toBeDefined();
   });
 
-  it("10. Handles MCP JSON-RPC 'tools/list' exposing EXACTLY 3 active tools", async () => {
+  it("10. Handles MCP JSON-RPC 'tools/list' exposing EXACTLY 5 active tools", async () => {
     const { req, res } = createMockHttpReqRes({
       method: "POST",
       url: "/api/mcp",
@@ -255,13 +257,32 @@ describe("Fabric OS — Public HTTP/SSE MCP Server & OAuth Gateway QC Suite", ()
     expect(res.statusCode).toBe(200);
     const json = JSON.parse(res.body);
     expect(json.result.tools).toBeInstanceOf(Array);
-    expect(json.result.tools.length).toBe(3);
+    expect(json.result.tools.length).toBe(5);
     const names = json.result.tools.map((t: any) => t.name);
     expect(names).toEqual([
       "fabric_search_knowledge",
       "fabric_memory_read",
       "fabric_memory_write",
+      "fabric_cron_read",
+      "fabric_cron_write",
     ]);
+
+    // Verify MCP tool annotations for Google Gemini read/write permissions
+    const searchTool = json.result.tools.find((t: any) => t.name === "fabric_search_knowledge");
+    const readTool = json.result.tools.find((t: any) => t.name === "fabric_memory_read");
+    const writeTool = json.result.tools.find((t: any) => t.name === "fabric_memory_write");
+    const cronReadTool = json.result.tools.find((t: any) => t.name === "fabric_cron_read");
+    const cronWriteTool = json.result.tools.find((t: any) => t.name === "fabric_cron_write");
+
+    expect(searchTool.annotations?.readOnlyHint).toBe(true);
+    expect(searchTool.annotations?.destructiveHint).toBe(false);
+    expect(readTool.annotations?.readOnlyHint).toBe(true);
+    expect(readTool.annotations?.destructiveHint).toBe(false);
+    expect(writeTool.annotations?.readOnlyHint).toBe(false);
+    expect(cronReadTool.annotations?.readOnlyHint).toBe(true);
+    expect(cronReadTool.annotations?.destructiveHint).toBe(false);
+    expect(cronWriteTool.annotations?.readOnlyHint).toBe(false);
+    expect(cronWriteTool.annotations?.destructiveHint).toBe(false);
   });
 
   it("11. Handles MCP JSON-RPC 'tools/call' for fabric_memory_write (initial version)", async () => {

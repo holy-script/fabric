@@ -41,10 +41,12 @@ To connect Gemini CLI or any MCP-compatible client to Fabric OS, add the followi
 }
 ```
 
-### Active Fabric MCP Tools (3 Kernel Tools)
+### Active Fabric MCP Tools (5 Kernel Tools)
 - `fabric_search_knowledge(query, limit?, category?)`: Read-only search across 3,840+ curated Knowledge items and 97-node Graph Constellation.
 - `fabric_memory_read(domain?, query?, type?, limit?)`: Read active state, atomic facts, plans, commitments, and research briefs from Firestore RAM storage.
 - `fabric_memory_write(domain, key, title, content, type, sync_to_notion?, source_urls?)`: Save or update an atomic memory record. Upserts by `(domain, key)`: automatically supersedes older versions to prevent memory rot, and optionally syncs deep research briefs or finalized plans to the Notion Human Vault.
+- `fabric_cron_read(id?, key?, query?, enabled?, job_type?, schedule_type?, limit?)`: Read-only lookup of scheduled Fabric OS cron jobs and on-demand reminders (morning briefings, weekly sentinel audits, and custom Telegram/SMS reminders).
+- `fabric_cron_write(action?, id?, key?, title?, message?, schedule?, run_at?, timezone?, job_type?, channel?, enabled?)`: Create, update, pause, resume, delete, or trigger recurring cron jobs and one-shot Telegram/SMS reminders.
 
 *(Note: Other specialist tools such as `fabric_get_telemetry`, `fabric_convene_council`, and `fabric_calendar_*` are currently quarantined under testing).*
 

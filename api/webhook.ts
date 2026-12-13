@@ -4,6 +4,12 @@ import { webhookCallback } from "grammy";
 import smsWebhookHandler from "../src/handlers/sms.js";
 import a2aHandler from "../src/handlers/a2a.js";
 import { healthHandler, githubHandler } from "../src/handlers/webhooks.js";
+import {
+  sentinelCronHandler,
+  briefingCronHandler,
+  dispatchCronHandler,
+  cronsApiHandler,
+} from "../src/handlers/cron.js";
 
 const bot = createBot();
 const handleUpdate = webhookCallback(bot, "http");
@@ -15,7 +21,28 @@ export default async function handler(
   const rawUrl = req.url || "";
   const url = new URL(rawUrl, "http://localhost");
 
-  // Ingress routing
+  // Ingress routing: check /crons management CRUD BEFORE /cron runner
+  if (/\/crons(\/|$)/.test(url.pathname) || url.searchParams.get("type") === "crons") {
+    return cronsApiHandler(req, res);
+  }
+
+  if (url.pathname.includes("/cron") || url.searchParams.get("type") === "cron") {
+    const job =
+      url.searchParams.get("job") ||
+      (url.pathname.includes("briefing")
+        ? "briefing"
+        : url.pathname.includes("dispatch")
+        ? "dispatch"
+        : "sentinel");
+    if (job === "briefing") {
+      return briefingCronHandler(req, res);
+    }
+    if (job === "dispatch" || job === "tick") {
+      return dispatchCronHandler(req, res);
+    }
+    return sentinelCronHandler(req, res);
+  }
+
   if (url.pathname.includes("/sms") || url.searchParams.get("type") === "sms") {
     return smsWebhookHandler(req, res);
   }
