@@ -14,6 +14,9 @@ import {
   buildReminderActionKeyboard,
   collectContextForPrompt,
   evaluateCronCondition,
+  formatCopilotPromptHtml,
+  markdownToTelegramHtml,
+  safeSendTelegram,
 } from "../src/services/crons/scheduler.js";
 import {
   appendDailyBetLog,
@@ -419,5 +422,52 @@ describe("Fabric OS — Stage 1 Co-Pilot Context, Sensors, Calendar & Isolation"
 
     const afterGraph = JSON.parse(fs.readFileSync(tmpGraphPath, "utf-8"));
     expect(afterGraph.nodes.length).toBe(1);
+  });
+
+  it("7. markdownToTelegramHtml, formatCopilotPromptHtml, and safeSendTelegram render clean HTML with safe escaping and fallback", async () => {
+    const rawMd = [
+      "### Focus & Energy <Check>",
+      "- **Protein**: 2 eggs + `chana_dal`",
+      "- *Movement*: 10m walk [Dashboard](https://fabric-one-sage.vercel.app/dashboard)",
+      "- Local note [scheduler.ts](file:///tmp/scheduler.ts)",
+      "---",
+      "> Stay *steady* & protect sleep.",
+    ].join("\n");
+
+    const htmlBody = markdownToTelegramHtml(rawMd);
+    expect(htmlBody).toContain("<b>Focus &amp; Energy &lt;Check&gt;</b>");
+    expect(htmlBody).toContain("▸ <b>Protein</b>: 2 eggs + <code>chana_dal</code>");
+    expect(htmlBody).toContain(
+      '▸ <i>Movement</i>: 10m walk <a href="https://fabric-one-sage.vercel.app/dashboard">Dashboard</a>'
+    );
+    expect(htmlBody).toContain("<code>scheduler.ts</code>");
+    expect(htmlBody).not.toContain("file://");
+    expect(htmlBody).not.toContain("---");
+    expect(htmlBody).toContain("<blockquote>Stay <i>steady</i> &amp; protect sleep.</blockquote>");
+
+    const card = formatCopilotPromptHtml(
+      makeBaseJob({ title: "Midday <Pulse> & Reset", timezone: "Asia/Kolkata" }),
+      rawMd,
+      new Date("2026-12-20T07:00:00.000Z") // 12:30 IST
+    );
+    expect(card).toContain("🤖 <b>Midday &lt;Pulse&gt; &amp; Reset</b> · <code>12:30 IST</code>");
+    expect(card).toContain("<blockquote>Stay <i>steady</i> &amp; protect sleep.</blockquote>");
+
+    const calls: Array<{ text: string; opts: any }> = [];
+    const fakeBot = {
+      api: {
+        sendMessage: async (_uid: string, text: string, opts: any) => {
+          calls.push({ text, opts });
+          if (opts?.parse_mode === "HTML") {
+            throw new Error("400 Bad Request: can't parse entities");
+          }
+        },
+      },
+    };
+    await safeSendTelegram(fakeBot as any, "u1", card, undefined, "HTML");
+    expect(calls.length).toBe(2);
+    expect(calls[0].opts.parse_mode).toBe("HTML");
+    expect(calls[1].opts.parse_mode).toBeUndefined();
+    expect(calls[1].text).not.toContain("<b>");
   });
 });

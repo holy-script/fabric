@@ -52,7 +52,8 @@ import type { QStashSyncResult } from "./qstash.js";
 export type TelegramSender = (
   userId: string,
   text: string,
-  replyMarkup?: InlineKeyboard
+  replyMarkup?: InlineKeyboard,
+  parseMode?: "Markdown" | "HTML"
 ) => Promise<void>;
 export type SmsSender = (to: string, text: string) => Promise<void>;
 export type PromptGenerator = (prompt: string, job: CronJobRecord) => Promise<string>;
@@ -178,24 +179,149 @@ export function buildReminderActionKeyboard(job: CronJobRecord): InlineKeyboard 
   return added > 0 ? kb : undefined;
 }
 
+function escapeHtml(text: string): string {
+  return text.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+}
+
+function escapeHtmlAttr(text: string): string {
+  return escapeHtml(text).replace(/"/g, "&quot;");
+}
+
+function stripHtmlTags(text: string): string {
+  return text
+    .replace(/<[^>]+>/g, "")
+    .replace(/&lt;/g, "<")
+    .replace(/&gt;/g, ">")
+    .replace(/&quot;/g, '"')
+    .replace(/&amp;/g, "&");
+}
+
+function formatInlineMarkdownToHtml(line: string): string {
+  let working = line.replace(/\[([^\]]+)\]\(file:\/\/[^)]+\)/g, "`$1`");
+  const tokens: string[] = [];
+  const stash = (snippet: string): string => {
+    const idx = tokens.length;
+    tokens.push(snippet);
+    return `\x00TOK${idx}\x00`;
+  };
+
+  working = working.replace(/\[([^\]]+)\]\((https?:\/\/[^)\s]+)\)/g, (_m, label, url) =>
+    stash(`<a href="${escapeHtmlAttr(url)}">${escapeHtml(label)}</a>`)
+  );
+  working = working.replace(/`([^`\n]+)`/g, (_m, code) =>
+    stash(`<code>${escapeHtml(code)}</code>`)
+  );
+
+  let escaped = escapeHtml(working);
+  escaped = escaped.replace(/\*\*([^\*\n]+?)\*\*/g, "<b>$1</b>");
+  escaped = escaped.replace(/(?<!\w)\*(?=\S)([^\*\n]+?)(?<=\S)\*(?!\w)/g, "<i>$1</i>");
+
+  for (let i = 0; i < tokens.length; i++) {
+    escaped = escaped.replace(`\x00TOK${i}\x00`, tokens[i]);
+  }
+  return escaped;
+}
+
 /**
- * Sends a message to Telegram with Markdown-to-plain-text fallback so formatting issues never drop alerts.
+ * Converts standard LLM Markdown into clean, XSS/entity-safe Telegram HTML.
+ */
+export function markdownToTelegramHtml(md: string): string {
+  if (!md) return "";
+  const rawLines = md.replace(/\r\n/g, "\n").split("\n");
+  const blocks: string[] = [];
+  let quoteBuffer: string[] = [];
+
+  const flushQuotes = () => {
+    if (quoteBuffer.length > 0) {
+      blocks.push(`<blockquote>${quoteBuffer.join("\n")}</blockquote>`);
+      quoteBuffer = [];
+    }
+  };
+
+  for (const rawLine of rawLines) {
+    const line = rawLine.trimEnd();
+    if (/^\s*---+\s*$/.test(line)) {
+      flushQuotes();
+      continue;
+    }
+
+    const quoteMatch = line.match(/^\s*>\s?(.*)$/);
+    if (quoteMatch) {
+      quoteBuffer.push(formatInlineMarkdownToHtml(quoteMatch[1]));
+      continue;
+    }
+    flushQuotes();
+
+    const headingMatch = line.match(/^\s*#{1,6}\s+(.+)$/);
+    if (headingMatch) {
+      const inner = formatInlineMarkdownToHtml(headingMatch[1].trim()).replace(/<\/?b>/g, "");
+      blocks.push(`<b>${inner}</b>`);
+      continue;
+    }
+
+    const bulleted = line.replace(/^\s*[-*]\s+/, "▸ ");
+    blocks.push(formatInlineMarkdownToHtml(bulleted));
+  }
+  flushQuotes();
+
+  return blocks.join("\n").replace(/\n{3,}/g, "\n\n").trim();
+}
+
+function formatCompactTimePill(now: Date, timezone: string): string {
+  const tz = timezone || "Asia/Kolkata";
+  try {
+    const hm = new Intl.DateTimeFormat("en-GB", {
+      timeZone: tz,
+      hour: "2-digit",
+      minute: "2-digit",
+      hour12: false,
+    }).format(now);
+    const shortPart =
+      tz === "Asia/Kolkata"
+        ? "IST"
+        : new Intl.DateTimeFormat("en-US", { timeZone: tz, timeZoneName: "short" })
+            .formatToParts(now)
+            .find((p) => p.type === "timeZoneName")?.value || tz;
+    return `${hm} ${shortPart}`;
+  } catch {
+    return now.toISOString().slice(11, 16) + " UTC";
+  }
+}
+
+/**
+ * Formats an AI-generated co-pilot prompt dispatch into a sleek Telegram HTML card.
+ */
+export function formatCopilotPromptHtml(
+  job: CronJobRecord,
+  generated: string,
+  now: Date = new Date()
+): string {
+  const timePill = formatCompactTimePill(now, job.timezone);
+  const header = `🤖 <b>${escapeHtml(job.title)}</b> · <code>${escapeHtml(timePill)}</code>`;
+  const body = markdownToTelegramHtml(generated);
+  return body ? `${header}\n\n${body}` : header;
+}
+
+/**
+ * Sends a message to Telegram with Markdown/HTML-to-plain-text fallback so formatting issues never drop alerts.
  */
 export async function safeSendTelegram(
   bot: Bot | { api: Bot["api"] },
   userId: string,
   text: string,
-  replyMarkup?: InlineKeyboard
+  replyMarkup?: InlineKeyboard,
+  parseMode: "Markdown" | "HTML" = "Markdown"
 ): Promise<void> {
   try {
     await bot.api.sendMessage(userId, text, {
-      parse_mode: "Markdown",
+      parse_mode: parseMode,
       reply_markup: replyMarkup,
       link_preview_options: { is_disabled: true },
     });
   } catch (err: any) {
-    console.warn(`[CronScheduler] Markdown send failed for ${userId}, falling back to plain text:`, err?.message);
-    const plain = text.replace(/[*_`\[\]()]/g, "");
+    console.warn(`[CronScheduler] ${parseMode} send failed for ${userId}, falling back to plain text:`, err?.message);
+    const plain =
+      parseMode === "HTML" ? stripHtmlTags(text) : text.replace(/[*_`\[\]()]/g, "");
     await bot.api.sendMessage(userId, plain, {
       reply_markup: replyMarkup,
       link_preview_options: { is_disabled: true },
@@ -656,7 +782,8 @@ export async function executeCronJob(
   const fetcher = options.fetcher || globalThis.fetch;
   const telegramSender: TelegramSender =
     options.telegramSender ||
-    (async (uid, text, replyMarkup) => safeSendTelegram(bot, uid, text, replyMarkup));
+    (async (uid, text, replyMarkup, parseMode) =>
+      safeSendTelegram(bot, uid, text, replyMarkup, parseMode));
   const smsSender: SmsSender =
     options.smsSender ||
     (async (to, text) => {
@@ -719,6 +846,7 @@ export async function executeCronJob(
     let telegramText = "";
     let smsText = "";
     let replyMarkup: InlineKeyboard | undefined;
+    let telegramParseMode: "Markdown" | "HTML" = "Markdown";
     let alreadySentViaHeartbeatHelper = false;
 
     switch (job.jobType) {
@@ -790,7 +918,8 @@ export async function executeCronJob(
 
       case "prompt": {
         const generated = await promptGen(job.message, job);
-        telegramText = `🤖 *${job.title}*\n\n${generated}`;
+        telegramText = formatCopilotPromptHtml(job, generated, now);
+        telegramParseMode = "HTML";
         smsText = `[${job.title}] ${stripMarkdownForSms(generated)}`.slice(0, 480);
         replyMarkup = buildReminderActionKeyboard(job);
         break;
@@ -858,7 +987,7 @@ export async function executeCronJob(
 
     if (!options.dryRun) {
       if ((job.channel === "telegram" || job.channel === "both") && !alreadySentViaHeartbeatHelper) {
-        await telegramSender(job.userId, telegramText, replyMarkup);
+        await telegramSender(job.userId, telegramText, replyMarkup, telegramParseMode);
         deliveredChannels.push("telegram");
       }
 
