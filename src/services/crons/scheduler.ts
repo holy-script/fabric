@@ -146,19 +146,24 @@ async function withFastTimeout<T>(promise: Promise<T>, ms: number = 1500): Promi
 }
 
 /**
- * Builds interactive Telegram inline buttons (Done / Snooze +15m / +1h / Pause)
- * while respecting Telegram's strict 64-byte `callback_data` limit.
+ * Builds interactive Telegram inline buttons for co-pilot prompt cards (Bot API 9.4 `style` hints,
+ * 2-per-row wide layout) and standard reminders while respecting Telegram's 64-byte `callback_data` limit.
  */
 export function buildReminderActionKeyboard(job: CronJobRecord): InlineKeyboard | undefined {
   const kb = new InlineKeyboard();
-  const candidates: Array<{ label: string; data: string; row?: boolean }> =
+  const candidates: Array<{
+    label: string;
+    data: string;
+    style?: "primary" | "success" | "danger";
+    row?: boolean;
+  }> =
     job.jobType === "prompt"
       ? [
-          { label: "✅ Done", data: `cp:done:${job.key}` },
-          { label: "🌊 Coast", data: `cp:coast:${job.key}` },
-          { label: "🔀 Swap", data: `cp:swap:${job.key}`, row: true },
-          { label: "🎲 Wild", data: `cp:wild:${job.key}` },
-          { label: "🤫 Busy 2h", data: `cp:busy:2h:${job.key}` },
+          { label: "✅ Done", data: `cp:done:${job.key}`, style: "success" },
+          { label: "🌊 Coast", data: `cp:coast:${job.key}`, row: true },
+          { label: "🔀 Swap", data: `cp:swap:${job.key}`, style: "primary" },
+          { label: "🎲 Wild", data: `cp:wild:${job.key}`, row: true },
+          { label: "🤫 Busy 2h", data: `cp:busy:2h:${job.key}`, style: "danger" },
         ]
       : [
           { label: "✅ Done", data: `cron:done:${job.key}` },
@@ -170,7 +175,10 @@ export function buildReminderActionKeyboard(job: CronJobRecord): InlineKeyboard 
   let added = 0;
   for (const item of candidates) {
     if (Buffer.byteLength(item.data, "utf8") <= 64) {
-      kb.text(item.label, item.data);
+      kb.text(
+        item.style ? { text: item.label, style: item.style } : item.label,
+        item.data
+      );
       added++;
       if (item.row) kb.row();
     }
@@ -233,7 +241,14 @@ export function markdownToTelegramHtml(md: string): string {
 
   const flushQuotes = () => {
     if (quoteBuffer.length > 0) {
-      blocks.push(`<blockquote>${quoteBuffer.join("\n")}</blockquote>`);
+      const nonEmpty = quoteBuffer.filter((l) => l.trim().length > 0);
+      if (nonEmpty.length > 0 && nonEmpty.length <= 2) {
+        blocks.push(`<blockquote>${nonEmpty.join("\n")}</blockquote>`);
+      } else if (nonEmpty.length > 2) {
+        // Reserve <blockquote> for short 1-2 line quotes; render longer sections cleanly
+        blocks.push(`<blockquote>${nonEmpty.slice(0, 2).join("\n")}</blockquote>`);
+        blocks.push(...nonEmpty.slice(2));
+      }
       quoteBuffer = [];
     }
   };
@@ -255,16 +270,22 @@ export function markdownToTelegramHtml(md: string): string {
     const headingMatch = line.match(/^\s*#{1,6}\s+(.+)$/);
     if (headingMatch) {
       const inner = formatInlineMarkdownToHtml(headingMatch[1].trim()).replace(/<\/?b>/g, "");
+      if (blocks.length > 0 && blocks[blocks.length - 1] !== "") {
+        blocks.push("");
+      }
       blocks.push(`<b>${inner}</b>`);
       continue;
     }
 
-    const bulleted = line.replace(/^\s*[-*]\s+/, "▸ ");
+    const bulleted = line.replace(/^\s*[-*]\s+/, "▸ ").trimEnd();
     blocks.push(formatInlineMarkdownToHtml(bulleted));
   }
   flushQuotes();
 
-  return blocks.join("\n").replace(/\n{3,}/g, "\n\n").trim();
+  return blocks
+    .join("\n")
+    .replace(/\n{3,}/g, "\n\n")
+    .trim();
 }
 
 function formatCompactTimePill(now: Date, timezone: string): string {
@@ -289,7 +310,7 @@ function formatCompactTimePill(now: Date, timezone: string): string {
 }
 
 /**
- * Formats an AI-generated co-pilot prompt dispatch into a sleek Telegram HTML card.
+ * Formats an AI-generated co-pilot prompt dispatch into a scannable, airy Telegram HTML card.
  */
 export function formatCopilotPromptHtml(
   job: CronJobRecord,
@@ -302,8 +323,37 @@ export function formatCopilotPromptHtml(
   return body ? `${header}\n\n${body}` : header;
 }
 
+function hasKeyboardButtonStyles(replyMarkup?: InlineKeyboard): boolean {
+  if (!replyMarkup || !Array.isArray(replyMarkup.inline_keyboard)) return false;
+  return replyMarkup.inline_keyboard.some((row) =>
+    row.some((btn) => "style" in btn && Boolean((btn as { style?: unknown }).style))
+  );
+}
+
+function stripKeyboardButtonStyles(replyMarkup?: InlineKeyboard): InlineKeyboard | undefined {
+  if (!replyMarkup || !Array.isArray(replyMarkup.inline_keyboard)) return replyMarkup;
+  const cleanedRows = replyMarkup.inline_keyboard.map((row) =>
+    row.map((btn) => {
+      if ("style" in btn) {
+        const clone = { ...(btn as unknown as Record<string, unknown>) };
+        delete clone.style;
+        return clone as unknown as typeof btn;
+      }
+      return btn;
+    })
+  );
+  return new InlineKeyboard(cleanedRows);
+}
+
+function isHttp400Error(err: any): boolean {
+  if (!err) return false;
+  if (err.error_code === 400 || err.status === 400) return true;
+  const msg = String(err.description || err.message || "");
+  return /\b400\b|bad request/i.test(msg);
+}
+
 /**
- * Sends a message to Telegram with Markdown/HTML-to-plain-text fallback so formatting issues never drop alerts.
+ * Sends a message to Telegram with Bot API 9.4 `style` 400-fallback and HTML/Markdown-to-plain-text fallback.
  */
 export async function safeSendTelegram(
   bot: Bot | { api: Bot["api"] },
@@ -312,6 +362,9 @@ export async function safeSendTelegram(
   replyMarkup?: InlineKeyboard,
   parseMode: "Markdown" | "HTML" = "Markdown"
 ): Promise<void> {
+  const plain =
+    parseMode === "HTML" ? stripHtmlTags(text) : text.replace(/[*_`\[\]()]/g, "");
+
   try {
     await bot.api.sendMessage(userId, text, {
       parse_mode: parseMode,
@@ -319,11 +372,34 @@ export async function safeSendTelegram(
       link_preview_options: { is_disabled: true },
     });
   } catch (err: any) {
-    console.warn(`[CronScheduler] ${parseMode} send failed for ${userId}, falling back to plain text:`, err?.message);
-    const plain =
-      parseMode === "HTML" ? stripHtmlTags(text) : text.replace(/[*_`\[\]()]/g, "");
+    let activeMarkup = replyMarkup;
+    if (isHttp400Error(err) && hasKeyboardButtonStyles(replyMarkup)) {
+      activeMarkup = stripKeyboardButtonStyles(replyMarkup);
+      console.warn(
+        `[CronScheduler] HTTP 400 with styled keyboard for ${userId}; retrying with style stripped.`
+      );
+      try {
+        await bot.api.sendMessage(userId, text, {
+          parse_mode: parseMode,
+          reply_markup: activeMarkup,
+          link_preview_options: { is_disabled: true },
+        });
+        return;
+      } catch (retryErr: any) {
+        console.warn(
+          `[CronScheduler] Styled-stripped ${parseMode} send failed for ${userId}, falling back to plain text:`,
+          retryErr?.message
+        );
+      }
+    } else {
+      console.warn(
+        `[CronScheduler] ${parseMode} send failed for ${userId}, falling back to plain text:`,
+        err?.message
+      );
+    }
+
     await bot.api.sendMessage(userId, plain, {
-      reply_markup: replyMarkup,
+      reply_markup: activeMarkup,
       link_preview_options: { is_disabled: true },
     });
   }
@@ -525,10 +601,10 @@ export async function collectContextForPrompt(
         } else {
           blocks.push(`Calendar Blocks: No upcoming blocks in the next 24h.`);
         }
-      } else if (src === "goldbees") {
+      } else if (src === "goldbees" || src === "market" || src === "market_dip") {
         const gold = await withFastTimeout(getGoldbeesAnalysis(), 2000);
         blocks.push(
-          `GOLDBEES ETF:\n- Price: ₹${gold.currentPrice} | Drawdown: ${gold.drawdownPercent}% | RSI14: ${gold.rsi14} | Zone: ${gold.recommendation.zone}`
+          `${config.defaultMarketWatch} ETF:\n- Price: ₹${gold.currentPrice} | Drawdown: ${gold.drawdownPercent}% | RSI14: ${gold.rsi14} | Zone: ${gold.recommendation.zone}`
         );
       } else if (src === "foci") {
         const reading =
@@ -683,7 +759,7 @@ export async function evaluateCronCondition(
       return { pass: true };
     }
 
-    if (lower === "if_goldbees_dip") {
+    if (lower === "if_goldbees_dip" || lower === "if_market_dip") {
       const gold = await withFastTimeout(getGoldbeesAnalysis(), 2500);
       const isDip =
         gold.drawdownPercent <= -3.0 ||
@@ -692,7 +768,7 @@ export async function evaluateCronCondition(
       if (!isDip) {
         return {
           pass: false,
-          reason: `Suppressed: GOLDBEES drawdown (${gold.drawdownPercent}%) & RSI (${gold.rsi14}) not in dip zone.`,
+          reason: `Suppressed: ${config.defaultMarketWatch} drawdown (${gold.drawdownPercent}%) & RSI (${gold.rsi14}) not in dip zone.`,
         };
       }
       return { pass: true };

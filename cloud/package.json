@@ -1,0 +1,22 @@
+{
+  "name": "fabric-cloud-brain",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "wrangler dev",
+    "typecheck": "tsc --noEmit",
+    "test": "bun test",
+    "deploy": "wrangler deploy",
+    "deploy:dry-run": "wrangler deploy --dry-run"
+  },
+  "dependencies": {
+    "@cloudflare/computer": "^0.11.6",
+    "agents": "^0.37.1"
+  },
+  "devDependencies": {
+    "@cloudflare/workers-types": "^5.20261217.1",
+    "typescript": "^5.8.2",
+    "wrangler": "^4.176.0"
+  }
+}

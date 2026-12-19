@@ -267,4 +267,45 @@ describe("Fabric OS — Sonic Mind & Music Framework QC Suite", () => {
     expect(parsed.status).toBe("success");
     expect(parsed.songs.length).toBeGreaterThan(0);
   });
+
+  it("8. processClientSync ingests playbackTelemetry, updates song telemetry, and persists recent_playback.json", async () => {
+    const playedAt = 1790000000000;
+    const syncResult = await processClientSync({
+      deviceId: "fabric_newpipe_android",
+      clientVersion: 2,
+      lastSyncTimestamp: playedAt - 60000,
+      mutations: [],
+      playbackTelemetry: [
+        {
+          videoId: testSongId,
+          title: "Late Night Tokyo Cybernetic Ambient",
+          uploader: "Kuroshio",
+          accessDate: playedAt,
+          repeatCount: 5,
+          progressMillis: 145000,
+        },
+        {
+          videoId: "untracked_video_xyz",
+          title: "Ambient Rain",
+          uploader: "Nature",
+          accessDate: playedAt - 5000,
+          repeatCount: 2,
+          progressMillis: 90000,
+        },
+      ],
+    });
+
+    expect(syncResult.telemetryIngested).toBe(2);
+    const updatedSong = syncResult.songs.find((s) => s.id === testSongId);
+    expect(updatedSong).toBeDefined();
+    expect(updatedSong?.telemetry.playCount).toBe(5);
+    expect(updatedSong?.telemetry.lastPlayedAt).toBe(playedAt);
+
+    const recentFile = path.join(tempDir, "recent_playback.json");
+    expect(fs.existsSync(recentFile)).toBe(true);
+    const recent = JSON.parse(fs.readFileSync(recentFile, "utf8"));
+    expect(Array.isArray(recent)).toBe(true);
+    expect(recent.length).toBe(2);
+    expect(recent[0].videoId).toBe(testSongId);
+  });
 });

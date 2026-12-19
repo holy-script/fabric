@@ -45,7 +45,7 @@ import {
 import { formatLocalDateTime, formatTimeWindow } from "../services/crons/parser.js";
 import { triggerCronJobNow, type CronDispatchOptions } from "../services/crons/scheduler.js";
 
-const DEFAULT_USER_ID = process.env.TELEGRAM_USER_ID || "1131646846";
+const DEFAULT_USER_ID = config.telegramUserId;
 const VAULT_TRACKER_FILE = path.resolve(process.cwd(), ".telegram_vault_tracker.json");
 
 // Helper to look up Telegram cloud stream URL
@@ -350,11 +350,11 @@ export const FABRIC_MCP_TOOLS: Tool[] = [
         context_sources: {
           type: "array",
           items: { type: "string" },
-          description: "Live Fabric context sources to inject for prompt jobs: 'telemetry', 'memory:vitality', 'memory:study', 'calendar', 'goldbees', 'foci'",
+          description: "Live Fabric context sources to inject for prompt jobs: 'telemetry', 'memory:vitality', 'memory:study', 'calendar', 'market', 'goldbees', 'foci'",
         },
         condition: {
           type: "string",
-          description: "Optional suppression guard: 'if_no_active_spark', 'if_active_spark', 'if_no_trade_within_hours:3', 'if_goldbees_dip', 'if_negative_energy'",
+          description: "Optional suppression guard: 'if_no_active_spark', 'if_active_spark', 'if_no_trade_within_hours:3', 'if_market_dip', 'if_goldbees_dip', 'if_negative_energy'",
         },
         webhook_url: {
           type: "string",

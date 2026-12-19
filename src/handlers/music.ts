@@ -69,6 +69,7 @@ export async function syncHandler(req: IncomingMessage, res: ServerResponse): Pr
       clientVersion: Number(body.clientVersion) || 1,
       lastSyncTimestamp: Number(body.lastSyncTimestamp) || 0,
       mutations: Array.isArray(body.mutations) ? body.mutations : [],
+      playbackTelemetry: Array.isArray(body.playbackTelemetry) ? body.playbackTelemetry : undefined,
     };
 
     const result = await processClientSync(payload);

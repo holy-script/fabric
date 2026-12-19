@@ -27,6 +27,9 @@ import { writeMemoryRecord, type MemoryStoreOptions } from "../src/db/memory.js"
 import { saveSong } from "../src/music/store.js";
 import { createDefaultSong } from "../src/music/extractor.js";
 import { runNightlyConsolidation } from "../src/ai/consolidation.js";
+import { config } from "../src/config/env.js";
+import { StudyDeckRegistry } from "../src/modules/study-decks/registry.js";
+import { loadQuestionBank } from "../src/iitm/bank.js";
 import type { CronJobRecord } from "../src/db/crons.js";
 
 function makeBaseJob(overrides: Partial<CronJobRecord> = {}): CronJobRecord {
@@ -469,5 +472,123 @@ describe("Fabric OS — Stage 1 Co-Pilot Context, Sensors, Calendar & Isolation"
     expect(calls[0].opts.parse_mode).toBe("HTML");
     expect(calls[1].opts.parse_mode).toBeUndefined();
     expect(calls[1].text).not.toContain("<b>");
+  });
+
+  it("8. StudyDeckRegistry lists built-in decks, resolves aliases + jlpt-n3 starter, and backs loadQuestionBank", () => {
+    const registry = new StudyDeckRegistry();
+    const decks = registry.listDecks();
+    const ids = decks.map((d) => d.id);
+    expect(ids).toContain("cn");
+    expect(ids).toContain("csd");
+    expect(ids).toContain("bdbn");
+    expect(ids).toContain("jlpt-n3");
+
+    expect(registry.resolveDeck("networks")?.bankKey).toBe("Computer_Networks");
+    expect(registry.resolveDeck("systems")?.bankKey).toBe("Computer_Systems_Design");
+    expect(registry.resolveDeck("bio")?.bankKey).toBe("BDBN");
+    expect(registry.resolveDeck("jp")?.id).toBe("jlpt-n3");
+    expect(registry.resolveDeck("nonexistent-deck")).toBeNull();
+
+    const cnBank = registry.loadDeckQuestions("cn");
+    expect(cnBank).not.toBeNull();
+    expect(cnBank!.questions.length).toBeGreaterThan(20);
+
+    const jlptBank = registry.loadDeckQuestions("jlpt-n3");
+    expect(jlptBank).not.toBeNull();
+    expect(jlptBank!.title).toContain("JLPT N3");
+    expect(jlptBank!.questions.length).toBeGreaterThanOrEqual(1);
+
+    const fullBank = loadQuestionBank();
+    expect(Object.keys(fullBank)).toContain("Computer_Networks");
+    expect(Object.keys(fullBank)).toContain("JLPT_N3");
+  });
+
+  it("9. buildReminderActionKeyboard emits 2-per-row Bot API 9.4 styles and safeSendTelegram strips style on HTTP 400 before plain-text fallback", async () => {
+    const kb = buildReminderActionKeyboard(makeBaseJob({ jobType: "prompt", key: "style_test" }));
+    expect(kb).toBeDefined();
+
+    // Verify 2-per-row layout: [Done, Coast], [Swap, Wild], [Busy 2h]
+    const rows = kb!.inline_keyboard;
+    expect(rows.length).toBe(3);
+    expect(rows[0].length).toBe(2);
+    expect(rows[1].length).toBe(2);
+    expect(rows[2].length).toBe(1);
+
+    const flatButtons = rows.flat() as Array<{ text: string; style?: string; callback_data?: string }>;
+    expect(flatButtons[0].style).toBe("success"); // ✅ Done
+    expect(flatButtons[1].style).toBeUndefined(); // 🌊 Coast (neutral)
+    expect(flatButtons[2].style).toBe("primary"); // 🔀 Swap
+    expect(flatButtons[3].style).toBeUndefined(); // 🎲 Wild (neutral)
+    expect(flatButtons[4].style).toBe("danger"); // 🤫 Busy 2h
+
+    // Case A: HTTP 400 due to button `style` -> retries WITH HTML preserved and `style` stripped
+    const styleRetryCalls: Array<{ parseMode?: string; markup?: any }> = [];
+    let attempt = 0;
+    const styleRejectBot = {
+      api: {
+        sendMessage: async (_uid: string, _text: string, opts: any) => {
+          attempt++;
+          styleRetryCalls.push({
+            parseMode: opts?.parse_mode,
+            markup: opts?.reply_markup,
+          });
+          if (attempt === 1) {
+            const err: any = new Error("400 Bad Request: invalid inline button style");
+            err.error_code = 400;
+            throw err;
+          }
+        },
+      },
+    };
+    await safeSendTelegram(styleRejectBot as any, "u1", "<b>Ready</b>", kb, "HTML");
+    expect(styleRetryCalls.length).toBe(2);
+    expect(styleRetryCalls[0].parseMode).toBe("HTML");
+    expect((styleRetryCalls[0].markup.inline_keyboard[0][0] as any).style).toBe("success");
+    expect(styleRetryCalls[1].parseMode).toBe("HTML");
+    expect((styleRetryCalls[1].markup.inline_keyboard[0][0] as any).style).toBeUndefined();
+
+    // Case B: Both HTTP 400 on `style` AND HTML error -> strips `style`, then falls back to plain text without `style`
+    const doubleFallbackCalls: Array<{ text: string; parseMode?: string; markup?: any }> = [];
+    const htmlAndStyleRejectBot = {
+      api: {
+        sendMessage: async (_uid: string, text: string, opts: any) => {
+          doubleFallbackCalls.push({
+            text,
+            parseMode: opts?.parse_mode,
+            markup: opts?.reply_markup,
+          });
+          if (opts?.parse_mode) {
+            const err: any = new Error("400 Bad Request: unsupported style / entity");
+            err.error_code = 400;
+            throw err;
+          }
+        },
+      },
+    };
+    await safeSendTelegram(htmlAndStyleRejectBot as any, "u1", "<b>Focus & Test</b>", kb, "HTML");
+    expect(doubleFallbackCalls.length).toBe(3);
+    expect(doubleFallbackCalls[1].parseMode).toBe("HTML");
+    expect((doubleFallbackCalls[1].markup.inline_keyboard[0][0] as any).style).toBeUndefined();
+    expect(doubleFallbackCalls[2].parseMode).toBeUndefined();
+    expect(doubleFallbackCalls[2].text).toBe("Focus & Test");
+    expect((doubleFallbackCalls[2].markup.inline_keyboard[0][0] as any).style).toBeUndefined();
+  });
+
+  it("10. Compact Co-Pilot HTML formatting limits blockquotes to 1-2 lines and generalizes market/identity config", () => {
+    expect(config.defaultMarketWatch).toBeTruthy();
+
+    const longQuoteMd = [
+      "### Focus Plan",
+      "- Ship the core PR",
+      "> Line one of quote",
+      "> Line two of quote",
+      "> Line three should not stay inside huge blockquote",
+    ].join("\n");
+
+    const html = markdownToTelegramHtml(longQuoteMd);
+    expect(html).toContain("<b>Focus Plan</b>");
+    expect(html).toContain("▸ Ship the core PR");
+    expect(html).toContain("<blockquote>Line one of quote\nLine two of quote</blockquote>");
+    expect(html).not.toContain("Line three should not stay inside huge blockquote</blockquote>");
   });
 });

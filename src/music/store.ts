@@ -13,6 +13,7 @@ import type {
   SyncPayload,
   SyncResponse,
   SyncMutation,
+  PlaybackTelemetryEntry,
 } from "./types.js";
 import { db } from "../db/firestore.js";
 
@@ -321,6 +322,7 @@ export async function processClientSync(payload: SyncPayload): Promise<SyncRespo
   const now = Date.now();
   let appliedCount = 0;
   let conflictsResolved = 0;
+  let telemetryIngested = 0;
 
   for (const mutation of payload.mutations || []) {
     try {
@@ -392,6 +394,71 @@ export async function processClientSync(payload: SyncPayload): Promise<SyncRespo
     }
   }
 
+  // Ingest inbound FabricPipe playbackTelemetry (watch/listen history)
+  if (Array.isArray(payload.playbackTelemetry) && payload.playbackTelemetry.length > 0) {
+    const validEntries: PlaybackTelemetryEntry[] = [];
+    for (const entry of payload.playbackTelemetry) {
+      if (!entry || typeof entry.videoId !== "string" || !entry.videoId.trim()) {
+        continue;
+      }
+      const videoId = entry.videoId.trim();
+      const accessDate = typeof entry.accessDate === "number" && Number.isFinite(entry.accessDate)
+        ? entry.accessDate
+        : now;
+      const repeatCount = typeof entry.repeatCount === "number" && Number.isFinite(entry.repeatCount)
+        ? entry.repeatCount
+        : 1;
+
+      const song = await getSong(videoId);
+      if (song) {
+        song.telemetry.playCount = Math.max(song.telemetry.playCount || 0, repeatCount);
+        song.telemetry.lastPlayedAt = Math.max(song.telemetry.lastPlayedAt || 0, accessDate);
+        await saveSong(song);
+      }
+
+      validEntries.push({
+        videoId,
+        title: entry.title,
+        uploader: entry.uploader,
+        accessDate,
+        repeatCount,
+        progressMillis: entry.progressMillis,
+      });
+      telemetryIngested++;
+    }
+
+    if (validEntries.length > 0) {
+      const musicDir = getMusicDir();
+      ensureDirectoryExists(musicDir);
+      const recentPath = path.join(musicDir, "recent_playback.json");
+      let existing: PlaybackTelemetryEntry[] = [];
+      if (fs.existsSync(recentPath)) {
+        try {
+          const raw = await fs.promises.readFile(recentPath, "utf8");
+          const parsed = JSON.parse(raw);
+          if (Array.isArray(parsed)) existing = parsed;
+        } catch {
+          existing = [];
+        }
+      }
+
+      const byVideoId = new Map<string, PlaybackTelemetryEntry>();
+      for (const item of [...existing, ...validEntries]) {
+        if (!item?.videoId) continue;
+        const prev = byVideoId.get(item.videoId);
+        if (!prev || (item.accessDate || 0) >= (prev.accessDate || 0)) {
+          byVideoId.set(item.videoId, item);
+        }
+      }
+
+      const rolling = Array.from(byVideoId.values())
+        .sort((a, b) => (b.accessDate || 0) - (a.accessDate || 0))
+        .slice(0, 50);
+
+      await fs.promises.writeFile(recentPath, JSON.stringify(rolling, null, 2), "utf8");
+    }
+  }
+
   // Fetch complete current state to send back to client
   const allPlaylists = await listPlaylists();
   const allSongs = await listSongs();
@@ -402,6 +469,7 @@ export async function processClientSync(payload: SyncPayload): Promise<SyncRespo
     playlists: allPlaylists,
     songs: allSongs,
     conflictsResolved,
+    telemetryIngested,
   };
 }
 

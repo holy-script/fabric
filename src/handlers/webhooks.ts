@@ -125,8 +125,7 @@ export async function healthHandler(
       headerUserId ||
       payload.userId ||
       payload.user_id ||
-      process.env.TELEGRAM_USER_ID ||
-      "1131646846";
+      config.telegramUserId;
 
     // Check if source is FOCI Wearable BLE
     const sourceParam = parsedUrl.searchParams.get("source") || payload.source;

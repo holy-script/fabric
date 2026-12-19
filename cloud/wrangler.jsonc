@@ -1,0 +1,25 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "fabric-cloud-brain",
+  "main": "src/index.ts",
+  "compatibility_date": "2026-12-01",
+  "compatibility_flags": ["nodejs_compat"],
+  "durable_objects": {
+    "bindings": [
+      {
+        "name": "FABRIC_BRAIN",
+        "class_name": "FabricBrainAgent"
+      }
+    ]
+  },
+  "migrations": [
+    {
+      "tag": "v1",
+      "new_sqlite_classes": ["FabricBrainAgent"]
+    }
+  ],
+  "vars": {
+    "TIMEZONE": "Asia/Kolkata",
+    "QUIET_HOURS": "23:00-08:00"
+  }
+}

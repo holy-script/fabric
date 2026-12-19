@@ -77,8 +77,8 @@ export async function handleSongCommand(ctx: Context): Promise<void> {
         song.context.stateAffinity.optimalActivity = ["REST_SLEEP"];
         song.context.sonicTexture.energyLevel = 2;
       }
-      if (lowerNote.includes("study") || lowerNote.includes("iitm")) {
-        song.context.stateAffinity.optimalActivity = ["IITM_PREP"];
+      if (lowerNote.includes("study") || lowerNote.includes("iitm") || lowerNote.includes("jlpt")) {
+        song.context.stateAffinity.optimalActivity = ["STUDY", "IITM_PREP"];
         song.context.sonicTexture.energyLevel = 5;
       }
     }

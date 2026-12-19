@@ -284,7 +284,7 @@ export async function saveLocalCronJobs(
 
 function buildDefaultSystemJobs(now: Date = new Date()): CronJobRecord[] {
   const nowIso = now.toISOString();
-  const defaultUserId = config.telegramUserId || "1131646846";
+  const defaultUserId = config.telegramUserId;
   const tz = DEFAULT_CRON_TIMEZONE;
 
   return [
@@ -628,7 +628,7 @@ export async function createCronJob(
     input.channel || (jobType === "webhook" ? "webhook" : "telegram")
   );
   const timezone = validateTimezone(input.timezone || DEFAULT_CRON_TIMEZONE);
-  const userId = (input.userId || config.telegramUserId || "1131646846").trim();
+  const userId = (input.userId || config.telegramUserId).trim();
 
   if (!message && (jobType === "reminder" || jobType === "prompt" || jobType === "htn_task")) {
     throw new Error(`Missing required 'message' for ${jobType} job.`);

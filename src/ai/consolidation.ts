@@ -786,6 +786,7 @@ export async function selectMorningWarmupTrack(
         energy <= 7 &&
         (affinities.includes("SPARK_SESSION") ||
           affinities.includes("CASUAL_FLOW") ||
+          affinities.includes("STUDY") ||
           affinities.includes("IITM_PREP"))
       );
     }) || songs[0];

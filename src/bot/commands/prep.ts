@@ -11,6 +11,7 @@ import {
   type QuestionBank,
   loadQuestionBank,
 } from "../../iitm/bank.js";
+import { defaultStudyDeckRegistry } from "../../modules/study-decks/registry.js";
 
 export {
   type PrepQuestion,
@@ -34,14 +35,24 @@ export interface UserPrepScore {
 const userScores = new Map<string, UserPrepScore>();
 
 export function getSubjectKey(alias: string): string | null {
-  const norm = alias.toLowerCase().replace(/[^a-z0-9]/g, "");
-  if (norm.includes("net") || norm === "cn") return "Computer_Networks";
-  if (norm.includes("sys") || norm.includes("design") || norm === "csd") return "Computer_Systems_Design";
-  if (norm.includes("bio") || norm === "bdbn") return "BDBN";
+  const direct = defaultStudyDeckRegistry.resolveDeck(alias);
+  if (direct) return direct.bankKey;
+
+  const norm = alias.toLowerCase().replace(/[^a-z0-9-]/g, "");
+  for (const deck of defaultStudyDeckRegistry.listDecks()) {
+    if (
+      norm === deck.id ||
+      deck.aliases.some((a) => norm.includes(a.replace(/[^a-z0-9]/g, "")))
+    ) {
+      return deck.bankKey;
+    }
+  }
   return null;
 }
 
-export function getSubjectAlias(subjectKey: string): "cn" | "csd" | "bdbn" {
+export function getSubjectAlias(subjectKey: string): string {
+  const resolved = defaultStudyDeckRegistry.resolveDeck(subjectKey);
+  if (resolved) return resolved.id;
   if (subjectKey === "Computer_Networks") return "cn";
   if (subjectKey === "Computer_Systems_Design") return "csd";
   return "bdbn";
@@ -131,26 +142,33 @@ export function checkAnswer(
   };
 }
 
+function getDeckDisplayTitle(subjectKey: string): string {
+  const customIcons: Record<string, string> = {
+    Computer_Networks: "📘 Computer Networks",
+    Computer_Systems_Design: "⚡ Computer Systems Design",
+    BDBN: "🧬 Big Data & Biological Networks",
+    JLPT_N3: "🇯🇵 Japanese JLPT N3 Core",
+  };
+  if (customIcons[subjectKey]) return customIcons[subjectKey];
+  const deck = defaultStudyDeckRegistry.resolveDeck(subjectKey);
+  return deck ? `📚 ${deck.title}` : subjectKey;
+}
+
 export function formatScoreMessage(userId: string | number): string {
   const score = getUserScore(userId);
   const acc = score.total > 0 ? Math.round((score.correct / score.total) * 100) : 0;
-  let msg = `🏆 *IITM BS Quiz 1 Sparring — Performance Dossier*\n\n`;
+  let msg = `🏆 *Active Recall (IITM BS Quiz 1) — Performance Dossier*\n\n`;
   msg += `• *Overall Accuracy:* \`${score.correct}/${score.total}\` (*${acc}%*)\n`;
   msg += `• *Marks Tally:* \`${score.marksEarned}/${score.totalMarks}\` Marks\n`;
   msg += `• *Current Streak:* \`${score.streak}\` 🔥 (Best: \`${score.maxStreak}\`)\n\n`;
 
-  msg += `📚 *Breakdown by Course:*\n`;
-  const subLabels: Record<string, string> = {
-    Computer_Networks: "📘 Computer Networks",
-    Computer_Systems_Design: "⚡ Computer Systems Design",
-    BDBN: "🧬 Big Data & Biological Networks",
-  };
+  msg += `📚 *Breakdown by Study Deck:*\n`;
   for (const [key, stats] of Object.entries(score.bySubject)) {
     const sAcc = stats.total > 0 ? Math.round((stats.correct / stats.total) * 100) : 0;
-    const label = subLabels[key] || key;
+    const label = getDeckDisplayTitle(key);
     msg += `• ${label}: \`${stats.correct}/${stats.total}\` (*${sAcc}%*) • \`+${stats.marksEarned} pts\`\n`;
   }
-  msg += `\nKeep testing daily to grok invariants before Quiz 1!`;
+  msg += `\nKeep testing daily to grok first-principles invariants!`;
   return msg;
 }
 
@@ -160,16 +178,11 @@ export function formatQuestionCard(
   q: PrepQuestion,
   userId?: string | number
 ): { text: string; keyboard: InlineKeyboard } {
-  const subjectDisplay =
-    subjectKey === "Computer_Networks"
-      ? "📘 Computer Networks"
-      : subjectKey === "Computer_Systems_Design"
-      ? "⚡ Computer Systems Design"
-      : "🧬 Big Data & Biological Networks";
+  const subjectDisplay = getDeckDisplayTitle(subjectKey);
 
   const subAlias = getSubjectAlias(subjectKey);
 
-  let msg = `🎓 *IITM BS QUIZ 1 SPARRING: ${subjectDisplay}*\n`;
+  let msg = `🎓 *ACTIVE RECALL: ${subjectDisplay}*\n`;
 
   if (userId) {
     const score = getUserScore(userId);
@@ -401,37 +414,37 @@ export async function handlePrep(ctx: Context): Promise<void> {
     return;
   }
 
-  // Default: Overview Interactive Hub Menu
-  const cnCount = bank["Computer_Networks"]?.questions.length || 0;
-  const csdCount = bank["Computer_Systems_Design"]?.questions.length || 0;
-  const bdbnCount = bank["BDBN"]?.questions.length || 0;
-  const total = cnCount + csdCount + bdbnCount;
+  // Default: Overview Interactive Hub Menu rendered from StudyDeckRegistry
+  const decks = defaultStudyDeckRegistry.listDecks();
+  const deckCounts = decks.map((d) => ({
+    deck: d,
+    count: bank[d.bankKey]?.questions.length || 0,
+  }));
+  const total = deckCounts.reduce((sum, item) => sum + item.count, 0);
 
   const score = getUserScore(userId);
   const acc = score.total > 0 ? Math.round((score.correct / score.total) * 100) : 0;
 
-  let menu = `🎓 *IIT Madras BS Degree — Quiz 1 Grokking Foundry*\n`;
-  menu += `Grounded on official Previous Year Question (PYQ) papers across all 3 active courses.\n\n`;
+  let menu = `🎓 *Fabric Study Deck — Active Recall Foundry*\n`;
+  menu += `Pluggable study decks across systems, bioinformatics, and languages.\n\n`;
 
   if (score.total > 0) {
     menu += `🏆 *Your Live Score:* \`${score.correct}/${score.total}\` (*${acc}%*) • *Streak:* \`${score.streak}\` 🔥\n\n`;
   }
 
-  menu += `📊 *Active Question Bank (${total} Questions Extracted):*\n`;
-  menu += `• 📘 *Computer Networks:* \`${cnCount}\` exam questions (\`/prep cn\`)\n`;
-  menu += `• ⚡ *Computer Systems Design:* \`${csdCount}\` exam questions (\`/prep csd\`)\n`;
-  menu += `• 🧬 *Big Data & Biological Networks:* \`${bdbnCount}\` exam questions (\`/prep bdbn\`)\n\n`;
+  menu += `📊 *Active Question Bank (${total} Questions Loaded):*\n`;
+  const keyboard = new InlineKeyboard();
+  for (const { deck, count } of deckCounts) {
+    const label = getDeckDisplayTitle(deck.bankKey);
+    menu += `• *${deck.title}:* \`${count}\` questions (\`/prep ${deck.id}\`)\n`;
+    if (count > 0) {
+      keyboard.text(`${label} (${count})`, `prep:q:${deck.bankKey}:random`).row();
+    }
+  }
+  menu += `\n🎯 *Choose a study deck below to start active recall:*`;
 
-  menu += `🎯 *Choose your study mode below to start active recall testing:*`;
-
-  const keyboard = new InlineKeyboard()
-    .text(`📘 Computer Networks (${cnCount})`, "prep:q:Computer_Networks:random")
-    .row()
-    .text(`⚡ Systems Design (${csdCount})`, "prep:q:Computer_Systems_Design:random")
-    .row()
-    .text(`🧬 Biological Networks (${bdbnCount})`, "prep:q:BDBN:random")
-    .row()
-    .text("🎲 Mix All 3 Subjects (Exam Mode)", "prep:q:random:random")
+  keyboard
+    .text("🎲 Mix All Decks (Exam Mode)", "prep:q:random:random")
     .row()
     .text("🏆 My Performance Score", "prep:score")
     .text("🎙️ Upload to NotebookLM", "prep:export_menu");

@@ -5,6 +5,7 @@
  */
 
 export type ActivityAffinity =
+  | "STUDY"
   | "IITM_PREP"
   | "SPARK_SESSION"
   | "NIGHT_WALK"
@@ -96,11 +97,21 @@ export interface SyncMutation {
   timestamp: number;
 }
 
+export interface PlaybackTelemetryEntry {
+  videoId: string;
+  title?: string;
+  uploader?: string;
+  accessDate?: number;
+  repeatCount?: number;
+  progressMillis?: number;
+}
+
 export interface SyncPayload {
   deviceId: string;
   clientVersion: number;
   lastSyncTimestamp: number;
   mutations: SyncMutation[];
+  playbackTelemetry?: PlaybackTelemetryEntry[];
 }
 
 export interface SyncResponse {
@@ -109,6 +120,7 @@ export interface SyncResponse {
   playlists: FabricPlaylist[];
   songs: FabricSong[];
   conflictsResolved: number;
+  telemetryIngested?: number;
 }
 
 export interface MixGenerationOptions {

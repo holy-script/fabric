@@ -35,6 +35,7 @@ if (process.env.FIREBASE_SERVICE_ACCOUNT_PATH) {
 export const config = {
   telegramToken: process.env.TELEGRAM_BOT_TOKEN as string,
   telegramUserId: process.env.TELEGRAM_USER_ID || "1131646846",
+  defaultMarketWatch: process.env.FABRIC_MARKET_WATCH || "GOLDBEES",
   telegramVaultChannelId: process.env.TELEGRAM_VAULT_CHANNEL_ID,
   geminiApiKey: process.env.GEMINI_API_KEY as string,
   geminiModel: process.env.FABRIC_GEMINI_MODEL || "gemini-2.5-flash",
