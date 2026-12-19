@@ -58,6 +58,14 @@ import {
   sendTwilightSettle,
   setHeartbeatEnabled,
 } from "../../services/heartbeat.js";
+import {
+  recordHumanSignal,
+  setBusyUntil,
+  appendDailyBetLog,
+  generateCoPilotSwap,
+  pickCoPilotWildcard,
+  pickDriftingResetTrack,
+} from "../../services/copilot.js";
 
 export async function handleCallbackQuery(ctx: Context) {
   const data = ctx.callbackQuery?.data;
@@ -805,8 +813,12 @@ export async function handleCallbackQuery(ctx: Context) {
     const key = data.slice("cron:done:".length);
     const { getCronJob, updateCronJob } = await import("../../db/crons.js");
     const existing = await getCronJob(key);
+    await recordHumanSignal(userId, `cron:done:${key}`);
+    await appendDailyBetLog(
+      `Done: ${existing ? `${existing.title} (${existing.key})` : key}`
+    ).catch(() => {});
     if (!existing) {
-      await ctx.reply(`✅ Acknowledged reminder \`${key}\`.`, { parse_mode: "Markdown" });
+      await ctx.reply(`✅ Logged completion for \`${key}\`.`, { parse_mode: "Markdown" });
     } else if (existing.scheduleType === "once") {
       await updateCronJob(existing.id, { enabled: false });
       await ctx.reply(`✅ Completed reminder *${existing.title}* (\`${existing.key}\`).`, {
@@ -815,6 +827,88 @@ export async function handleCallbackQuery(ctx: Context) {
     } else {
       await ctx.reply(
         `✅ Logged completion for *${existing.title}* (\`${existing.key}\`). Next run remains scheduled.`,
+        { parse_mode: "Markdown" }
+      );
+    }
+  } else if (data.startsWith("cp:done:")) {
+    const key = data.slice("cp:done:".length);
+    const { getCronJob, updateCronJob } = await import("../../db/crons.js");
+    const existing = await getCronJob(key);
+    await recordHumanSignal(userId, `cp:done:${key}`);
+    await appendDailyBetLog(
+      `Co-Pilot Done: ${existing ? `${existing.title} (${existing.key})` : key}`
+    ).catch(() => {});
+    if (existing && existing.scheduleType === "once") {
+      await updateCronJob(existing.id, { enabled: false });
+    }
+    await ctx.reply(
+      `✅ Logged *Done* for \`${key}\` in \`ops/daily_bet_log_active\`. Momentum preserved.`,
+      { parse_mode: "Markdown" }
+    );
+  } else if (data.startsWith("cp:coast:")) {
+    const key = data.slice("cp:coast:".length);
+    await recordHumanSignal(userId, `cp:coast:${key}`);
+    await appendDailyBetLog(`Co-Pilot Coast mode (${key})`).catch(() => {});
+    await ctx.reply(
+      `🌊 *Coast Mode Activated* (\`${key}\`)\n\nMinimum Viable Floor only today — hydrate, protect sleep, zero guilt.`,
+      { parse_mode: "Markdown" }
+    );
+  } else if (data.startsWith("cp:swap:")) {
+    const key = data.slice("cp:swap:".length);
+    await recordHumanSignal(userId, `cp:swap:${key}`);
+    const swapText = await generateCoPilotSwap(userId, key);
+    await appendDailyBetLog(`Co-Pilot Swap requested (${key})`).catch(() => {});
+    await ctx.reply(swapText, { parse_mode: "Markdown" });
+  } else if (data.startsWith("cp:wild:")) {
+    const key = data.slice("cp:wild:".length);
+    await recordHumanSignal(userId, `cp:wild:${key}`);
+    const wildText = await pickCoPilotWildcard();
+    await appendDailyBetLog(`Co-Pilot Wildcard triggered (${key})`).catch(() => {});
+    await ctx.reply(wildText, { parse_mode: "Markdown", link_preview_options: { is_disabled: true } });
+  } else if (data.startsWith("cp:busy:")) {
+    const rest = data.slice("cp:busy:".length);
+    const colonIdx = rest.indexOf(":");
+    const durRaw = colonIdx > 0 ? rest.slice(0, colonIdx) : "2h";
+    const key = colonIdx > 0 ? rest.slice(colonIdx + 1) : rest;
+    const mins = durRaw.endsWith("m")
+      ? Math.max(5, parseInt(durRaw, 10) || 30)
+      : Math.max(15, (parseFloat(durRaw) || 2) * 60);
+    const untilIso = await setBusyUntil(userId, mins);
+    await ctx.reply(
+      `🤫 *Quiet Window Engaged (${durRaw})* for \`${key}\`.\nNon-urgent pings suppressed until \`${untilIso}\`.`,
+      { parse_mode: "Markdown" }
+    );
+  } else if (data.startsWith("probe:")) {
+    const probeState = data.slice("probe:".length);
+    if (probeState === "locked_in") {
+      const untilIso = await setBusyUntil(userId, 120);
+      await appendDailyBetLog("State Probe: Locked In (2h quiet)").catch(() => {});
+      await ctx.reply(
+        `⚡ *Locked In* — Non-urgent pings muted for 2h (until \`${untilIso}\`). Protect the flow.`,
+        { parse_mode: "Markdown" }
+      );
+    } else if (probeState === "drained") {
+      await recordHumanSignal(userId, "probe:drained");
+      await appendDailyBetLog("State Probe: Drained -> Minimum Viable Floor").catch(() => {});
+      await ctx.reply(
+        `😮‍💨 *Shifted to Minimum Viable Floor.*\nDrink water, eat protein, and drop everything non-essential today.`,
+        { parse_mode: "Markdown" }
+      );
+    } else if (probeState === "drifting") {
+      await recordHumanSignal(userId, "probe:drifting");
+      const track = await pickDriftingResetTrack();
+      await appendDailyBetLog("State Probe: Drifting -> 5m reset").catch(() => {});
+      await ctx.reply(
+        `🌀 *5-Minute State Reset*\n\n` +
+          `1. Stand up, 10 slow breaths (4s in / 7s out), 20 squats.\n` +
+          `2. Put on: *${track.title}* — ${track.artist}${track.url ? `\n🔗 ${track.url}` : ""}`,
+        { parse_mode: "Markdown", link_preview_options: { is_disabled: true } }
+      );
+    } else if (probeState === "offline") {
+      const untilIso = await setBusyUntil(userId, 180);
+      await appendDailyBetLog("State Probe: Offline (3h quiet)").catch(() => {});
+      await ctx.reply(
+        `🛵 *Offline Mode Engaged* — Pings suppressed for 3h (until \`${untilIso}\`).`,
         { parse_mode: "Markdown" }
       );
     }

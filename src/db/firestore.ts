@@ -125,6 +125,17 @@ export async function getInstagramSettings(): Promise<InstagramSettings | null> 
   return null;
 }
 
+export function safeToDate(val: any, fallback?: Date): Date | undefined {
+  if (!val) return fallback;
+  if (val instanceof Date) return isNaN(val.getTime()) ? fallback : val;
+  if (typeof val?.toDate === "function") {
+    const d = val.toDate();
+    return d instanceof Date && !isNaN(d.getTime()) ? d : fallback;
+  }
+  const parsed = new Date(val);
+  return isNaN(parsed.getTime()) ? fallback : parsed;
+}
+
 // Helper: Log a completed trade
 export async function createTrade(trade: Omit<Trade, "id">): Promise<string> {
   const docRef = await tradesCollection.add({
@@ -173,7 +184,7 @@ export async function getKnowledgeItems(
       return {
         id: doc.id,
         userId: data.userId,
-        timestamp: data.timestamp?.toDate() || new Date(),
+        timestamp: safeToDate(data.timestamp, new Date())!,
         category: data.category,
         title: data.title,
         content: data.content,
@@ -199,7 +210,7 @@ export async function getKnowledgeItems(
         return {
           id: doc.id,
           userId: data.userId,
-          timestamp: data.timestamp?.toDate() || new Date(),
+          timestamp: safeToDate(data.timestamp, new Date())!,
           category: data.category,
           title: data.title,
           content: data.content,
@@ -294,7 +305,7 @@ export async function findKnowledgeItem(
     return {
       id: directDoc.id,
       userId: data.userId,
-      timestamp: data.timestamp?.toDate() || new Date(),
+      timestamp: safeToDate(data.timestamp, new Date())!,
       category: data.category,
       title: data.title,
       content: data.content,
@@ -326,7 +337,7 @@ export async function findKnowledgeItem(
       return {
         id: doc.id,
         userId: data.userId,
-        timestamp: data.timestamp?.toDate() || new Date(),
+        timestamp: safeToDate(data.timestamp, new Date())!,
         category: data.category,
         title: data.title,
         content: data.content,
@@ -367,7 +378,7 @@ export async function getActiveSession(
   const data = doc.data()!;
   return {
     userId: data.userId,
-    startedAt: data.startedAt?.toDate() || new Date(),
+    startedAt: safeToDate(data.startedAt, new Date())!,
     taskDescription: data.taskDescription,
     focusExpectedHours: data.focusExpectedHours,
     tags: data.tags || [],
@@ -406,8 +417,10 @@ export async function getUserState(userId: string): Promise<UserState> {
         ...(data.goldenMeans || {}),
       },
       activePlugins: data.activePlugins || ["monotropic-flow"],
-      lastAudit: data.lastAudit?.toDate() || undefined,
-      updatedAt: data.updatedAt?.toDate() || new Date(),
+      lastAudit: safeToDate(data.lastAudit),
+      updatedAt: safeToDate(data.updatedAt, new Date())!,
+      ...(data.lastHumanSignalAt ? { lastHumanSignalAt: String(data.lastHumanSignalAt) } : {}),
+      ...(data.busyUntil ? { busyUntil: String(data.busyUntil) } : {}),
     };
   }
 
@@ -493,8 +506,8 @@ export async function getRecentTrades(
       .get();
     docs = snapshot.docs;
     docs.sort((a, b) => {
-      const timeA = a.data().timestamp?.toMillis() || 0;
-      const timeB = b.data().timestamp?.toMillis() || 0;
+      const timeA = safeToDate(a.data().timestamp)?.getTime() || 0;
+      const timeB = safeToDate(b.data().timestamp)?.getTime() || 0;
       return timeB - timeA;
     });
     docs = docs.slice(0, limitCount);
@@ -505,7 +518,7 @@ export async function getRecentTrades(
     return {
       id: doc.id,
       userId: data.userId,
-      timestamp: data.timestamp?.toDate() || new Date(),
+      timestamp: safeToDate(data.timestamp, new Date())!,
       moduleName: data.moduleName,
       tradeType: data.tradeType,
       focusExpectedHours: data.focusExpectedHours,
@@ -545,8 +558,8 @@ export async function getUserGoals(userId: string): Promise<GoalItem[]> {
       .get();
     docs = snapshot.docs;
     docs.sort((a, b) => {
-      const timeA = a.data().createdAt?.toMillis() || 0;
-      const timeB = b.data().createdAt?.toMillis() || 0;
+      const timeA = safeToDate(a.data().createdAt)?.getTime() || 0;
+      const timeB = safeToDate(b.data().createdAt)?.getTime() || 0;
       return timeB - timeA;
     });
   }
@@ -561,8 +574,8 @@ export async function getUserGoals(userId: string): Promise<GoalItem[]> {
       targetFocusHours: data.targetFocusHours,
       reward: data.reward,
       isUnlocked: data.isUnlocked || false,
-      unlockedAt: data.unlockedAt?.toDate(),
-      createdAt: data.createdAt?.toDate() || new Date(),
+      unlockedAt: safeToDate(data.unlockedAt),
+      createdAt: safeToDate(data.createdAt, new Date())!,
     };
   });
 }

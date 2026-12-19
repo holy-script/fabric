@@ -11,6 +11,14 @@ import { extractGoogleAiModeShare } from "../../services/sharegoogle.js";
 import { processUserReflectionNote } from "../commands/reflect.js";
 import { classifyMessageIntent, answerConversationalQuery } from "../../ai/conversation.js";
 import { generateSpeechAudio } from "../../services/tts.js";
+import {
+  parseShorthandOrOverride,
+  recordHumanSignal,
+  setBusyUntil,
+  appendDailyBetLog,
+  generateCoPilotSwap,
+  pickCoPilotWildcard,
+} from "../../services/copilot.js";
 
 const ENV_PATH = path.resolve(process.cwd(), ".env");
 
@@ -118,6 +126,65 @@ export async function handleNaturalMessage(ctx: Context) {
       }
     } catch (e) {
       console.warn("Failed to decode AI Mode share:", e);
+    }
+  }
+
+  // 3c. Intercept shorthand check-ins (`B1 F1 J15...`, `log: ...`) & 1-word Co-Pilot overrides
+  const copilotParsed = parseShorthandOrOverride(text);
+  if (copilotParsed) {
+    if (copilotParsed.kind === "checkin") {
+      await recordHumanSignal(userId, "shorthand_checkin");
+      const logRes = await appendDailyBetLog(copilotParsed.summary);
+      await ctx.reply(
+        `📝 *Check-in Recorded* (\`ops/daily_bet_log_active\`, ${logRes.lineCount} active entries)\n` +
+          `\`${copilotParsed.summary}\``,
+        { parse_mode: "Markdown" }
+      );
+      return;
+    }
+
+    if (copilotParsed.kind === "busy") {
+      const untilIso = await setBusyUntil(userId, copilotParsed.durationMinutes);
+      await ctx.reply(
+        `🤫 *Quiet Window Active (${copilotParsed.label})* — Non-urgent pings suppressed until \`${untilIso}\`.`,
+        { parse_mode: "Markdown" }
+      );
+      return;
+    }
+
+    if (copilotParsed.kind === "override") {
+      if (copilotParsed.action === "silence") {
+        const untilIso = await setBusyUntil(userId, 120);
+        await ctx.reply(
+          `🤫 *Silence Override Active (2h)* — Non-urgent pings suppressed until \`${untilIso}\`.`,
+          { parse_mode: "Markdown" }
+        );
+        return;
+      }
+      await recordHumanSignal(userId, `override:${copilotParsed.action}`);
+      if (copilotParsed.action === "coast") {
+        await appendDailyBetLog("Override: coast mode");
+        await ctx.reply(
+          `🌊 *Coast Mode Activated* — Minimum Viable Floor only. Protect sleep & hydration.`,
+          { parse_mode: "Markdown" }
+        );
+        return;
+      }
+      if (copilotParsed.action === "pivot") {
+        const swap = await generateCoPilotSwap(userId, "manual_pivot");
+        await appendDailyBetLog("Override: pivot requested");
+        await ctx.reply(swap, { parse_mode: "Markdown" });
+        return;
+      }
+      if (copilotParsed.action === "wild") {
+        const wildcard = await pickCoPilotWildcard();
+        await appendDailyBetLog("Override: wild sidequest");
+        await ctx.reply(wildcard, {
+          parse_mode: "Markdown",
+          link_preview_options: { is_disabled: true },
+        });
+        return;
+      }
     }
   }
 

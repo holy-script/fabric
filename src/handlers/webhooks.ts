@@ -231,7 +231,7 @@ import { db, createTrade } from "../db/firestore.js";
 import type { Trade } from "../db/types.js";
 
 const genAI = new GoogleGenerativeAI(config.geminiApiKey);
-const model = genAI.getGenerativeModel({ model: "gemini-2.5-flash" });
+const model = genAI.getGenerativeModel({ model: config.geminiModel });
 
 /**
  * Estimates focus hours spent based on commit count and timestamp delta.

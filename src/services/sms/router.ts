@@ -36,7 +36,12 @@ import type {
   SMSWebhookPayload,
 } from "./types.js";
 
-const SMS_NOTES_FILE = path.resolve(process.cwd(), "data/sms_notes.json");
+function getSmsNotesFile(): string {
+  if (process.env.FABRIC_SMS_NOTES_FILE) return path.resolve(process.env.FABRIC_SMS_NOTES_FILE);
+  return process.env.VERCEL
+    ? path.resolve("/tmp/fabric_sms_notes.json")
+    : path.resolve(process.cwd(), "data/sms_notes.json");
+}
 
 /**
  * Normalizes user duration strings ("90", "90m", "45min", "1.5h", "2hr") into integer minutes.
@@ -297,35 +302,40 @@ export async function processIncomingSMS(
         sender: senderPhone || "operator",
       };
 
-      // 1. Blackboard persistence
-      try {
-        const currentNotes = (await getBlackboardValue<any[]>("sms_notes")) || [];
-        await logToBlackboard("sms_notes", [...currentNotes.slice(-50), noteEntry]);
-        await logToBlackboard("latest_sms_note", noteEntry);
-      } catch {}
+      // 1. Blackboard persistence (skip in isolated test runs)
+      if (process.env.FABRIC_SKIP_BLACKBOARD !== "1") {
+        try {
+          const currentNotes = (await getBlackboardValue<any[]>("sms_notes")) || [];
+          await logToBlackboard("sms_notes", [...currentNotes.slice(-50), noteEntry]);
+          await logToBlackboard("latest_sms_note", noteEntry);
+        } catch {}
+      }
 
       // 2. Local JSON append
       try {
-        const dir = path.dirname(SMS_NOTES_FILE);
+        const smsNotesFile = getSmsNotesFile();
+        const dir = path.dirname(smsNotesFile);
         if (!fs.existsSync(dir)) fs.mkdirSync(dir, { recursive: true });
-        const existing = fs.existsSync(SMS_NOTES_FILE)
-          ? JSON.parse(fs.readFileSync(SMS_NOTES_FILE, "utf-8"))
+        const existing = fs.existsSync(smsNotesFile)
+          ? JSON.parse(fs.readFileSync(smsNotesFile, "utf-8"))
           : [];
         existing.push(noteEntry);
-        fs.writeFileSync(SMS_NOTES_FILE, JSON.stringify(existing.slice(-200), null, 2), "utf-8");
+        fs.writeFileSync(smsNotesFile, JSON.stringify(existing.slice(-200), null, 2), "utf-8");
       } catch {}
 
       // 3. Firestore async attempt (non-blocking)
-      try {
-        knowledgeCollection
-          .add({
-            title: `SMS Note: ${noteContent.slice(0, 30)}`,
-            content: noteContent,
-            source: "sms",
-            createdAt: new Date().toISOString(),
-          })
-          .catch(() => {});
-      } catch {}
+      if (process.env.FABRIC_SKIP_FIRESTORE !== "1") {
+        try {
+          knowledgeCollection
+            .add({
+              title: `SMS Note: ${noteContent.slice(0, 30)}`,
+              content: noteContent,
+              source: "sms",
+              createdAt: new Date().toISOString(),
+            })
+            .catch(() => {});
+        } catch {}
+      }
 
       const snippet = noteContent.length > 45 ? `${noteContent.slice(0, 42)}...` : noteContent;
       replyText = `📝 Fabric Blackboard: Note recorded: "${snippet}"`;

@@ -1,5 +1,6 @@
-import { describe, it, expect, beforeEach } from "bun:test";
+import { describe, it, expect, beforeAll, afterAll } from "bun:test";
 import fs from "fs";
+import os from "os";
 import path from "path";
 import {
   extractYoutubeId,
@@ -24,6 +25,33 @@ import { syncHandler, musicApiHandler } from "../src/handlers/music.js";
 describe("Fabric OS — Sonic Mind & Music Framework QC Suite", () => {
   const testSongId = "test_song_123";
   const testPlaylistId = "test_playlist_focus";
+  let tempDir = "";
+  let prevMusicDir: string | undefined;
+  let prevSkipFirestore: string | undefined;
+
+  beforeAll(() => {
+    tempDir = fs.mkdtempSync(path.join(os.tmpdir(), "fabric-music-test-"));
+    prevMusicDir = process.env.FABRIC_MUSIC_DIR;
+    prevSkipFirestore = process.env.FABRIC_SKIP_FIRESTORE;
+    process.env.FABRIC_MUSIC_DIR = tempDir;
+    process.env.FABRIC_SKIP_FIRESTORE = "1";
+  });
+
+  afterAll(() => {
+    if (prevMusicDir === undefined) {
+      delete process.env.FABRIC_MUSIC_DIR;
+    } else {
+      process.env.FABRIC_MUSIC_DIR = prevMusicDir;
+    }
+    if (prevSkipFirestore === undefined) {
+      delete process.env.FABRIC_SKIP_FIRESTORE;
+    } else {
+      process.env.FABRIC_SKIP_FIRESTORE = prevSkipFirestore;
+    }
+    if (tempDir) {
+      fs.rmSync(tempDir, { recursive: true, force: true });
+    }
+  });
 
   it("1. YouTube ID Extractor handles diverse URL variations accurately", () => {
     expect(extractYoutubeId("dQw4w9WgXcQ")).toBe("dQw4w9WgXcQ");

@@ -1,35 +1,46 @@
-import { describe, it, expect, beforeEach } from "bun:test";
+import { describe, it, expect, beforeAll, afterAll } from "bun:test";
 import fs from "fs";
+import os from "os";
 import path from "path";
 import {
   writeMemoryRecord,
   readMemoryRecords,
   loadLocalMemories,
-  saveLocalMemories,
-  type MemoryRecord,
+  type MemoryStoreOptions,
 } from "../src/db/memory.js";
-
-const TEST_MEMORY_FILE = path.resolve(process.cwd(), "data/memory/records.json");
 
 describe("Fabric OS — Working State Memory (RAM vs Disk) & Deduplication Suite", () => {
   const TEST_KEY = `new_room_meal_prep_${Date.now()}`;
   const CSD_KEY = `iitm_csd_cache_notes_${Date.now()}`;
-  let originalMemories: MemoryRecord[] = [];
+  let tempDir = "";
+  let storeOpts: MemoryStoreOptions = {};
 
-  beforeEach(async () => {
-    // Preserve any existing records, but isolate tests
-    originalMemories = await loadLocalMemories();
+  beforeAll(() => {
+    tempDir = fs.mkdtempSync(path.join(os.tmpdir(), "fabric-memory-test-"));
+    storeOpts = {
+      filePath: path.join(tempDir, "records.json"),
+      skipFirestore: true,
+    };
+  });
+
+  afterAll(() => {
+    if (tempDir) {
+      fs.rmSync(tempDir, { recursive: true, force: true });
+    }
   });
 
   it("1. Writes initial atomic memory record with version 1", async () => {
-    const res = await writeMemoryRecord({
-      domain: "vitality",
-      key: TEST_KEY,
-      title: "New Room High-Protein & High-Fiber Meal Prep Protocol",
-      content: "- Lentil & kale soup base\n- Chickpea high-fiber salads\n- Boiled eggs & Greek yogurt",
-      type: "plan",
-      source_urls: ["https://example.com/nutrition"],
-    });
+    const res = await writeMemoryRecord(
+      {
+        domain: "vitality",
+        key: TEST_KEY,
+        title: "New Room High-Protein & High-Fiber Meal Prep Protocol",
+        content: "- Lentil & kale soup base\n- Chickpea high-fiber salads\n- Boiled eggs & Greek yogurt",
+        type: "plan",
+        source_urls: ["https://example.com/nutrition"],
+      },
+      storeOpts
+    );
 
     expect(res.record).toBeDefined();
     expect(res.record.domain).toBe("vitality");
@@ -41,13 +52,16 @@ describe("Fabric OS — Working State Memory (RAM vs Disk) & Deduplication Suite
 
   it("2. Supersedes existing active record on same (domain, key) and increments version to 2", async () => {
     // Write an updated plan for the exact same domain + key
-    const res2 = await writeMemoryRecord({
-      domain: "vitality",
-      key: TEST_KEY,
-      title: "New Room High-Protein & High-Fiber Meal Prep Protocol v2 (Updated with Grocery List)",
-      content: "Added tofu, edamame, and glass airtight meal prep containers.",
-      type: "plan",
-    });
+    const res2 = await writeMemoryRecord(
+      {
+        domain: "vitality",
+        key: TEST_KEY,
+        title: "New Room High-Protein & High-Fiber Meal Prep Protocol v2 (Updated with Grocery List)",
+        content: "Added tofu, edamame, and glass airtight meal prep containers.",
+        type: "plan",
+      },
+      storeOpts
+    );
 
     expect(res2.record.version).toBe(2);
     expect(res2.record.isSuperseded).toBe(false);
@@ -55,7 +69,7 @@ describe("Fabric OS — Working State Memory (RAM vs Disk) & Deduplication Suite
     expect(res2.previousVersion).toBe(1);
 
     // Verify local storage has 2 records, but only v2 is active
-    const all = await loadLocalMemories();
+    const all = await loadLocalMemories(storeOpts);
     const matches = all.filter((r) => r.domain === "vitality" && r.key === TEST_KEY);
     expect(matches.length).toBe(2);
 
@@ -68,10 +82,13 @@ describe("Fabric OS — Working State Memory (RAM vs Disk) & Deduplication Suite
   });
 
   it("3. readMemoryRecords returns only active records, filtering out superseded ones", async () => {
-    const activePlans = await readMemoryRecords({
-      domain: "vitality",
-      type: "plan",
-    });
+    const activePlans = await readMemoryRecords(
+      {
+        domain: "vitality",
+        type: "plan",
+      },
+      storeOpts
+    );
 
     const matching = activePlans.filter((r) => r.key === TEST_KEY);
     expect(matching.length).toBe(1);
@@ -80,51 +97,60 @@ describe("Fabric OS — Working State Memory (RAM vs Disk) & Deduplication Suite
   });
 
   it("4. Filters correctly by query keywords across content and title", async () => {
-    const results = await readMemoryRecords({
-      query: "edamame",
-    });
+    const results = await readMemoryRecords(
+      {
+        query: "edamame",
+      },
+      storeOpts
+    );
 
     expect(results.length).toBeGreaterThanOrEqual(1);
     expect(results.some((r) => r.key === TEST_KEY)).toBe(true);
   });
 
   it("5. Supports multiple domains (ops, study, business, research, vitality, core)", async () => {
-    await writeMemoryRecord({
-      domain: "study",
-      key: CSD_KEY,
-      title: "Computer Systems Design — Cache Associativity",
-      content: "Direct mapped vs 4-way set associative cache miss penalty analysis.",
-      type: "fact",
-    });
+    await writeMemoryRecord(
+      {
+        domain: "study",
+        key: CSD_KEY,
+        title: "Computer Systems Design — Cache Associativity",
+        content: "Direct mapped vs 4-way set associative cache miss penalty analysis.",
+        type: "fact",
+      },
+      storeOpts
+    );
 
-    const studyRecords = await readMemoryRecords({ domain: "study" });
+    const studyRecords = await readMemoryRecords({ domain: "study" }, storeOpts);
     expect(studyRecords.some((r) => r.key === CSD_KEY)).toBe(true);
 
-    const vitalityRecords = await readMemoryRecords({ domain: "vitality" });
+    const vitalityRecords = await readMemoryRecords({ domain: "vitality" }, storeOpts);
     expect(vitalityRecords.some((r) => r.key === CSD_KEY)).toBe(false);
   });
 
   it("6. Deletes/archives a memory record and removes it from active queries", async () => {
     const toDeleteKey = `temp_delete_${Date.now()}`;
-    await writeMemoryRecord({
-      domain: "ops",
-      key: toDeleteKey,
-      title: "Temporary Docker Cleanup Task",
-      content: "Run docker system prune -af to clear cache.",
-      type: "plan",
-    });
+    await writeMemoryRecord(
+      {
+        domain: "ops",
+        key: toDeleteKey,
+        title: "Temporary Docker Cleanup Task",
+        content: "Run docker system prune -af to clear cache.",
+        type: "plan",
+      },
+      storeOpts
+    );
 
     // Verify it is readable
-    const before = await readMemoryRecords({ domain: "ops", key: toDeleteKey });
+    const before = await readMemoryRecords({ domain: "ops", key: toDeleteKey }, storeOpts);
     expect(before.length).toBe(1);
 
     // Delete it
     const { deleteMemoryRecord } = await import("../src/db/memory.js");
-    const delResult = await deleteMemoryRecord({ domain: "ops", key: toDeleteKey });
+    const delResult = await deleteMemoryRecord({ domain: "ops", key: toDeleteKey }, storeOpts);
     expect(delResult.deleted).toBe(true);
 
     // Verify it is no longer returned in active records
-    const after = await readMemoryRecords({ domain: "ops", key: toDeleteKey });
+    const after = await readMemoryRecords({ domain: "ops", key: toDeleteKey }, storeOpts);
     expect(after.length).toBe(0);
   });
 });

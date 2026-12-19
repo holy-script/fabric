@@ -13,7 +13,7 @@ import { getUserActivePlugins } from "../../plugins/manager.js";
 import { getReflexionSummary } from "../../ai/reflexion.js";
 
 const genAI = new GoogleGenerativeAI(config.geminiApiKey);
-const model = genAI.getGenerativeModel({ model: "gemini-3.5-flash" });
+const model = genAI.getGenerativeModel({ model: config.geminiModel });
 
 export const MORNING_BRIEFING_PROMPT = `
 You are the Morning Recon Briefing Agent for "The Fabric: 4F Meta-OS".

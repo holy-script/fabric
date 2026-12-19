@@ -61,6 +61,11 @@ export interface ReadMemoryFilter {
   includeSuperseded?: boolean;
 }
 
+export interface MemoryStoreOptions {
+  filePath?: string;
+  skipFirestore?: boolean;
+}
+
 const MEMORY_DIR = process.env.VERCEL
   ? path.resolve("/tmp/fabric_memory")
   : path.resolve(process.cwd(), "data/memory");
@@ -68,10 +73,21 @@ const LOCAL_MEMORY_FILE = path.join(MEMORY_DIR, "records.json");
 const BUNDLED_MEMORY_FILE = path.resolve(process.cwd(), "data/memory/records.json");
 const FIRESTORE_COLLECTION = "fabric_memory";
 
-function ensureLocalDirExists(): void {
+function resolveMemoryFilePath(options?: MemoryStoreOptions): string {
+  if (options?.filePath) return path.resolve(options.filePath);
+  if (process.env.FABRIC_MEMORY_FILE) return path.resolve(process.env.FABRIC_MEMORY_FILE);
+  return LOCAL_MEMORY_FILE;
+}
+
+function shouldSkipFirestore(options?: MemoryStoreOptions): boolean {
+  return Boolean(options?.skipFirestore || process.env.FABRIC_SKIP_FIRESTORE === "1");
+}
+
+function ensureLocalDirExists(targetFile: string): void {
   try {
-    if (!fs.existsSync(MEMORY_DIR)) {
-      fs.mkdirSync(MEMORY_DIR, { recursive: true });
+    const dir = path.dirname(targetFile);
+    if (!fs.existsSync(dir)) {
+      fs.mkdirSync(dir, { recursive: true });
     }
   } catch (err) {
     // Graceful no-op on read-only environments
@@ -81,14 +97,20 @@ function ensureLocalDirExists(): void {
 /**
  * Load local file memories.
  */
-export async function loadLocalMemories(): Promise<MemoryRecord[]> {
+export async function loadLocalMemories(options?: MemoryStoreOptions): Promise<MemoryRecord[]> {
   try {
-    ensureLocalDirExists();
-    if (fs.existsSync(LOCAL_MEMORY_FILE)) {
-      const raw = await fs.promises.readFile(LOCAL_MEMORY_FILE, "utf-8");
+    const filePath = resolveMemoryFilePath(options);
+    ensureLocalDirExists(filePath);
+    if (fs.existsSync(filePath)) {
+      const raw = await fs.promises.readFile(filePath, "utf-8");
       return JSON.parse(raw) as MemoryRecord[];
     }
-    if (process.env.VERCEL && fs.existsSync(BUNDLED_MEMORY_FILE)) {
+    if (
+      process.env.VERCEL &&
+      !options?.filePath &&
+      !process.env.FABRIC_MEMORY_FILE &&
+      fs.existsSync(BUNDLED_MEMORY_FILE)
+    ) {
       const raw = await fs.promises.readFile(BUNDLED_MEMORY_FILE, "utf-8");
       return JSON.parse(raw) as MemoryRecord[];
     }
@@ -102,10 +124,14 @@ export async function loadLocalMemories(): Promise<MemoryRecord[]> {
 /**
  * Persist records to local JSON file.
  */
-export async function saveLocalMemories(records: MemoryRecord[]): Promise<void> {
+export async function saveLocalMemories(
+  records: MemoryRecord[],
+  options?: MemoryStoreOptions
+): Promise<void> {
   try {
-    ensureLocalDirExists();
-    await fs.promises.writeFile(LOCAL_MEMORY_FILE, JSON.stringify(records, null, 2), "utf-8");
+    const filePath = resolveMemoryFilePath(options);
+    ensureLocalDirExists(filePath);
+    await fs.promises.writeFile(filePath, JSON.stringify(records, null, 2), "utf-8");
   } catch (err) {
     console.warn("[MemoryStore] Could not save to local memory file:", err);
   }
@@ -123,7 +149,10 @@ function normalizeDomain(domain: string): string {
  * Upsert a memory record by (domain + key).
  * Automatically marks previous active records for this domain + key as superseded.
  */
-export async function writeMemoryRecord(params: WriteMemoryParams): Promise<{
+export async function writeMemoryRecord(
+  params: WriteMemoryParams,
+  options?: MemoryStoreOptions
+): Promise<{
   record: MemoryRecord;
   supersededPrevious: boolean;
   previousVersion: number;
@@ -154,7 +183,7 @@ export async function writeMemoryRecord(params: WriteMemoryParams): Promise<{
   const now = new Date().toISOString();
 
   // 1. Fetch current local memories
-  let localRecords = await loadLocalMemories();
+  let localRecords = await loadLocalMemories(options);
   
   // Find matching active records
   const existingActive = localRecords.filter(
@@ -171,7 +200,7 @@ export async function writeMemoryRecord(params: WriteMemoryParams): Promise<{
   }
 
   // Also query Firestore for existing active records if available
-  if (db) {
+  if (db && !shouldSkipFirestore(options)) {
     try {
       const snap = await db
         .collection(FIRESTORE_COLLECTION)
@@ -210,7 +239,7 @@ export async function writeMemoryRecord(params: WriteMemoryParams): Promise<{
   });
 
   // Mark existing active records in Firestore
-  if (db) {
+  if (db && !shouldSkipFirestore(options)) {
     try {
       const activeSnap = await db
         .collection(FIRESTORE_COLLECTION)
@@ -277,10 +306,10 @@ export async function writeMemoryRecord(params: WriteMemoryParams): Promise<{
 
   // 5. Persist locally
   localRecords.push(newRecord);
-  await saveLocalMemories(localRecords);
+  await saveLocalMemories(localRecords, options);
 
   // 6. Persist to Firestore
-  if (db) {
+  if (db && !shouldSkipFirestore(options)) {
     try {
       await db.collection(FIRESTORE_COLLECTION).doc(newRecord.id).set(newRecord);
     } catch (err: any) {
@@ -300,18 +329,21 @@ export async function writeMemoryRecord(params: WriteMemoryParams): Promise<{
  * Performs soft delete by default (isDeleted: true, isSuperseded: true)
  * or hard delete if specified.
  */
-export async function deleteMemoryRecord(params: {
-  domain?: string;
-  key: string;
-  hardDelete?: boolean;
-}): Promise<{ deleted: boolean; count: number; domain: string; key: string }> {
+export async function deleteMemoryRecord(
+  params: {
+    domain?: string;
+    key: string;
+    hardDelete?: boolean;
+  },
+  options?: MemoryStoreOptions
+): Promise<{ deleted: boolean; count: number; domain: string; key: string }> {
   const domain = normalizeDomain(params.domain || "vitality");
   const key = normalizeKey(params.key);
   const now = new Date().toISOString();
   let count = 0;
 
   // 1. Local records update
-  let localRecords = await loadLocalMemories();
+  let localRecords = await loadLocalMemories(options);
   if (params.hardDelete) {
     const prevLen = localRecords.length;
     localRecords = localRecords.filter((r) => !(r.domain === domain && r.key === key));
@@ -331,10 +363,10 @@ export async function deleteMemoryRecord(params: {
       return r;
     });
   }
-  await saveLocalMemories(localRecords);
+  await saveLocalMemories(localRecords, options);
 
   // 2. Firestore records update
-  if (db) {
+  if (db && !shouldSkipFirestore(options)) {
     try {
       const snap = await db
         .collection(FIRESTORE_COLLECTION)
@@ -370,7 +402,10 @@ export async function deleteMemoryRecord(params: {
  * Read memory records with optional domain, type, query filtering.
  * Returns only active (non-superseded, non-deleted) records by default.
  */
-export async function readMemoryRecords(filter: ReadMemoryFilter = {}): Promise<MemoryRecord[]> {
+export async function readMemoryRecords(
+  filter: ReadMemoryFilter = {},
+  options?: MemoryStoreOptions
+): Promise<MemoryRecord[]> {
   const domain = filter.domain ? normalizeDomain(filter.domain) : undefined;
   const targetKey = filter.key ? normalizeKey(filter.key) : undefined;
   const type = filter.type ? (filter.type.toLowerCase().trim() as MemoryType) : undefined;
@@ -381,7 +416,7 @@ export async function readMemoryRecords(filter: ReadMemoryFilter = {}): Promise<
   let records: MemoryRecord[] = [];
 
   // Try fetching from Firestore first
-  if (db) {
+  if (db && !shouldSkipFirestore(options)) {
     try {
       let queryRef: FirebaseFirestore.Query = db.collection(FIRESTORE_COLLECTION);
       if (!includeSuperseded) {
@@ -410,7 +445,7 @@ export async function readMemoryRecords(filter: ReadMemoryFilter = {}): Promise<
   }
 
   // Always load and merge local memory records to ensure local test/offline records are queryable
-  const local = await loadLocalMemories();
+  const local = await loadLocalMemories(options);
   const seenKeys = new Set(records.map((r) => r.id || `${r.domain}:${r.key}:${r.version}`));
   for (const l of local) {
     const k = l.id || `${l.domain}:${l.key}:${l.version}`;

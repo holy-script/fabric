@@ -26,7 +26,7 @@ import type { Trade, UserState, AristotelianScores, KnowledgeCategory } from "..
 
 const genAI = new GoogleGenerativeAI(config.geminiApiKey || "mock-api-key");
 const model = genAI.getGenerativeModel({
-  model: "gemini-3.5-flash",
+  model: config.geminiModel,
 });
 
 // Paths to Knowledge Graph caches

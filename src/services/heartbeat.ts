@@ -21,7 +21,7 @@ import { getReflexionSummary } from "../ai/reflexion.js";
 import type { Trade } from "../db/types.js";
 
 const genAI = new GoogleGenerativeAI(config.geminiApiKey);
-const model = genAI.getGenerativeModel({ model: "gemini-3.5-flash" });
+const model = genAI.getGenerativeModel({ model: config.geminiModel });
 
 const TIMEZONE = process.env.TIMEZONE || "Asia/Kolkata";
 

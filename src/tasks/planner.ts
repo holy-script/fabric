@@ -388,7 +388,7 @@ export async function compileGoalToPlan(
   try {
     const genAI = new GoogleGenerativeAI(config.geminiApiKey);
     const model = genAI.getGenerativeModel({
-      model: "gemini-3.5-flash",
+      model: config.geminiModel,
     });
 
     const prompt = `${SYSTEM_HTN_PLANNER_PROMPT}
@@ -468,7 +468,7 @@ User Goal:
       updatedAt: new Date().toISOString(),
       status: "pending",
       metadata: {
-        source: "gemini-3.5-flash",
+        source: config.geminiModel,
         stepCount: steps.length,
       },
       totalCostEstimate,

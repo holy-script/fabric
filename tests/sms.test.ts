@@ -1,4 +1,7 @@
-import { describe, it, expect, beforeEach, mock } from "bun:test";
+import { describe, it, expect, beforeAll, afterAll, beforeEach, mock } from "bun:test";
+import fs from "fs";
+import os from "os";
+import path from "path";
 import {
   SMSClient,
   buildAdbSmsArgs,
@@ -21,6 +24,38 @@ import { executeActuationCascade } from "../src/services/governor.js";
 import smsWebhookHandler from "../src/handlers/sms.js";
 
 describe("Fabric OS — SMS Gateway & Android Umbilical Subsystem QC Suite", () => {
+  let tempDir = "";
+  let prevSmsNotesFile: string | undefined;
+  let prevMusicDir: string | undefined;
+  let prevSkipFirestore: string | undefined;
+  let prevSkipBlackboard: string | undefined;
+
+  beforeAll(() => {
+    tempDir = fs.mkdtempSync(path.join(os.tmpdir(), "fabric-sms-test-"));
+    prevSmsNotesFile = process.env.FABRIC_SMS_NOTES_FILE;
+    prevMusicDir = process.env.FABRIC_MUSIC_DIR;
+    prevSkipFirestore = process.env.FABRIC_SKIP_FIRESTORE;
+    prevSkipBlackboard = process.env.FABRIC_SKIP_BLACKBOARD;
+    process.env.FABRIC_SMS_NOTES_FILE = path.join(tempDir, "sms_notes.json");
+    process.env.FABRIC_MUSIC_DIR = path.join(tempDir, "music");
+    process.env.FABRIC_SKIP_FIRESTORE = "1";
+    process.env.FABRIC_SKIP_BLACKBOARD = "1";
+  });
+
+  afterAll(() => {
+    if (prevSmsNotesFile === undefined) delete process.env.FABRIC_SMS_NOTES_FILE;
+    else process.env.FABRIC_SMS_NOTES_FILE = prevSmsNotesFile;
+    if (prevMusicDir === undefined) delete process.env.FABRIC_MUSIC_DIR;
+    else process.env.FABRIC_MUSIC_DIR = prevMusicDir;
+    if (prevSkipFirestore === undefined) delete process.env.FABRIC_SKIP_FIRESTORE;
+    else process.env.FABRIC_SKIP_FIRESTORE = prevSkipFirestore;
+    if (prevSkipBlackboard === undefined) delete process.env.FABRIC_SKIP_BLACKBOARD;
+    else process.env.FABRIC_SKIP_BLACKBOARD = prevSkipBlackboard;
+    if (tempDir) {
+      fs.rmSync(tempDir, { recursive: true, force: true });
+    }
+  });
+
   beforeEach(() => {
     clearMockMessages();
   });

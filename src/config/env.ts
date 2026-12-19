@@ -37,6 +37,7 @@ export const config = {
   telegramUserId: process.env.TELEGRAM_USER_ID || "1131646846",
   telegramVaultChannelId: process.env.TELEGRAM_VAULT_CHANNEL_ID,
   geminiApiKey: process.env.GEMINI_API_KEY as string,
+  geminiModel: process.env.FABRIC_GEMINI_MODEL || "gemini-2.5-flash",
   firebaseProjectId: process.env.FIREBASE_PROJECT_ID as string,
   firebaseServiceAccountPath: serviceAccountPath,
   firebaseServiceAccountKey: process.env.FIREBASE_SERVICE_ACCOUNT_KEY,
@@ -45,4 +46,5 @@ export const config = {
   serpApiKey: process.env.SERPAPI_API_KEY,
   googleSearchApiKey: process.env.GOOGLE_SEARCH_API_KEY,
   googleSearchCx: process.env.GOOGLE_SEARCH_CX,
+  googleCalendarIcsUrl: process.env.GOOGLE_CALENDAR_ICS_URL || "",
 };

@@ -24,7 +24,14 @@ import { searchWeb, type WebSearchResult } from "../services/websearch.js";
 import { defaultCalendarService, type CalendarEventCategory } from "../services/calendar.js";
 import { defaultCalendarNotionBridge } from "../services/calendar-notion-sync.js";
 import { getDeepResearchAdapter, runDeepResearch } from "../browser/tool.js";
-import { readMemoryRecords, writeMemoryRecord, deleteMemoryRecord, type MemoryDomain, type MemoryType } from "../db/memory.js";
+import {
+  readMemoryRecords,
+  writeMemoryRecord,
+  deleteMemoryRecord,
+  type MemoryDomain,
+  type MemoryType,
+  type MemoryStoreOptions,
+} from "../db/memory.js";
 import {
   listCronJobs,
   getCronJob,
@@ -744,6 +751,7 @@ function formatCronJobMarkdown(
 export interface ExecuteFabricToolContext {
   cronStoreOptions?: CronStoreOptions;
   cronDispatchOptions?: CronDispatchOptions;
+  memoryStoreOptions?: MemoryStoreOptions;
 }
 
 export async function executeFabricTool(
@@ -1110,13 +1118,16 @@ export async function executeFabricTool(
       const rawLimit = norm.limit;
       const limit = rawLimit ? Math.min(Math.max(parseInt(String(rawLimit), 10) || 10, 1), 50) : 10;
 
-      const records = await readMemoryRecords({
-        domain,
-        key,
-        query,
-        type,
-        limit,
-      });
+      const records = await readMemoryRecords(
+        {
+          domain,
+          key,
+          query,
+          type,
+          limit,
+        },
+        context.memoryStoreOptions
+      );
 
       if (records.length === 0) {
         const domainMsg = domain ? ` in domain '${domain}'` : "";
@@ -1175,11 +1186,14 @@ export async function executeFabricTool(
           };
         }
 
-        const delRes = await deleteMemoryRecord({
-          domain,
-          key,
-          hardDelete: Boolean(norm.harddelete ?? norm.hard_delete),
-        });
+        const delRes = await deleteMemoryRecord(
+          {
+            domain,
+            key,
+            hardDelete: Boolean(norm.harddelete ?? norm.hard_delete),
+          },
+          context.memoryStoreOptions
+        );
 
         return {
           content: [
@@ -1231,15 +1245,18 @@ export async function executeFabricTool(
         ? [rawSources]
         : undefined;
 
-      const res = await writeMemoryRecord({
-        domain,
-        key,
-        title,
-        content,
-        type,
-        sync_to_notion,
-        source_urls,
-      });
+      const res = await writeMemoryRecord(
+        {
+          domain,
+          key,
+          title,
+          content,
+          type,
+          sync_to_notion,
+          source_urls,
+        },
+        context.memoryStoreOptions
+      );
 
       const r = res.record;
       let responseText = `✅ **Fabric Memory Updated Successfully**\n\n`;

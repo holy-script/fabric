@@ -132,6 +132,7 @@ export interface NightlyConsolidationResult {
   timestamp: string;
   date: string;
   userId: string;
+  silentDay?: boolean;
   aggregation: DailyTelemetryAggregation;
   fourFDelta: Aristotelian4FDelta;
   inducedAxioms: InducedHeuristic[];
@@ -156,6 +157,7 @@ export interface NightlyConsolidationOptions {
   outputDir?: string;
   skipDiskWrite?: boolean;
   skipFirestore?: boolean;
+  forceConsolidate?: boolean;
   mockAi?: boolean;
   trades?: Trade[];
   customTelemetry?: Partial<DailyTelemetryAggregation>;
@@ -1003,17 +1005,46 @@ export async function runNightlyConsolidation(
   const currVector = options.customCurrentVector || derived.vector;
   const fourFDelta = compute4FDeltaAndLoss(prevVector, currVector, derived.virtues);
 
-  // 3. Axiom & Heuristic Induction
+  // 3. Axiom & Heuristic Induction (guarded on empty-signal days)
   const trades = await getTradesForDate(date, options.trades);
-  const inducedAxioms = induceNightlyAxioms(aggregation, trades);
-
-  // 4. Knowledge Graph Synthesis & Synapse Linking
   const graphSummaryPath = options.graphSummaryPath || DEFAULT_GRAPH_SUMMARY_PATH;
-  const graphUpdates = await linkAxiomsToKnowledgeGraph(
-    inducedAxioms,
-    graphSummaryPath,
-    options.skipDiskWrite
-  );
+  const isEmptySignalDay =
+    !options.forceConsolidate &&
+    trades.length === 0 &&
+    aggregation.gitCommits.length === 0 &&
+    aggregation.completedTasks.length === 0 &&
+    !options.customTelemetry;
+
+  let inducedAxioms: InducedHeuristic[] = [];
+  let graphUpdates: NightlyConsolidationResult["graphUpdates"];
+
+  if (isEmptySignalDay) {
+    let totalNodes = 0;
+    let totalEdges = 0;
+    if (fs.existsSync(graphSummaryPath)) {
+      try {
+        const existingGraph = JSON.parse(fs.readFileSync(graphSummaryPath, "utf-8"));
+        totalNodes = Array.isArray(existingGraph.nodes) ? existingGraph.nodes.length : 0;
+        totalEdges = Array.isArray(existingGraph.edges) ? existingGraph.edges.length : 0;
+      } catch {
+        // Ignore read error
+      }
+    }
+    graphUpdates = {
+      newNodes: [],
+      updatedClusters: [],
+      totalNodes,
+      totalEdges,
+    };
+  } else {
+    inducedAxioms = induceNightlyAxioms(aggregation, trades);
+    // 4. Knowledge Graph Synthesis & Synapse Linking
+    graphUpdates = await linkAxiomsToKnowledgeGraph(
+      inducedAxioms,
+      graphSummaryPath,
+      options.skipDiskWrite
+    );
+  }
 
   // 5. Morning Briefing Memo Generation
   const priorityObjective = await selectPriorityHtnObjective();
@@ -1032,6 +1063,7 @@ export async function runNightlyConsolidation(
     timestamp,
     date,
     userId,
+    silentDay: isEmptySignalDay,
     aggregation,
     fourFDelta,
     inducedAxioms,

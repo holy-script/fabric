@@ -21,7 +21,9 @@ import {
   type CronStoreOptions,
 } from "../../db/crons.js";
 import { getActiveSession, getRecentTrades, getUserState } from "../../db/firestore.js";
-import { readMemoryRecords } from "../../db/memory.js";
+import { readMemoryRecords, type MemoryStoreOptions } from "../../db/memory.js";
+import { searchGraph } from "../../graph/query.js";
+import { listSongs } from "../../music/store.js";
 import { generateMorningBriefing } from "../../bot/commands/briefing.js";
 import { exportSentinelReconToNotion, isNotionConfigured } from "../../notion/exporter.js";
 import { runNightlyConsolidation } from "../../ai/consolidation.js";
@@ -31,9 +33,13 @@ import {
   sendTwilightSettle,
 } from "../heartbeat.js";
 import { SMSClient } from "../sms/client.js";
-import { defaultCalendarService } from "../calendar.js";
 import { getGoldbeesAnalysis } from "../goldbees.js";
-import { getFociBridgeState } from "../../integrations/foci/bridge.js";
+import {
+  readCalendarSensor,
+  readFociSensor,
+  readWearablesSensor,
+  type SensorReading,
+} from "../sensors.js";
 import { compileGoalToPlan } from "../../tasks/planner.js";
 import { savePlanLocal, savePlanFirestore } from "../../tasks/store.js";
 import {
@@ -70,6 +76,9 @@ export interface CronDispatchOptions {
   respectConditionOnManual?: boolean;
   /** Skip updating nextRunAt/enabled when manually test-firing */
   preserveScheduleOnManual?: boolean;
+  /** Optional injected userState/recentTrades for deterministic condition testing */
+  userState?: any;
+  recentTrades?: any[];
 }
 
 export interface CronExecutionResult {
@@ -141,12 +150,21 @@ async function withFastTimeout<T>(promise: Promise<T>, ms: number = 1500): Promi
  */
 export function buildReminderActionKeyboard(job: CronJobRecord): InlineKeyboard | undefined {
   const kb = new InlineKeyboard();
-  const candidates: Array<{ label: string; data: string; row?: boolean }> = [
-    { label: "✅ Done", data: `cron:done:${job.key}` },
-    { label: "⏰ +15m", data: `cron:snz:15m:${job.key}` },
-    { label: "⏰ +1h", data: `cron:snz:1h:${job.key}`, row: true },
-    { label: job.enabled ? "⏸️ Pause" : "▶️ Resume", data: `cron:t:${job.key}` },
-  ];
+  const candidates: Array<{ label: string; data: string; row?: boolean }> =
+    job.jobType === "prompt"
+      ? [
+          { label: "✅ Done", data: `cp:done:${job.key}` },
+          { label: "🌊 Coast", data: `cp:coast:${job.key}` },
+          { label: "🔀 Swap", data: `cp:swap:${job.key}`, row: true },
+          { label: "🎲 Wild", data: `cp:wild:${job.key}` },
+          { label: "🤫 Busy 2h", data: `cp:busy:2h:${job.key}` },
+        ]
+      : [
+          { label: "✅ Done", data: `cron:done:${job.key}` },
+          { label: "⏰ +15m", data: `cron:snz:15m:${job.key}` },
+          { label: "⏰ +1h", data: `cron:snz:1h:${job.key}`, row: true },
+          { label: job.enabled ? "⏸️ Pause" : "▶️ Resume", data: `cron:t:${job.key}` },
+        ];
 
   let added = 0;
   for (const item of candidates) {
@@ -210,7 +228,7 @@ export async function buildSentinelReportForUser(userId: string): Promise<string
   try {
     const genAI = new GoogleGenerativeAI(config.geminiApiKey);
     const model = genAI.getGenerativeModel({
-      model: process.env.FABRIC_GEMINI_MODEL || "gemini-2.5-flash",
+      model: config.geminiModel,
     });
     const response = await model.generateContent([
       { text: SENTINEL_AUDIT_PROMPT },
@@ -225,29 +243,127 @@ export async function buildSentinelReportForUser(userId: string): Promise<string
   return reconReport;
 }
 
+const TEST_MEMORY_KEY_REGEX =
+  /^(mcp_qc_|gemini_casing_test_|crud_del_test_|temp_delete_|iitm_csd_cache_notes_\d+)/i;
+
+export interface CollectContextOptions {
+  memoryStoreOptions?: MemoryStoreOptions;
+  now?: Date;
+  icsUrl?: string;
+  fetcher?: typeof fetch;
+  fociSensor?: SensorReading<any>;
+  wearablesSensor?: SensorReading<any>;
+  calendarSensor?: SensorReading<any[]>;
+}
+
 /**
  * Gathers live Fabric OS context snippets requested via `job.contextSources`.
  */
-export async function collectContextForPrompt(job: CronJobRecord): Promise<string> {
+export async function collectContextForPrompt(
+  job: CronJobRecord,
+  options: CollectContextOptions = {}
+): Promise<string> {
   const sources = job.contextSources || [];
   if (sources.length === 0) return "";
 
   const blocks: string[] = [];
 
   for (const rawSource of sources) {
-    const src = rawSource.toLowerCase().trim();
+    const trimmedRaw = rawSource.trim();
+    const src = trimmedRaw.toLowerCase();
     try {
       if (src === "memory" || src.startsWith("memory:")) {
-        const domain = src.includes(":") ? src.split(":")[1] : undefined;
-        const records = await withFastTimeout(
-          readMemoryRecords({ domain, limit: 5 }),
-          1500
-        );
-        if (records.length > 0) {
-          const summary = records
-            .map((r) => `- [${r.domain}] ${r.title}: ${r.content.slice(0, 160)}`)
-            .join("\n");
-          blocks.push(`Working Memory (${domain || "all"}):\n${summary}`);
+        const spec = trimmedRaw.includes(":")
+          ? trimmedRaw.slice(trimmedRaw.indexOf(":") + 1).trim()
+          : "";
+
+        if (spec.includes("/")) {
+          const slashIdx = spec.indexOf("/");
+          const domain = spec.slice(0, slashIdx).trim();
+          const key = spec.slice(slashIdx + 1).trim();
+          const records = await withFastTimeout(
+            readMemoryRecords({ domain, key, limit: 1 }, options.memoryStoreOptions),
+            1500
+          );
+          if (records.length > 0) {
+            const r = records[0];
+            blocks.push(
+              `Working Memory (${r.domain}/${r.key} — ${r.title}):\n${r.content.slice(0, 3500)}`
+            );
+          }
+        } else {
+          const domain = spec || undefined;
+          const records = await withFastTimeout(
+            readMemoryRecords({ domain, limit: 25 }, options.memoryStoreOptions),
+            1500
+          );
+          const filtered = records
+            .filter((r) => !TEST_MEMORY_KEY_REGEX.test(r.key || ""))
+            .slice(0, 5);
+          if (filtered.length > 0) {
+            const summary = filtered
+              .map((r) => `- [${r.domain}/${r.key}] ${r.title}: ${r.content.slice(0, 700)}`)
+              .join("\n");
+            blocks.push(`Working Memory (${domain || "all"}):\n${summary}`);
+          }
+        }
+      } else if (src.startsWith("knowledge:")) {
+        const query = trimmedRaw.slice("knowledge:".length).trim() || "vitality focus";
+        const result = await withFastTimeout(searchGraph(query, 3), 1500);
+        const topNodes = (result.nodes || []).slice(0, 3);
+        if (topNodes.length > 0) {
+          const lines = topNodes.map((n) => {
+            const props = n.properties || {};
+            const detail =
+              (props.actionableTakeaway as string) || n.description || "Curated concept";
+            const url =
+              (props.telegramUrl as string) ||
+              (props.streamUrl as string) ||
+              (props.notionUrl as string) ||
+              (props.sourceUrl as string);
+            return `- ${n.label}: ${detail}${url ? ` (${url})` : ""}`;
+          });
+          blocks.push(`Knowledge Vault (${query}):\n${lines.join("\n")}`);
+        }
+      } else if (src === "music" || src.startsWith("music:")) {
+        const intent = trimmedRaw.includes(":")
+          ? trimmedRaw.slice(trimmedRaw.indexOf(":") + 1).trim()
+          : "";
+        const songs = await withFastTimeout(listSongs(), 1500);
+        if (songs.length > 0) {
+          const keywords = intent
+            .toLowerCase()
+            .split(/[^a-z0-9]+/)
+            .filter((w) => w.length >= 2);
+          const scored = songs.map((song) => {
+            const haystack = [
+              song.title,
+              song.artist,
+              song.context?.personalNote || "",
+              ...(song.context?.sonicTexture?.mood || []),
+              ...(song.context?.sonicTexture?.genreTags || []),
+            ]
+              .join(" ")
+              .toLowerCase();
+            let score = 0;
+            for (const kw of keywords) {
+              if (haystack.includes(kw)) score += 2;
+            }
+            return { song, score };
+          });
+          scored.sort(
+            (a, b) =>
+              b.score - a.score ||
+              (b.song.telemetry?.updatedAt || 0) - (a.song.telemetry?.updatedAt || 0)
+          );
+          const top = scored.slice(0, 3).map(({ song }) => {
+            const energy = song.context?.sonicTexture?.energyLevel ?? "?";
+            const note = song.context?.personalNote
+              ? ` — "${song.context.personalNote.slice(0, 120)}"`
+              : "";
+            return `- ${song.title} (${song.artist}, Energy: ${energy}/10)${note}${song.url ? ` — ${song.url}` : ""}`;
+          });
+          blocks.push(`Sonic Mind${intent ? ` (${intent})` : ""}:\n${top.join("\n")}`);
         }
       } else if (src === "telemetry") {
         const [state, active, trades] = await withFastTimeout(
@@ -267,12 +383,21 @@ export async function collectContextForPrompt(job: CronJobRecord): Promise<strin
           }\n- Recent Trades: ${recentText || "None"}`
         );
       } else if (src === "calendar") {
-        const events = defaultCalendarService.listEvents({ limit: 6 });
+        const reading =
+          options.calendarSensor ||
+          (await readCalendarSensor({
+            now: options.now,
+            icsUrl: options.icsUrl,
+            fetcher: options.fetcher,
+          }));
+        const events = reading.payload || [];
         if (events.length > 0) {
           const evText = events
             .map((e) => `- ${e.title} (${e.category}, ${e.startTime} → ${e.endTime})`)
             .join("\n");
           blocks.push(`Calendar Blocks:\n${evText}`);
+        } else {
+          blocks.push(`Calendar Blocks: No upcoming blocks in the next 24h.`);
         }
       } else if (src === "goldbees") {
         const gold = await withFastTimeout(getGoldbeesAnalysis(), 2000);
@@ -280,8 +405,31 @@ export async function collectContextForPrompt(job: CronJobRecord): Promise<strin
           `GOLDBEES ETF:\n- Price: ₹${gold.currentPrice} | Drawdown: ${gold.drawdownPercent}% | RSI14: ${gold.rsi14} | Zone: ${gold.recommendation.zone}`
         );
       } else if (src === "foci") {
-        const foci = getFociBridgeState(job.userId);
-        blocks.push(`FOCI Bio-State:\n${JSON.stringify(foci).slice(0, 320)}`);
+        const reading =
+          options.fociSensor ||
+          (await readFociSensor(job.userId, { now: options.now }));
+        if (!reading.available) {
+          blocks.push("FOCI: offline/not worn — do not assume live breath telemetry");
+        } else {
+          const p = reading.payload || {};
+          const bpm = p.breath?.respirationRate ?? p.respirationRate ?? "?";
+          const depth = p.breath?.diaphragmaticDepth ?? p.diaphragmaticDepth ?? "?";
+          blocks.push(
+            `FOCI Bio-State (age ${reading.ageMinutes ?? 0}m):\n- State: ${p.mentalState || "active"} | Respiration: ${bpm} bpm | Depth: ${depth}%`
+          );
+        }
+      } else if (src === "wearables") {
+        const reading =
+          options.wearablesSensor ||
+          (await readWearablesSensor(job.userId, { now: options.now }));
+        if (!reading.available || !reading.payload) {
+          blocks.push("Wearables: offline/stale — do not assume live biometric recovery");
+        } else {
+          const snap = reading.payload;
+          blocks.push(
+            `Wearables (age ${reading.ageMinutes ?? 0}m, ${snap.source}):\n- Recovery: ${snap.recovery?.score ?? "?"}/100 | Sleep: ${snap.sleep?.totalHours ?? "?"}h | HRV: ${snap.hrv?.value ?? "?"}ms | RHR: ${snap.heartRate?.resting ?? "?"}bpm`
+          );
+        }
       }
     } catch {
       // Non-blocking context skip if external store is unreachable
@@ -292,13 +440,44 @@ export async function collectContextForPrompt(job: CronJobRecord): Promise<strin
 }
 
 /**
- * Evaluates optional conditional firing guards (`if_no_active_spark`, `if_no_trade_within_hours:3`, `if_goldbees_dip`, etc.).
+ * Evaluates optional conditional firing guards (`if_no_active_spark`, `if_no_trade_within_hours:3`,
+ * `if_silent_hours:6`, `busyUntil`, `if_goldbees_dip`, etc.).
  */
 export async function evaluateCronCondition(
   job: CronJobRecord,
   options: CronDispatchOptions = {}
 ): Promise<{ pass: boolean; reason?: string }> {
   const cond = (job.condition || "").trim();
+  const now = options.now || new Date();
+  const nowMs = now.getTime();
+
+  // Check operator busy/silence window for non-urgent prompt/reminder jobs
+  const isPromptOrReminder = job.jobType === "prompt" || job.jobType === "reminder";
+  let cachedUserState: any = options.userState;
+  const loadUserState = async () => {
+    if (cachedUserState !== undefined) return cachedUserState;
+    if (process.env.FABRIC_SKIP_FIRESTORE === "1") return null;
+    cachedUserState = await withFastTimeout(getUserState(job.userId), 1500);
+    return cachedUserState;
+  };
+
+  if (isPromptOrReminder && !options.conditionEvaluator) {
+    try {
+      const state = await loadUserState();
+      if (state?.busyUntil) {
+        const busyMs = new Date(state.busyUntil).getTime();
+        if (!isNaN(busyMs) && busyMs > nowMs) {
+          return {
+            pass: false,
+            reason: `Suppressed: operator in busy/silence window until ${new Date(busyMs).toISOString()}.`,
+          };
+        }
+      }
+    } catch {
+      // Non-blocking if userState unavailable
+    }
+  }
+
   if (!cond) return { pass: true };
 
   if (options.conditionEvaluator) {
@@ -308,6 +487,38 @@ export async function evaluateCronCondition(
   const lower = cond.toLowerCase();
 
   try {
+    if (lower === "if_silent_hours" || lower.startsWith("if_silent_hours:")) {
+      const hoursStr = lower.includes(":") ? lower.split(":")[1] : undefined;
+      const thresholdHours = hoursStr ? Math.max(parseFloat(hoursStr) || 6, 0.1) : 6;
+      const state = await loadUserState();
+      let signalRaw = state?.lastHumanSignalAt;
+      if (!signalRaw) {
+        const trades =
+          options.recentTrades !== undefined
+            ? options.recentTrades
+            : process.env.FABRIC_SKIP_FIRESTORE === "1"
+            ? []
+            : await withFastTimeout(getRecentTrades(job.userId, 1), 1500);
+        signalRaw = trades[0]?.timestamp;
+      }
+      if (signalRaw) {
+        const signalMs =
+          typeof signalRaw?.toDate === "function"
+            ? signalRaw.toDate().getTime()
+            : new Date(signalRaw).getTime();
+        if (!isNaN(signalMs)) {
+          const ageHours = (nowMs - signalMs) / 3_600_000;
+          if (ageHours < thresholdHours) {
+            return {
+              pass: false,
+              reason: `Suppressed: human signal recorded ${ageHours.toFixed(1)}h ago (< ${thresholdHours}h).`,
+            };
+          }
+        }
+      }
+      return { pass: true };
+    }
+
     if (lower === "if_no_active_spark") {
       const active = await withFastTimeout(getActiveSession(job.userId), 1500);
       if (active) {
@@ -330,8 +541,10 @@ export async function evaluateCronCondition(
     if (lower.startsWith("if_no_trade_within_hours")) {
       const hoursStr = lower.split(":")[1];
       const thresholdHours = hoursStr ? Math.max(parseFloat(hoursStr) || 3, 0.1) : 3;
-      const trades = await withFastTimeout(getRecentTrades(job.userId, 5), 1500);
-      const nowMs = (options.now || new Date()).getTime();
+      const trades =
+        options.recentTrades !== undefined
+          ? options.recentTrades
+          : await withFastTimeout(getRecentTrades(job.userId, 5), 1500);
       const recent = trades.find(
         (t) => nowMs - new Date(t.timestamp).getTime() <= thresholdHours * 3_600_000
       );
@@ -360,17 +573,16 @@ export async function evaluateCronCondition(
     }
 
     if (lower === "if_negative_energy") {
-      const state = await withFastTimeout(getUserState(job.userId), 1500);
-      if ((state.averageEnergyDelta || 0) >= 0) {
+      const state = await loadUserState();
+      if ((state?.averageEnergyDelta || 0) >= 0) {
         return {
           pass: false,
-          reason: `Suppressed: energy delta (${state.averageEnergyDelta}) is non-negative.`,
+          reason: `Suppressed: energy delta (${state?.averageEnergyDelta}) is non-negative.`,
         };
       }
       return { pass: true };
     }
   } catch (err: any) {
-    // Fail open only if condition evaluator fails unexpectedly? Wait: log and skip safely? No, pass if telemetry unavailable? Actually skipping avoids false alarms or passing informs — let's fail open with warning or fail closed? Let's log and allow so connectivity glitches don't silently kill reminders, unless explicit test fails.
     console.warn(`[CronScheduler] Condition check '${cond}' warning:`, err?.message);
   }
 
@@ -380,11 +592,28 @@ export async function evaluateCronCondition(
 async function defaultPromptGenerator(promptText: string, job: CronJobRecord): Promise<string> {
   const genAI = new GoogleGenerativeAI(config.geminiApiKey);
   const model = genAI.getGenerativeModel({
-    model: process.env.FABRIC_GEMINI_MODEL || "gemini-2.5-flash",
+    model: config.geminiModel,
   });
+
+  let constitutionBlock = "";
+  try {
+    const records = await withFastTimeout(
+      readMemoryRecords({ domain: "core", key: "fabric_constitution", limit: 1 }),
+      1500
+    );
+    if (records[0]?.content) {
+      constitutionBlock = `Fabric Behavioral Constitution:\n${records[0].content.slice(0, 2500)}`;
+    }
+  } catch {
+    // Non-blocking constitution lookup
+  }
+
   const liveContext = await collectContextForPrompt(job);
   const sys = `You are Fabric OS's autonomous scheduled agent executing cron job "${job.title}" (${job.timezone}). Keep the output crisp, high-signal, and formatted cleanly in Telegram Markdown.`;
   const parts: Array<{ text: string }> = [{ text: sys }];
+  if (constitutionBlock) {
+    parts.push({ text: constitutionBlock });
+  }
   if (liveContext) {
     parts.push({ text: `Live Fabric OS Context:\n${liveContext}` });
   }
@@ -447,9 +676,10 @@ export async function executeCronJob(
           job.timezone
         );
 
-  // Conditional guard (checked on scheduled runs, or manual if respectConditionOnManual is true)
+  // Conditional & busy-window guard (checked on scheduled runs, or manual if respectConditionOnManual is true)
   const shouldCheckCondition =
-    Boolean(job.condition) && (!options.manualTrigger || options.respectConditionOnManual);
+    (Boolean(job.condition) || job.jobType === "prompt" || job.jobType === "reminder") &&
+    (!options.manualTrigger || options.respectConditionOnManual);
   if (shouldCheckCondition) {
     const condResult = await evaluateCronCondition(job, options);
     if (!condResult.pass) {

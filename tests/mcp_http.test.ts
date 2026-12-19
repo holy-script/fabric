@@ -1,4 +1,7 @@
-import { describe, it, expect } from "bun:test";
+import { describe, it, expect, beforeAll, afterAll } from "bun:test";
+import fs from "fs";
+import os from "os";
+import path from "path";
 import handler from "../api/mcp.js";
 import { EventEmitter } from "events";
 
@@ -50,6 +53,33 @@ describe("Fabric OS — Public HTTP/SSE MCP Server & OAuth Gateway QC Suite", ()
   const BASIC_AUTH = `Basic ${Buffer.from(`${TEST_CLIENT_ID}:${TEST_CLIENT_SECRET}`).toString("base64")}`;
   const TEST_MEMORY_KEY = `mcp_qc_meal_prep_${Date.now()}`;
   let mintedJwtToken = "";
+  let tempDir = "";
+  let prevMemoryFile: string | undefined;
+  let prevSkipFirestore: string | undefined;
+
+  beforeAll(() => {
+    tempDir = fs.mkdtempSync(path.join(os.tmpdir(), "fabric-mcp-http-test-"));
+    prevMemoryFile = process.env.FABRIC_MEMORY_FILE;
+    prevSkipFirestore = process.env.FABRIC_SKIP_FIRESTORE;
+    process.env.FABRIC_MEMORY_FILE = path.join(tempDir, "records.json");
+    process.env.FABRIC_SKIP_FIRESTORE = "1";
+  });
+
+  afterAll(() => {
+    if (prevMemoryFile === undefined) {
+      delete process.env.FABRIC_MEMORY_FILE;
+    } else {
+      process.env.FABRIC_MEMORY_FILE = prevMemoryFile;
+    }
+    if (prevSkipFirestore === undefined) {
+      delete process.env.FABRIC_SKIP_FIRESTORE;
+    } else {
+      process.env.FABRIC_SKIP_FIRESTORE = prevSkipFirestore;
+    }
+    if (tempDir) {
+      fs.rmSync(tempDir, { recursive: true, force: true });
+    }
+  });
 
   it("1. Rejects unauthenticated requests with strict 401 Unauthorized", async () => {
     const { req, res } = createMockHttpReqRes({

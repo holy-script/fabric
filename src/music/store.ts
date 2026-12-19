@@ -16,9 +16,24 @@ import type {
 } from "./types.js";
 import { db } from "../db/firestore.js";
 
-const DEFAULT_MUSIC_DIR = path.resolve(process.cwd(), "data/music");
-const SONGS_DIR = path.join(DEFAULT_MUSIC_DIR, "songs");
-const PLAYLISTS_DIR = path.join(DEFAULT_MUSIC_DIR, "playlists");
+function getMusicDir(): string {
+  if (process.env.FABRIC_MUSIC_DIR) return path.resolve(process.env.FABRIC_MUSIC_DIR);
+  return process.env.VERCEL
+    ? path.resolve("/tmp/fabric_music")
+    : path.resolve(process.cwd(), "data/music");
+}
+
+function getSongsDir(): string {
+  return path.join(getMusicDir(), "songs");
+}
+
+function getPlaylistsDir(): string {
+  return path.join(getMusicDir(), "playlists");
+}
+
+function skipMusicFirestore(): boolean {
+  return process.env.FABRIC_SKIP_FIRESTORE === "1";
+}
 
 function ensureDirectoryExists(dir: string): void {
   if (!fs.existsSync(dir)) {
@@ -33,15 +48,16 @@ function ensureDirectoryExists(dir: string): void {
  */
 
 export async function saveSong(song: FabricSong): Promise<FabricSong> {
-  ensureDirectoryExists(SONGS_DIR);
+  const songsDir = getSongsDir();
+  ensureDirectoryExists(songsDir);
   song.telemetry.updatedAt = Date.now();
 
   // 1. Write to local disk cache
-  const localFile = path.join(SONGS_DIR, `${song.id}.json`);
+  const localFile = path.join(songsDir, `${song.id}.json`);
   await fs.promises.writeFile(localFile, JSON.stringify(song, null, 2), "utf8");
 
   // 2. Write to Firestore if connected
-  if (db) {
+  if (db && !skipMusicFirestore()) {
     try {
       await Promise.race([
         db.collection("music_songs").doc(song.id).set(song, { merge: true }),
@@ -58,8 +74,9 @@ export async function saveSong(song: FabricSong): Promise<FabricSong> {
 }
 
 export async function getSong(id: string): Promise<FabricSong | null> {
-  ensureDirectoryExists(SONGS_DIR);
-  const localFile = path.join(SONGS_DIR, `${id}.json`);
+  const songsDir = getSongsDir();
+  ensureDirectoryExists(songsDir);
+  const localFile = path.join(songsDir, `${id}.json`);
 
   if (fs.existsSync(localFile)) {
     try {
@@ -70,7 +87,7 @@ export async function getSong(id: string): Promise<FabricSong | null> {
     }
   }
 
-  if (db) {
+  if (db && !skipMusicFirestore()) {
     try {
       const snap = await Promise.race([
         db.collection("music_songs").doc(id).get(),
@@ -93,14 +110,15 @@ export async function getSong(id: string): Promise<FabricSong | null> {
 }
 
 export async function listSongs(): Promise<FabricSong[]> {
-  ensureDirectoryExists(SONGS_DIR);
-  const files = await fs.promises.readdir(SONGS_DIR);
+  const songsDir = getSongsDir();
+  ensureDirectoryExists(songsDir);
+  const files = await fs.promises.readdir(songsDir);
   const songs: FabricSong[] = [];
 
   for (const file of files) {
     if (file.endsWith(".json")) {
       try {
-        const raw = await fs.promises.readFile(path.join(SONGS_DIR, file), "utf8");
+        const raw = await fs.promises.readFile(path.join(songsDir, file), "utf8");
         const parsed = JSON.parse(raw) as FabricSong;
         if (parsed.id) {
           songs.push(parsed);
@@ -144,16 +162,17 @@ export async function updateSongContext(
  */
 
 export async function savePlaylist(playlist: FabricPlaylist): Promise<FabricPlaylist> {
-  ensureDirectoryExists(PLAYLISTS_DIR);
+  const playlistsDir = getPlaylistsDir();
+  ensureDirectoryExists(playlistsDir);
   playlist.updatedAt = Date.now();
   playlist.version = (playlist.version || 0) + 1;
 
   // 1. Write to local disk cache
-  const localFile = path.join(PLAYLISTS_DIR, `${playlist.id}.json`);
+  const localFile = path.join(playlistsDir, `${playlist.id}.json`);
   await fs.promises.writeFile(localFile, JSON.stringify(playlist, null, 2), "utf8");
 
   // 2. Write to Firestore if connected
-  if (db) {
+  if (db && !skipMusicFirestore()) {
     try {
       await Promise.race([
         db.collection("music_playlists").doc(playlist.id).set(playlist, { merge: true }),
@@ -170,8 +189,9 @@ export async function savePlaylist(playlist: FabricPlaylist): Promise<FabricPlay
 }
 
 export async function getPlaylist(id: string): Promise<FabricPlaylist | null> {
-  ensureDirectoryExists(PLAYLISTS_DIR);
-  const localFile = path.join(PLAYLISTS_DIR, `${id}.json`);
+  const playlistsDir = getPlaylistsDir();
+  ensureDirectoryExists(playlistsDir);
+  const localFile = path.join(playlistsDir, `${id}.json`);
 
   if (fs.existsSync(localFile)) {
     try {
@@ -182,7 +202,7 @@ export async function getPlaylist(id: string): Promise<FabricPlaylist | null> {
     }
   }
 
-  if (db) {
+  if (db && !skipMusicFirestore()) {
     try {
       const snap = await Promise.race([
         db.collection("music_playlists").doc(id).get(),
@@ -204,14 +224,15 @@ export async function getPlaylist(id: string): Promise<FabricPlaylist | null> {
 }
 
 export async function listPlaylists(): Promise<FabricPlaylist[]> {
-  ensureDirectoryExists(PLAYLISTS_DIR);
-  const files = await fs.promises.readdir(PLAYLISTS_DIR);
+  const playlistsDir = getPlaylistsDir();
+  ensureDirectoryExists(playlistsDir);
+  const files = await fs.promises.readdir(playlistsDir);
   const playlists: FabricPlaylist[] = [];
 
   for (const file of files) {
     if (file.endsWith(".json")) {
       try {
-        const raw = await fs.promises.readFile(path.join(PLAYLISTS_DIR, file), "utf8");
+        const raw = await fs.promises.readFile(path.join(playlistsDir, file), "utf8");
         const parsed = JSON.parse(raw) as FabricPlaylist;
         if (parsed.id) {
           playlists.push(parsed);
@@ -226,8 +247,9 @@ export async function listPlaylists(): Promise<FabricPlaylist[]> {
 }
 
 export async function deletePlaylist(id: string): Promise<boolean> {
-  ensureDirectoryExists(PLAYLISTS_DIR);
-  const localFile = path.join(PLAYLISTS_DIR, `${id}.json`);
+  const playlistsDir = getPlaylistsDir();
+  ensureDirectoryExists(playlistsDir);
+  const localFile = path.join(playlistsDir, `${id}.json`);
   let deleted = false;
 
   if (fs.existsSync(localFile)) {
@@ -235,7 +257,7 @@ export async function deletePlaylist(id: string): Promise<boolean> {
     deleted = true;
   }
 
-  if (db) {
+  if (db && !skipMusicFirestore()) {
     try {
       await db.collection("music_playlists").doc(id).delete();
       deleted = true;
