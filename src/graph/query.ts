@@ -2,7 +2,11 @@ import fs from "fs";
 import path from "path";
 import admin from "firebase-admin";
 import { graphsCollection, knowledgeCollection } from "../db/firestore.js";
-import { buildKnowledgeGraph } from "./builder.js";
+import {
+  buildKnowledgeGraph,
+  getWritableGraphCachePath,
+  writeGraphCacheSafely,
+} from "./builder.js";
 import bundledSummaryJson from "../../data/graph_summary.json";
 import type {
   KnowledgeGraph,
@@ -22,6 +26,10 @@ const LOCAL_SUMMARY_CACHE = path.resolve(process.cwd(), "data/graph_summary.json
 
 let memoryGraph: KnowledgeGraph | null = null;
 
+export function resetMemoryGraphCache(): void {
+  memoryGraph = null;
+}
+
 /**
  * Loads the Knowledge Graph from memory cache, local disk, or builds it if absent.
  */
@@ -30,33 +38,37 @@ export async function getOrLoadGraph(forceReload = false): Promise<KnowledgeGrap
     return memoryGraph;
   }
 
-  if (!forceReload && fs.existsSync(LOCAL_GRAPH_CACHE)) {
-    try {
-      const data = fs.readFileSync(LOCAL_GRAPH_CACHE, "utf-8");
-      memoryGraph = JSON.parse(data);
-      if (memoryGraph && memoryGraph.nodes && memoryGraph.edges) {
-        return memoryGraph;
+  if (!forceReload) {
+    const cacheCandidates = Array.from(
+      new Set([LOCAL_GRAPH_CACHE, getWritableGraphCachePath()])
+    );
+    for (const cachePath of cacheCandidates) {
+      if (fs.existsSync(cachePath)) {
+        try {
+          const data = fs.readFileSync(cachePath, "utf-8");
+          const parsed = JSON.parse(data) as KnowledgeGraph;
+          if (parsed && parsed.nodes && parsed.edges) {
+            memoryGraph = parsed;
+            return parsed;
+          }
+        } catch (err) {
+          console.warn(`⚠️ Failed reading graph cache at ${cachePath}:`, err);
+        }
       }
-    } catch (err) {
-      console.warn("⚠️ Failed reading local graph cache:", err);
     }
   }
 
-  // Fallback: build and cache graph
-  memoryGraph = await buildKnowledgeGraph();
+  // Fallback: build and cache graph to writable path without redundant Firestore writes
+  memoryGraph = await buildKnowledgeGraph({ persistToFirestore: false });
   return memoryGraph;
 }
 
 /**
  * Persists the current in-memory graph back to cache and Firestore.
  */
-export async function saveCurrentGraph(graph: KnowledgeGraph): Promise<void> {
+export async function saveCurrentGraph(graph: KnowledgeGraph, cachePath?: string): Promise<void> {
   memoryGraph = graph;
-  const dataDir = path.dirname(LOCAL_GRAPH_CACHE);
-  if (!fs.existsSync(dataDir)) {
-    fs.mkdirSync(dataDir, { recursive: true });
-  }
-  fs.writeFileSync(LOCAL_GRAPH_CACHE, JSON.stringify(graph, null, 2), "utf-8");
+  writeGraphCacheSafely(graph, cachePath);
 
   try {
     const rawPayload = {

@@ -1,4 +1,5 @@
 import fs from "fs";
+import os from "os";
 import path from "path";
 import admin from "firebase-admin";
 import { knowledgeCollection, graphsCollection } from "../db/firestore.js";
@@ -15,6 +16,48 @@ const LOCAL_GRAPH_CACHE = path.resolve(process.cwd(), "data/knowledge_graph.json
 const CHECKPOINT_FILE = path.resolve(process.cwd(), ".reels_import_checkpoint.json");
 const TELEGRAM_TRACKER_FILE = path.resolve(process.cwd(), ".telegram_vault_tracker.json");
 const SAVED_POSTS_FILE = path.resolve(process.cwd(), "saved_posts.json");
+
+export function getWritableGraphCachePath(): string {
+  if (process.env.VERCEL || process.env.AWS_LAMBDA_FUNCTION_NAME) {
+    return path.join(os.tmpdir(), "fabric_knowledge_graph.json");
+  }
+  return LOCAL_GRAPH_CACHE;
+}
+
+export function writeGraphCacheSafely(graph: KnowledgeGraph, primaryPath?: string): string | null {
+  const jsonPayload = JSON.stringify(graph, null, 2);
+  const candidates = Array.from(
+    new Set([
+      primaryPath || getWritableGraphCachePath(),
+      path.join(os.tmpdir(), "fabric_knowledge_graph.json"),
+    ])
+  );
+
+  for (const targetPath of candidates) {
+    try {
+      const targetDir = path.dirname(targetPath);
+      if (!fs.existsSync(targetDir)) {
+        fs.mkdirSync(targetDir, { recursive: true });
+      }
+      fs.writeFileSync(targetPath, jsonPayload, "utf-8");
+      let sizeMb = "0.00";
+      try {
+        sizeMb = (fs.statSync(targetPath).size / (1024 * 1024)).toFixed(2);
+      } catch {
+        sizeMb = (Buffer.byteLength(jsonPayload, "utf-8") / (1024 * 1024)).toFixed(2);
+      }
+      console.log(`💾 Saved Knowledge Graph to local cache: ${targetPath} (${sizeMb} MB)`);
+      return targetPath;
+    } catch (err: any) {
+      console.warn(
+        `⚠️ Unable to write Knowledge Graph cache to ${targetPath} (${err?.code || err?.message || err}); trying fallback.`
+      );
+    }
+  }
+
+  console.warn("⚠️ Exhausted writable paths for Knowledge Graph disk cache; keeping graph in memory only.");
+  return null;
+}
 
 // Core 4F Framework Dimensions
 export const CORE_DIMENSIONS: GraphNode[] = [
@@ -1009,15 +1052,16 @@ export function constructKnowledgeGraph(rawItems: RawItem[]): KnowledgeGraph {
 /**
  * Persists the KnowledgeGraph to Firestore and local disk cache.
  */
-export async function persistKnowledgeGraph(graph: KnowledgeGraph): Promise<void> {
-  // 1. Ensure local directory exists & write local cache
-  const dataDir = path.dirname(LOCAL_GRAPH_CACHE);
-  if (!fs.existsSync(dataDir)) {
-    fs.mkdirSync(dataDir, { recursive: true });
-  }
+export async function persistKnowledgeGraph(
+  graph: KnowledgeGraph,
+  options: { persistToFirestore?: boolean; cachePath?: string } = {}
+): Promise<void> {
+  // 1. Write local cache safely (falls back to os.tmpdir() on EROFS / read-only filesystems)
+  writeGraphCacheSafely(graph, options.cachePath);
 
-  fs.writeFileSync(LOCAL_GRAPH_CACHE, JSON.stringify(graph, null, 2), "utf-8");
-  console.log(`💾 Saved Knowledge Graph to local cache: ${LOCAL_GRAPH_CACHE} (${(fs.statSync(LOCAL_GRAPH_CACHE).size / (1024 * 1024)).toFixed(2)} MB)`);
+  if (options.persistToFirestore === false) {
+    return;
+  }
 
   // 2. Persist to Firestore: graphsCollection.doc("knowledge_graph")
   try {
@@ -1059,7 +1103,9 @@ export async function persistKnowledgeGraph(graph: KnowledgeGraph): Promise<void
 /**
  * High-level build function: loads ingested items, constructs the knowledge graph, and persists it.
  */
-export async function buildKnowledgeGraph(): Promise<KnowledgeGraph> {
+export async function buildKnowledgeGraph(
+  options: { persistToFirestore?: boolean; cachePath?: string } = {}
+): Promise<KnowledgeGraph> {
   console.log("⚡ Starting Knowledge Graph build pipeline...");
   const rawItems = await loadRawIngestedItems();
   console.log(`📊 Processing ${rawItems.length} ingested items into knowledge graph...`);
@@ -1067,6 +1113,6 @@ export async function buildKnowledgeGraph(): Promise<KnowledgeGraph> {
   const graph = constructKnowledgeGraph(rawItems);
   console.log(`✨ Graph constructed: ${graph.nodes.length} nodes, ${graph.edges.length} edges across ${graph.clusters.length} semantic clusters.`);
 
-  await persistKnowledgeGraph(graph);
+  await persistKnowledgeGraph(graph, options);
   return graph;
 }

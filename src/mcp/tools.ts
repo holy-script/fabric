@@ -1313,7 +1313,11 @@ export async function executeFabricTool(
       const props = n.properties || {};
       const sourceUrl = (props.sourceUrl as string) || "";
       const notionUrl = (props.notionUrl as string) || "";
-      const tgUrl = getVaultTelegramUrl(sourceUrl);
+      const tgUrl =
+        getVaultTelegramUrl(sourceUrl) ||
+        (props.telegramStreamUrl as string) ||
+        (props.telegramUrl as string) ||
+        null;
       const tags = Array.isArray(props.tags) ? props.tags.join(", ") : "";
 
       let itemText = `### ${idx + 1}. ${n.label}\n`;
