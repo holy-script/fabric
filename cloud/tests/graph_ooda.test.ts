@@ -210,6 +210,53 @@ describe("PropertyGraph (SQLite)", () => {
 
     const hours = graph.getHoursSinceLastHumanSignal(now);
     expect(hours).toBeCloseTo(8, 5);
+
+    // Recording kind: "busy" resets silence timer so stale silence doesn't fire after busy window expires
+    graph.recordInteraction(
+      "busy",
+      "busy_120m",
+      new Date("2026-12-20T09:30:00Z")
+    );
+    const hoursAfterBusy = graph.getHoursSinceLastHumanSignal(now);
+    expect(hoursAfterBusy).toBeCloseTo(0.5, 5);
+  });
+
+  test("touchNodeIfExists advances starvation queue and ignores missing nodes", () => {
+    const { graph } = createTestGraph();
+    graph.upsertNode({
+      id: "node-a",
+      title: "First Starved",
+      state: "active",
+      sessions_count: 1,
+      last_touched_at: "2026-12-10T08:00:00Z",
+    });
+    graph.upsertNode({
+      id: "node-b",
+      title: "Second Starved",
+      state: "active",
+      sessions_count: 0,
+      last_touched_at: "2026-12-12T08:00:00Z",
+    });
+
+    expect(graph.findStarvedNodes(2).map((n) => n.id)).toEqual(["node-a", "node-b"]);
+
+    // Missing node returns null and never creates a phantom node
+    const missing = graph.touchNodeIfExists("does-not-exist", {
+      incrementSessions: true,
+      now: new Date("2026-12-20T10:00:00Z"),
+    });
+    expect(missing).toBeNull();
+    expect(graph.getNode("does-not-exist")).toBeNull();
+
+    // Touching node-a updates last_touched_at, increments sessions_count, and moves node-b to front
+    const touched = graph.touchNodeIfExists("node-a", {
+      incrementSessions: true,
+      now: new Date("2026-12-20T10:00:00Z"),
+    });
+    expect(touched).not.toBeNull();
+    expect(touched!.sessions_count).toBe(2);
+    expect(touched!.last_touched_at).toBe("2026-12-20T10:00:00.000Z");
+    expect(graph.findStarvedNodes(2).map((n) => n.id)).toEqual(["node-b", "node-a"]);
   });
 });
 
@@ -341,6 +388,55 @@ describe("OODA & Silence-Decay Engine", () => {
     expect(nourishDecision.action).toBe("nourish_wildcard");
     expect(nourishDecision.targetNode?.id).toBe("n-starved");
     expect(nourishDecision.message).toContain("no pressure");
+  });
+
+  test("guards transition_nudge against recent human activity (< 1.5h)", () => {
+    const activeDayIst = new Date("2026-12-20T05:00:00Z"); // 10:30 IST
+    const readySensor = {
+      source: "calendar",
+      available: true,
+      updated_at: "2026-12-20T04:55:00Z",
+      stale_after_minutes: 30,
+      payload: { transitionReady: true },
+      is_fresh: true,
+    };
+    const starvedNode = {
+      id: "n-starved",
+      title: "TCP Congestion Control",
+      state: "active",
+      level: 1,
+      evolution_status: "experiment",
+      what_works: null,
+      failure_mode: null,
+      next_atom: "Draw AIMD sawtooth",
+      refs: [],
+      sessions_count: 0,
+      last_touched_at: "2026-12-18T00:00:00Z",
+      created_at: "2026-12-18T00:00:00Z",
+      updated_at: "2026-12-18T00:00:00Z",
+      tags: ["iitm"],
+    };
+
+    // Recent human signal (0.5h ago < 1.5h): suppress transition_nudge
+    const suppressed = evaluateOodaTick({
+      now: activeDayIst,
+      hoursSinceHumanSignal: 0.5,
+      freshSensors: [readySensor],
+      starvedNodes: [starvedNode],
+    });
+    expect(suppressed.shouldAct).toBe(false);
+    expect(suppressed.action).toBe("noop");
+
+    // Idle >= 1.5h (2.0h ago): fires transition_nudge
+    const fired = evaluateOodaTick({
+      now: activeDayIst,
+      hoursSinceHumanSignal: 2.0,
+      freshSensors: [readySensor],
+      starvedNodes: [starvedNode],
+    });
+    expect(fired.shouldAct).toBe(true);
+    expect(fired.action).toBe("transition_nudge");
+    expect(fired.targetNode?.id).toBe("n-starved");
   });
 
   test("optional self-healing cron watchdog respects ENABLE_CRON_WATCHDOG and dryRun", async () => {

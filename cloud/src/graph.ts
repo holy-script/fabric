@@ -91,6 +91,7 @@ export const HUMAN_SIGNAL_KINDS = new Set([
   "probe_response",
   "manual_touch",
   "node_touch",
+  "busy",
 ]);
 
 interface RawNodeRow extends Record<string, unknown> {
@@ -358,6 +359,35 @@ export class PropertyGraph {
     const row = rows[0];
     if (!row) return null;
     return this.hydrateNodes([row])[0] ?? null;
+  }
+
+  touchNodeIfExists(
+    id: string,
+    options: { incrementSessions?: boolean; now?: Date } = {}
+  ): GraphNode | null {
+    const existingRows = this.sql.exec<RawNodeRow>(
+      `SELECT * FROM nodes WHERE id = ?`,
+      id
+    );
+    const existing = existingRows[0];
+    if (!existing) return null;
+
+    const nowIso = (options.now ?? new Date()).toISOString();
+    const sessionsCount = options.incrementSessions
+      ? existing.sessions_count + 1
+      : existing.sessions_count;
+
+    this.sql.exec(
+      `UPDATE nodes
+       SET last_touched_at = ?, updated_at = ?, sessions_count = ?
+       WHERE id = ?`,
+      nowIso,
+      nowIso,
+      sessionsCount,
+      id
+    );
+
+    return this.getNode(id);
   }
 
   linkNodes(

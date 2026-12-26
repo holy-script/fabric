@@ -78,13 +78,31 @@ describe("Calendar ICS Parser & Snapshot (Phase 2)", () => {
     expect(suppressed.action).toBe("noop");
     expect(suppressed.reason).toContain("Calendar event in progress: Deep Work Block (Folded)");
 
-    // Clear window (13:00 IST = 07:30 UTC): inEventNow = false, transitionReady = true
-    const clearSnap = evaluateCalendarSnapshot(
+    // Empty calendar / no recent event: transitionReady must be false (no spam)
+    const emptySnap = evaluateCalendarSnapshot([], new Date("2026-12-27T07:30:00.000Z"));
+    expect(emptySnap.inEventNow).toBe(false);
+    expect(emptySnap.transitionReady).toBe(false);
+    expect(emptySnap.recentlyEndedSummary).toBeNull();
+    expect(emptySnap.minutesSinceLastEventEnd).toBeNull();
+
+    // Long idle window after event ended 30 min ago (13:00 IST = 07:30 UTC, IITM ended 07:00 UTC): transitionReady = false
+    const clearLongIdleSnap = evaluateCalendarSnapshot(
       events,
       new Date("2026-12-27T07:30:00.000Z")
     );
-    expect(clearSnap.inEventNow).toBe(false);
-    expect(clearSnap.transitionReady).toBe(true);
+    expect(clearLongIdleSnap.inEventNow).toBe(false);
+    expect(clearLongIdleSnap.transitionReady).toBe(false);
+    expect(clearLongIdleSnap.recentlyEndedSummary).toBeNull();
+
+    // Event ended 10 min ago (12:40 IST = 07:10 UTC, IITM ended 07:00 UTC) + no upcoming event: transitionReady = true
+    const justEndedSnap = evaluateCalendarSnapshot(
+      events,
+      new Date("2026-12-27T07:10:00.000Z")
+    );
+    expect(justEndedSnap.inEventNow).toBe(false);
+    expect(justEndedSnap.transitionReady).toBe(true);
+    expect(justEndedSnap.recentlyEndedSummary).toBe("IITM Live Session");
+    expect(justEndedSnap.minutesSinceLastEventEnd).toBe(10);
   });
 
   test("degrades cleanly when GOOGLE_CALENDAR_ICS_URL is missing or unreachable", async () => {

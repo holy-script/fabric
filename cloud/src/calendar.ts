@@ -13,6 +13,8 @@ export interface CalendarSnapshot {
   nextEventSummary: string | null;
   nextEventStart: string | null;
   minutesUntilNextEvent: number | null;
+  recentlyEndedSummary: string | null;
+  minutesSinceLastEventEnd: number | null;
   transitionReady: boolean;
   eventCount: number;
   summaryText: string;
@@ -206,6 +208,17 @@ export function evaluateCalendarSnapshot(
     ? Math.round((upcoming.start.getTime() - nowMs) / 60_000)
     : null;
 
+  const recentlyEndedCandidates = timedEvents
+    .filter((e) => {
+      const minutesSinceEnd = (nowMs - e.end.getTime()) / 60_000;
+      return minutesSinceEnd >= 0 && minutesSinceEnd <= 20;
+    })
+    .sort((a, b) => b.end.getTime() - a.end.getTime());
+  const recentlyEndedEvent = recentlyEndedCandidates[0] ?? null;
+  const minutesSinceLastEventEnd = recentlyEndedEvent
+    ? Math.round((nowMs - recentlyEndedEvent.end.getTime()) / 60_000)
+    : null;
+
   if (active) {
     return {
       available: true,
@@ -214,6 +227,8 @@ export function evaluateCalendarSnapshot(
       nextEventSummary: upcoming?.summary ?? null,
       nextEventStart: upcoming?.start.toISOString() ?? null,
       minutesUntilNextEvent,
+      recentlyEndedSummary: recentlyEndedEvent?.summary ?? null,
+      minutesSinceLastEventEnd,
       transitionReady: false,
       eventCount: events.length,
       summaryText: `In event: ${active.summary}`,
@@ -221,7 +236,8 @@ export function evaluateCalendarSnapshot(
   }
 
   const transitionReady =
-    minutesUntilNextEvent === null || minutesUntilNextEvent >= 25;
+    Boolean(recentlyEndedEvent) &&
+    (minutesUntilNextEvent === null || minutesUntilNextEvent >= 25);
 
   const summaryText = upcoming
     ? `Clear for ${minutesUntilNextEvent}m (next: ${upcoming.summary})`
@@ -234,6 +250,8 @@ export function evaluateCalendarSnapshot(
     nextEventSummary: upcoming?.summary ?? null,
     nextEventStart: upcoming?.start.toISOString() ?? null,
     minutesUntilNextEvent,
+    recentlyEndedSummary: recentlyEndedEvent?.summary ?? null,
+    minutesSinceLastEventEnd,
     transitionReady,
     eventCount: events.length,
     summaryText,
@@ -257,6 +275,8 @@ export async function fetchCalendarSnapshot(
       nextEventSummary: null,
       nextEventStart: null,
       minutesUntilNextEvent: null,
+      recentlyEndedSummary: null,
+      minutesSinceLastEventEnd: null,
       transitionReady: false,
       eventCount: 0,
       summaryText: "Calendar ICS not configured",
@@ -277,6 +297,8 @@ export async function fetchCalendarSnapshot(
         nextEventSummary: null,
         nextEventStart: null,
         minutesUntilNextEvent: null,
+        recentlyEndedSummary: null,
+        minutesSinceLastEventEnd: null,
         transitionReady: false,
         eventCount: 0,
         summaryText: "Calendar feed unavailable",
@@ -294,6 +316,8 @@ export async function fetchCalendarSnapshot(
       nextEventSummary: null,
       nextEventStart: null,
       minutesUntilNextEvent: null,
+      recentlyEndedSummary: null,
+      minutesSinceLastEventEnd: null,
       transitionReady: false,
       eventCount: 0,
       summaryText: "Calendar feed unreachable",

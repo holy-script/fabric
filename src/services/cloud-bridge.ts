@@ -29,6 +29,8 @@ export interface HumanSignalPayload {
 export interface SensorForwardPayload {
   source: string;
   payload: Record<string, unknown>;
+  available?: boolean;
+  stale_after_minutes?: number;
   ttlMinutes?: number;
 }
 
@@ -115,5 +117,11 @@ export async function forwardSensorReading(
   payload: SensorForwardPayload,
   options: CloudBridgeOptions = {}
 ): Promise<CloudBridgeResult> {
-  return postToCloudBrain("/sensors", payload as unknown as Record<string, unknown>, options);
+  const normalizedBody: Record<string, unknown> = {
+    source: payload.source,
+    available: payload.available ?? true,
+    stale_after_minutes: payload.stale_after_minutes ?? payload.ttlMinutes ?? 60,
+    payload: payload.payload,
+  };
+  return postToCloudBrain("/sensors", normalizedBody, options);
 }

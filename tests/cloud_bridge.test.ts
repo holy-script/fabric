@@ -99,8 +99,24 @@ describe("Fabric OS — Bidirectional Vercel ↔ Cloudflare Bridge", () => {
     expect(calls[0].url).toBe("https://fabric-cloud-brain.example.workers.dev/sensors");
     const parsed = JSON.parse(calls[0].body || "{}");
     expect(parsed.source).toBe("foci");
+    expect(parsed.available).toBe(true);
+    expect(parsed.stale_after_minutes).toBe(120);
     expect(parsed.payload.mentalState).toBe("focus");
-    expect(parsed.ttlMinutes).toBe(120);
+
+    // Canonical payload with explicit available: false & stale_after_minutes overrides defaults
+    const res2 = await forwardSensorReading(
+      {
+        source: "android_adb",
+        available: false,
+        stale_after_minutes: 15,
+        payload: { battery: 12 },
+      },
+      opts
+    );
+    expect(res2.sent).toBe(true);
+    const parsed2 = JSON.parse(calls[1].body || "{}");
+    expect(parsed2.available).toBe(false);
+    expect(parsed2.stale_after_minutes).toBe(15);
   });
 
   it("4. Enforces fast 1500ms timeout and swallows network errors without throwing", async () => {

@@ -25,6 +25,7 @@ export interface FabricBrainEnv extends Cloudflare.Env {
   TELEGRAM_USER_ID?: string;
   FABRIC_API_SECRET?: string;
   GEMINI_API_KEY?: string;
+  FABRIC_GEMINI_MODEL?: string;
   GOOGLE_CALENDAR_ICS_URL?: string;
   FABRIC_VERCEL_URL?: string;
   ENABLE_CRON_WATCHDOG?: string;
@@ -235,6 +236,7 @@ export class FabricBrainAgent extends Agent<FabricBrainEnv, FabricBrainState> {
         constitution,
         calendarSummary: calendar.available ? calendar.summaryText : undefined,
         geminiApiKey: this.env.GEMINI_API_KEY,
+        model: this.env.FABRIC_GEMINI_MODEL ?? "gemini-2.5-flash",
       });
       htmlMessage = card.html;
       htmlSource = card.source;
@@ -410,16 +412,36 @@ export class FabricBrainAgent extends Agent<FabricBrainEnv, FabricBrainState> {
       }
 
       if (method === "POST" && path === "/sensors") {
+        type IncomingSensor = Partial<SensorReadingInput> & {
+          source?: string;
+          ttlMinutes?: number;
+        };
         const body = (await request.json()) as
-          | SensorReadingInput
-          | { readings: SensorReadingInput[] };
-        const list = Array.isArray((body as { readings?: SensorReadingInput[] }).readings)
-          ? (body as { readings: SensorReadingInput[] }).readings
-          : [body as SensorReadingInput];
+          | IncomingSensor
+          | { readings: IncomingSensor[] };
+        const list = Array.isArray((body as { readings?: IncomingSensor[] }).readings)
+          ? (body as { readings: IncomingSensor[] }).readings
+          : [body as IncomingSensor];
 
         const recorded = list
-          .filter((r) => r && typeof r.source === "string")
-          .map((r) => this.graph.recordSensor(r));
+          .filter((r): r is IncomingSensor & { source: string } =>
+            Boolean(r && typeof r.source === "string" && r.source.trim().length > 0)
+          )
+          .map((r) => {
+            const rawTtl = r.stale_after_minutes ?? r.ttlMinutes;
+            const staleAfterMinutes =
+              typeof rawTtl === "number" && Number.isFinite(rawTtl) && rawTtl > 0
+                ? rawTtl
+                : 60;
+            return this.graph.recordSensor({
+              source: r.source.trim(),
+              available: typeof r.available === "boolean" ? r.available : true,
+              updated_at:
+                typeof r.updated_at === "string" ? r.updated_at : undefined,
+              stale_after_minutes: staleAfterMinutes,
+              payload: r.payload ?? null,
+            });
+          });
 
         if (recorded.length === 0) {
           return jsonResponse(
@@ -452,19 +474,34 @@ export class FabricBrainAgent extends Agent<FabricBrainEnv, FabricBrainState> {
           kind?: string;
           detail?: string;
           busyMinutes?: number;
+          touchNodeId?: string;
         };
         const kind = body.kind ?? "human_signal";
-        const entry = this.graph.recordInteraction(kind, body.detail ?? null);
+        const detail = body.detail ?? null;
+        const entry = this.graph.recordInteraction(kind, detail);
         if (typeof body.busyMinutes === "number" && body.busyMinutes > 0) {
           const busyUntil = new Date(
             Date.now() + body.busyMinutes * 60_000
           ).toISOString();
           this.setState({ ...this.state, busyUntil });
         }
+
+        const doneMatch = detail ? detail.match(/^cp:done:([a-zA-Z0-9_-]+)$/) : null;
+        const targetNodeId =
+          (typeof body.touchNodeId === "string" && body.touchNodeId.trim()) ||
+          doneMatch?.[1] ||
+          null;
+        const touchedNode = targetNodeId
+          ? this.graph.touchNodeIfExists(targetNodeId, {
+              incrementSessions: true,
+            })
+          : null;
+
         return jsonResponse({
           ok: true,
           interaction: entry,
           busyUntil: this.state.busyUntil,
+          touchedNodeId: touchedNode?.id ?? null,
         });
       }
 

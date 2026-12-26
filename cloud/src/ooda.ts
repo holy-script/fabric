@@ -199,10 +199,12 @@ export function evaluateOodaTick(state: OodaInputState): OodaDecision {
   }
 
   // Fresh sensor-triggered transition if calendar/biometric window signals readiness
+  // Never fire a transition nudge right after an active human interaction (< 1.5h)
   const readySensor = state.freshSensors.find(
     (s) => s.payload?.transitionReady === true
   );
-  if (readySensor && state.starvedNodes[0]) {
+  const notRecentlyActive = silenceHours === null || silenceHours >= 1.5;
+  if (readySensor && notRecentlyActive && state.starvedNodes[0]) {
     const target = state.starvedNodes[0];
     return {
       shouldAct: true,
