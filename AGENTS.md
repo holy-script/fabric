@@ -1,10 +1,17 @@
 # Fabric OS — Agent Handoff & Architecture Dossier
 
 > **For AI Coding Agents & Autonomous Subagents**  
-> *Last Updated: November 4, 2026*  
-> *Test Status: 316 pass, 0 fail (26 test files, 4,733 assertions)*  
+> *Last Updated: December 27, 2026*  
+> *Active Roadmap: [docs/ROADMAP_SYSTEM_OF_SYSTEMS.md](docs/ROADMAP_SYSTEM_OF_SYSTEMS.md) (Phase 0 complete → Next: Phase 1)*  
+> *Dual-Brain Runtime: Vercel/Firestore Gateway (12/12 Hobby Functions) + Cloudflare Cloud Brain (`cloud/`)*  
 > *Git Branch: `main`*  
 > *Production Deployment: https://fabric-one-sage.vercel.app*
+
+> [!IMPORTANT]
+> **Active Roadmap & Resume Guide:** Before starting any major change, read [docs/ROADMAP_SYSTEM_OF_SYSTEMS.md](docs/ROADMAP_SYSTEM_OF_SYSTEMS.md) (mirrored in working memory under `research/fabric_system_of_systems_roadmap` and `core/fabric_constitution`). Key invariants:
+> - **Upstash QStash Only:** Never add `"crons"` to `vercel.json`. All scheduled jobs dispatch via `src/services/crons/qstash.ts` -> `/api/cron?job=dispatch`.
+> - **Vercel Hobby 12-Function Cap:** Do NOT add any new `api/*.ts` files (12/12 currently used). Route new endpoints through `vercel.json` rewrites to existing handlers.
+> - **5-Tool MCP Kernel:** Only `fabric_search_knowledge`, `fabric_memory_read`, `fabric_memory_write`, `fabric_cron_read`, and `fabric_cron_write` are active.
 
 ---
 
@@ -89,21 +96,34 @@ graph TD
 
 ```
 /Users/holyscript/Desktop/projects/fabric/
-├── api/                                # Vercel Serverless Function Handlers
-│   ├── dashboard.ts                    # Master Cockpit HUD (6 Tabs, KaTeX, Graph, HTN DAG, Voice Dock)
-│   ├── island.ts                       # Dynamic Island OLED HUD (SSE telemetry, FOCI wave)
-│   ├── quick.ts                        # Ultra-low latency smart surface dispatcher (/api/quick)
-│   ├── antigravity.ts                  # Google Antigravity project spinner & status gateway (/api/antigravity)
-│   ├── subsystems.ts                   # Subsystem state registry & lifecycle governor (/api/subsystems)
+├── api/                                # Vercel Serverless Functions (12/12 Hobby Cap — DO NOT add new files)
+│   ├── calendar.ts                     # Google Calendar integration & sync endpoint
 │   ├── consolidation.ts                # Nightly dream consolidation & morning briefing (/api/consolidation)
-│   ├── voice.ts                        # Sub-300ms Socratic Polymath real-time voice channel (/api/voice)
+│   ├── dashboard.ts                    # Master Cockpit HUD (6 Tabs, KaTeX, Graph, HTN DAG, Voice Dock)
 │   ├── docs.ts                         # Live architecture & explainability reader (/docs)
-│   ├── a2a.ts                          # Agent-to-Agent communication endpoint
-│   ├── music/
-│   │   └── sync.ts                     # Bi-directional NewPipe & Sonic Mind cloud sync gateway
-│   ├── sms/
-│   │   └── webhook.ts                  # Two-way SMS umbilical gateway (httpSMS + ADB fallback)
-│   └── webhooks/                       # Telegram & external ingress
+│   ├── foci.ts                         # FOCI BLE wearable telemetry endpoint
+│   ├── island.ts                       # Dynamic Island OLED HUD (SSE telemetry, FOCI wave)
+│   ├── mcp.ts                          # Remote Streamable HTTP/SSE 5-tool MCP Server + OAuth (/mcp)
+│   ├── music.ts                        # Sonic Mind & NewPipe cloud sync (rewritten from /api/music/sync)
+│   ├── quick.ts                        # Ultra-low latency smart surface dispatcher (/api/quick)
+│   ├── subsystems.ts                   # Subsystem state registry & Antigravity control (/api/subsystems, /api/antigravity)
+│   ├── voice.ts                        # Sub-300ms Socratic Polymath real-time voice channel (/api/voice)
+│   └── webhook.ts                      # Multiplexed ingress: Telegram, SMS, A2A, Upstash QStash /api/cron, /api/crons, /health, /api/public/availability, /api/public/contact
+├── cloud/                              # Cloudflare Cloud Brain Worker (`fabric-cloud-brain`)
+│   ├── wrangler.jsonc                  # Durable Object SQLite binding (`FABRIC_BRAIN`), QStash watchdog vars
+│   ├── src/
+│   │   ├── index.ts                    # Worker entry & HTTP router
+│   │   ├── agent.ts                    # `FabricBrainAgent` (`@cloudflare/computer` Workspace + alarms)
+│   │   ├── graph.ts                    # Embedded SQLite `PropertyGraph` (tags, FTS5, recursive traversal)
+│   │   ├── ooda.ts                     # 15m OODA tick, quiet hours, silence gating, passive cron watchdog
+│   │   ├── calendar.ts                 # Google Calendar `.ics` polling
+│   │   ├── telegram.ts                 # Styled HTML Telegram card dispatch
+│   │   └── auth.ts                     # Bearer secret auth guard
+│   ├── scripts/seed.ts                 # Idempotent graph & constitution seed script (--dry-run / --apply)
+│   └── tests/                          # Cloud brain unit & integration tests (bun test)
+├── docs/
+│   ├── ROADMAP_SYSTEM_OF_SYSTEMS.md    # Canonical Dec 27, 2026 handoff & 4-phase System of Systems roadmap
+│   └── EXPLAINABILITY_AND_EVOLUTION.md # Full architectural specification
 ├── src/
 │   ├── ai/
 │   │   ├── reflexion.ts                # Episodic Reflexion, Axiom Induction & Heuristic Linker
@@ -201,9 +221,13 @@ graph TD
   - Tab 5: `⚡ HTN Tasks` (Visual DAG canvas with step inspector & status pulses)
   - Tab 6: `🎵 Sonic Mind` (Personal song memory vault, context notes, NewPipe cloud sync)
 - **Dynamic Island HUD**: `https://fabric-one-sage.vercel.app/island` (or `/api/island?stream=1`)
-- **Music & NewPipe Sync Gateway**: `https://fabric-one-sage.vercel.app/api/music/sync`
+- **Music & NewPipe Sync Gateway**: `https://fabric-one-sage.vercel.app/api/music/sync` *(rewritten to `/api/music`)*
+- **Remote MCP Kernel (5 Tools)**: `https://fabric-one-sage.vercel.app/mcp` (`fabric_search_knowledge`, `fabric_memory_read`, `fabric_memory_write`, `fabric_cron_read`, `fabric_cron_write`)
+- **Public Endpoints** *(rewritten to `/api/webhook`)*: `/api/public/availability`, `/api/public/contact`, `/health`
+- **Cron Dispatch Gateway** *(Upstash QStash Only — rewritten to `/api/webhook?type=cron`)*: `/api/cron?job=dispatch`, `/api/crons`
 - **Smart Surface Gateway**: `https://fabric-one-sage.vercel.app/quick`
 - **Master Documentation Reader**: `https://fabric-one-sage.vercel.app/docs`
+- **Cloudflare Cloud Brain**: `cloud/` (`fabric-cloud-brain` Worker + SQLite Durable Object)
 - **Telegram Bot**: `@fabric_meta_os_bot` (Commands: `/song`, `/mix`, `/playlists`, `/prep`, `/task`, `/spark`, `/settle`)
 
 ---

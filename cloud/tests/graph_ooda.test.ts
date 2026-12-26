@@ -2,6 +2,7 @@ import { describe, expect, test } from "bun:test";
 import { Database } from "bun:sqlite";
 import { PropertyGraph, type SqlExecutor, type SqlValue } from "../src/graph.js";
 import { evaluateOodaTick, isWithinQuietHours, runOptionalCronWatchdog } from "../src/ooda.js";
+import { buildSeedPayload } from "../scripts/seed.js";
 
 function createTestGraph(): { db: Database; graph: PropertyGraph } {
   const db = new Database(":memory:");
@@ -523,5 +524,54 @@ describe("OODA & Silence-Decay Engine", () => {
     expect(timeoutRes.called).toBe(true);
     expect(timeoutRes.ok).toBe(false);
     expect(timeoutRes.error).toBeDefined();
+  });
+});
+
+describe("Seed payload", () => {
+  test("buildSeedPayload reflects Dec 27, 2026 active threads and fabric-pipe node", () => {
+    const payload = buildSeedPayload();
+    const byId = new Map(payload.nodes.map((n) => [n.id, n]));
+
+    // All nodes are idempotent (never fabricate a human signal per node)
+    expect(payload.nodes.every((n) => n.recordHumanSignal === false)).toBe(true);
+
+    // IITM Jan 10, 2027 End-Term Exam Sprint
+    for (const id of ["iitm-cn", "iitm-csd", "iitm-bdbn"]) {
+      const node = byId.get(id);
+      expect(node).toBeDefined();
+      expect(node?.next_atom).toContain("Jan 10, 2027 End-Term Exam Sprint");
+      expect(node?.what_works).toContain("Phase 2 deep walkthrough");
+    }
+
+    // Updated Nandan Kanan Homestay Website (v1)
+    const homestay = byId.get("nandan-kanan-homestay");
+    expect(homestay?.title).toBe("Nandan Kanan Homestay Website (v1)");
+    expect(homestay?.next_atom).toContain("Niraj Dangwal");
+    expect(homestay?.tags).toEqual(["business", "web", "ship"]);
+
+    // Home Fitness includes morning mobility + vocal resonance/posture stack
+    const fitness = byId.get("home-fitness");
+    expect(fitness?.what_works.toLowerCase()).toContain("morning mobility");
+    expect(fitness?.what_works.toLowerCase()).toContain("vocal resonance/posture");
+
+    // New FabricPipe & Sonic Mind node + edge to fabric-os
+    const pipe = byId.get("fabric-pipe");
+    expect(pipe).toBeDefined();
+    expect(pipe?.title).toBe("FabricPipe & Sonic Mind");
+    expect(pipe?.state).toBe("incubating");
+    expect(pipe?.level).toBe(1);
+    expect(pipe?.evolution_status).toBe("experiment");
+    expect(pipe?.tags).toEqual(["music", "android", "systems"]);
+    expect(pipe?.next_atom).toBe("Audit NewPipe sync contract & Android CI workflow");
+
+    expect(
+      payload.edges.some(
+        (e) =>
+          e.source_id === "fabric-pipe" &&
+          e.target_id === "fabric-os" &&
+          e.relation === "extends" &&
+          e.weight === 0.85
+      )
+    ).toBe(true);
   });
 });
