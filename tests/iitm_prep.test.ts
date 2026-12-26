@@ -134,4 +134,39 @@ describe("IITM BS Quiz 1 Prep & NotebookLM Grokking Package QC Suite", () => {
       expect(content).toContain("Deep-Grokking Rule");
     }
   });
+
+  test("8. StudyDeckRegistry decoupling supports non-IITM and custom decks cleanly", async () => {
+    const {
+      getSubjectKey,
+      getSubjectAlias,
+      getUserScore,
+      recordPrepAnswer,
+      resetUserScore,
+    } = await import("../src/bot/commands/prep.js");
+
+    const testUser = "deck_decouple_test_user";
+    resetUserScore(testUser);
+
+    expect(getSubjectKey("jlpt-n3")).toBe("JLPT_N3");
+    expect(getSubjectAlias("JLPT_N3")).toBe("jlpt-n3");
+    expect(getSubjectAlias("Custom_Rust_Deck")).toBe("custom_rust_deck");
+
+    const initialScore = getUserScore(testUser);
+    expect(initialScore.bySubject.JLPT_N3).toBeDefined();
+    expect(initialScore.bySubject.Computer_Networks).toBeDefined();
+
+    const updated = recordPrepAnswer(testUser, "JLPT_N3", true, 2);
+    expect(updated.bySubject.JLPT_N3.correct).toBe(1);
+    expect(updated.bySubject.JLPT_N3.marksEarned).toBe(2);
+
+    const custom = recordPrepAnswer(testUser, "Custom_Rust_Deck", true, 3);
+    expect(custom.bySubject.Custom_Rust_Deck).toEqual({
+      correct: 1,
+      total: 1,
+      marksEarned: 3,
+      totalMarks: 3,
+    });
+
+    resetUserScore(testUser);
+  });
 });

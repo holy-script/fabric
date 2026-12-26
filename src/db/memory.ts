@@ -16,6 +16,7 @@ import path from "path";
 import { db } from "./firestore.js";
 import { isNotionConfigured } from "../notion/client.js";
 import { exportMemoryToNotion } from "../notion/exporter.js";
+import { syncConstitutionToCloudBrain } from "../services/cloud-bridge.js";
 
 export type MemoryDomain = "ops" | "vitality" | "study" | "business" | "research" | "core" | string;
 export type MemoryType = "fact" | "plan" | "research" | "commitment" | string;
@@ -64,6 +65,7 @@ export interface ReadMemoryFilter {
 export interface MemoryStoreOptions {
   filePath?: string;
   skipFirestore?: boolean;
+  skipCloudSync?: boolean;
 }
 
 const MEMORY_DIR = process.env.VERCEL
@@ -315,6 +317,11 @@ export async function writeMemoryRecord(
     } catch (err: any) {
       console.warn("[MemoryStore] Firestore save failed for memory record:", err?.message);
     }
+  }
+
+  // 7. Auto-sync Fabric constitution to Cloud Brain workspace (non-blocking)
+  if (domain === "core" && key === "fabric_constitution" && !options?.skipCloudSync) {
+    void syncConstitutionToCloudBrain(content).catch(() => {});
   }
 
   return {

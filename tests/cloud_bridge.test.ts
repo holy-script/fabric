@@ -1,9 +1,15 @@
 import { describe, it, expect, beforeEach, afterEach } from "bun:test";
+import fs from "fs";
+import os from "os";
+import path from "path";
 import {
   forwardHumanSignal,
   forwardSensorReading,
+  syncConstitutionToCloudBrain,
+  syncWorkspaceFileToCloudBrain,
   type CloudBridgeOptions,
 } from "../src/services/cloud-bridge.js";
+import { writeMemoryRecord } from "../src/db/memory.js";
 
 describe("Fabric OS — Bidirectional Vercel ↔ Cloudflare Bridge", () => {
   const savedUrl = process.env.FABRIC_CLOUD_BRAIN_URL;
@@ -153,5 +159,96 @@ describe("Fabric OS — Bidirectional Vercel ↔ Cloudflare Bridge", () => {
     const elapsed = Date.now() - start;
     expect(timeoutRes.sent).toBe(false);
     expect(elapsed).toBeLessThan(1000);
+  });
+
+  it("5. Sends PUT /workspace/file for constitution auto-sync and handles errors gracefully", async () => {
+    const unconfigured = await syncConstitutionToCloudBrain("# Constitution");
+    expect(unconfigured.sent).toBe(false);
+    expect(unconfigured.reason).toBe("unconfigured");
+
+    process.env.FABRIC_CLOUD_BRAIN_URL = "https://fabric-cloud-brain.example.workers.dev/";
+    process.env.FABRIC_API_SECRET = "const-secret-99";
+
+    const calls: Array<{ url: string; method?: string; headers?: Record<string, string>; body?: string }> = [];
+    const okRes = await syncConstitutionToCloudBrain("# Fabric Constitution v2", {
+      fetcher: (async (url: RequestInfo | URL, init?: RequestInit) => {
+        calls.push({
+          url: String(url),
+          method: init?.method,
+          headers: (init?.headers as Record<string, string>) || {},
+          body: String(init?.body || ""),
+        });
+        return new Response(JSON.stringify({ ok: true }), { status: 200 });
+      }) as typeof fetch,
+    });
+
+    expect(okRes.sent).toBe(true);
+    expect(calls.length).toBe(1);
+    expect(calls[0].url).toBe("https://fabric-cloud-brain.example.workers.dev/workspace/file");
+    expect(calls[0].method).toBe("PUT");
+    expect(calls[0].headers?.["Authorization"]).toBe("Bearer const-secret-99");
+    expect(JSON.parse(calls[0].body || "{}")).toEqual({
+      path: "/constitution.md",
+      content: "# Fabric Constitution v2",
+    });
+
+    const httpErr = await syncWorkspaceFileToCloudBrain("/notes.md", "hi", {
+      fetcher: (async () => new Response("nope", { status: 503 })) as typeof fetch,
+    });
+    expect(httpErr.sent).toBe(false);
+    expect(httpErr.reason).toBe("http_error");
+    expect(httpErr.status).toBe(503);
+  });
+
+  it("6. writeMemoryRecord triggers constitution sync ONLY for core/fabric_constitution", async () => {
+    process.env.FABRIC_CLOUD_BRAIN_URL = "https://fabric-cloud-brain.example.workers.dev";
+    process.env.FABRIC_API_SECRET = "mem-sync-secret";
+
+    const originalFetch = globalThis.fetch;
+    const calls: Array<{ url: string; method?: string; body?: string }> = [];
+    globalThis.fetch = (async (url: RequestInfo | URL, init?: RequestInit) => {
+      calls.push({
+        url: String(url),
+        method: init?.method,
+        body: String(init?.body || ""),
+      });
+      return new Response(JSON.stringify({ ok: true }), { status: 200 });
+    }) as typeof fetch;
+
+    const tmpFile = path.join(os.tmpdir(), `fabric_mem_test_${Date.now()}.json`);
+    try {
+      // Non-constitution record should NOT trigger Cloud Brain sync
+      await writeMemoryRecord(
+        { domain: "ops", key: "other_key", content: "Not a constitution" },
+        { filePath: tmpFile, skipFirestore: true }
+      );
+      await new Promise((r) => setTimeout(r, 20));
+      expect(calls.length).toBe(0);
+
+      // Constitution record with skipCloudSync: true should NOT trigger sync
+      await writeMemoryRecord(
+        { domain: "core", key: "fabric_constitution", content: "Skipped" },
+        { filePath: tmpFile, skipFirestore: true, skipCloudSync: true }
+      );
+      await new Promise((r) => setTimeout(r, 20));
+      expect(calls.length).toBe(0);
+
+      // Constitution record SHOULD trigger PUT /workspace/file
+      await writeMemoryRecord(
+        { domain: "core", key: "fabric_constitution", content: "# Live Constitution" },
+        { filePath: tmpFile, skipFirestore: true }
+      );
+      await new Promise((r) => setTimeout(r, 20));
+      expect(calls.length).toBe(1);
+      expect(calls[0].url).toBe("https://fabric-cloud-brain.example.workers.dev/workspace/file");
+      expect(calls[0].method).toBe("PUT");
+      expect(JSON.parse(calls[0].body || "{}")).toEqual({
+        path: "/constitution.md",
+        content: "# Live Constitution",
+      });
+    } finally {
+      globalThis.fetch = originalFetch;
+      if (fs.existsSync(tmpFile)) fs.unlinkSync(tmpFile);
+    }
   });
 });

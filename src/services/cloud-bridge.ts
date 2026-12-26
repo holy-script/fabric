@@ -55,10 +55,11 @@ function resolveBridgeConfig(options: CloudBridgeOptions = {}): {
   return { baseUrl, apiSecret };
 }
 
-async function postToCloudBrain(
+async function sendToCloudBrain(
   endpointPath: string,
   body: Record<string, unknown>,
-  options: CloudBridgeOptions = {}
+  options: CloudBridgeOptions = {},
+  method: "POST" | "PUT" = "POST"
 ): Promise<CloudBridgeResult> {
   const { baseUrl, apiSecret } = resolveBridgeConfig(options);
   if (!baseUrl) {
@@ -79,7 +80,7 @@ async function postToCloudBrain(
     }
 
     const resp = await fetcher(`${baseUrl}${endpointPath}`, {
-      method: "POST",
+      method,
       headers,
       body: JSON.stringify(body),
       signal: controller.signal,
@@ -110,7 +111,7 @@ export async function forwardHumanSignal(
   payload: HumanSignalPayload,
   options: CloudBridgeOptions = {}
 ): Promise<CloudBridgeResult> {
-  return postToCloudBrain("/signal", payload as Record<string, unknown>, options);
+  return sendToCloudBrain("/signal", payload as Record<string, unknown>, options, "POST");
 }
 
 export async function forwardSensorReading(
@@ -123,5 +124,25 @@ export async function forwardSensorReading(
     stale_after_minutes: payload.stale_after_minutes ?? payload.ttlMinutes ?? 60,
     payload: payload.payload,
   };
-  return postToCloudBrain("/sensors", normalizedBody, options);
+  return sendToCloudBrain("/sensors", normalizedBody, options, "POST");
+}
+
+export async function syncWorkspaceFileToCloudBrain(
+  filePath: string,
+  content: string,
+  options: CloudBridgeOptions = {}
+): Promise<CloudBridgeResult> {
+  return sendToCloudBrain(
+    "/workspace/file",
+    { path: filePath, content },
+    options,
+    "PUT"
+  );
+}
+
+export async function syncConstitutionToCloudBrain(
+  content: string,
+  options: CloudBridgeOptions = {}
+): Promise<CloudBridgeResult> {
+  return syncWorkspaceFileToCloudBrain("/constitution.md", content, options);
 }

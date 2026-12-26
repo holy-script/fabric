@@ -55,12 +55,16 @@ export function getSubjectAlias(subjectKey: string): string {
   if (resolved) return resolved.id;
   if (subjectKey === "Computer_Networks") return "cn";
   if (subjectKey === "Computer_Systems_Design") return "csd";
-  return "bdbn";
+  return subjectKey.toLowerCase();
 }
 
 export function getUserScore(userId: string | number): UserPrepScore {
   const id = String(userId);
   if (!userScores.has(id)) {
+    const bySubject: UserPrepScore["bySubject"] = {};
+    for (const deck of defaultStudyDeckRegistry.listDecks()) {
+      bySubject[deck.bankKey] = { correct: 0, total: 0, marksEarned: 0, totalMarks: 0 };
+    }
     userScores.set(id, {
       userId: id,
       correct: 0,
@@ -69,11 +73,7 @@ export function getUserScore(userId: string | number): UserPrepScore {
       totalMarks: 0,
       streak: 0,
       maxStreak: 0,
-      bySubject: {
-        Computer_Networks: { correct: 0, total: 0, marksEarned: 0, totalMarks: 0 },
-        Computer_Systems_Design: { correct: 0, total: 0, marksEarned: 0, totalMarks: 0 },
-        BDBN: { correct: 0, total: 0, marksEarned: 0, totalMarks: 0 },
-      },
+      bySubject,
       lastUpdated: new Date().toISOString(),
     });
   }
@@ -142,7 +142,7 @@ export function checkAnswer(
   };
 }
 
-function getDeckDisplayTitle(subjectKey: string): string {
+export function getDeckDisplayTitle(subjectKey: string): string {
   const customIcons: Record<string, string> = {
     Computer_Networks: "📘 Computer Networks",
     Computer_Systems_Design: "⚡ Computer Systems Design",
@@ -157,7 +157,7 @@ function getDeckDisplayTitle(subjectKey: string): string {
 export function formatScoreMessage(userId: string | number): string {
   const score = getUserScore(userId);
   const acc = score.total > 0 ? Math.round((score.correct / score.total) * 100) : 0;
-  let msg = `🏆 *Active Recall (IITM BS Quiz 1) — Performance Dossier*\n\n`;
+  let msg = `🏆 *Active Recall — Performance Dossier*\n\n`;
   msg += `• *Overall Accuracy:* \`${score.correct}/${score.total}\` (*${acc}%*)\n`;
   msg += `• *Marks Tally:* \`${score.marksEarned}/${score.totalMarks}\` Marks\n`;
   msg += `• *Current Streak:* \`${score.streak}\` 🔥 (Best: \`${score.maxStreak}\`)\n\n`;
@@ -239,12 +239,14 @@ export async function handlePrepNotebookLMUpload(
   subjectArg?: string
 ): Promise<void> {
   const bundles = getIITMGrokkingBundles();
-  let normalizedKey = "cn";
+  let normalizedKey = bundles[0]?.subject || "cn";
   if (subjectArg) {
-    const resolvedKey = getSubjectKey(subjectArg);
-    if (resolvedKey === "Computer_Systems_Design" || subjectArg === "csd") normalizedKey = "csd";
-    else if (resolvedKey === "BDBN" || subjectArg === "bdbn") normalizedKey = "bdbn";
-    else normalizedKey = "cn";
+    const resolvedDeck = defaultStudyDeckRegistry.resolveDeck(subjectArg);
+    if (resolvedDeck && bundles.some((b) => b.subject === resolvedDeck.id)) {
+      normalizedKey = resolvedDeck.id;
+    } else if (bundles.some((b) => b.subject === subjectArg)) {
+      normalizedKey = subjectArg;
+    }
   }
 
   const bundle = bundles.find((b) => b.subject === normalizedKey) || bundles[0];
@@ -308,10 +310,11 @@ export async function handlePrepNotebookLMUpload(
     reply += `• **Audio Overview Status:** \`${podcastStatus}\`\n\n`;
     reply += `Your curated question bank, formulas, and prompt blueprint are loaded. Click below to start studying or generate your podcast overview!`;
 
+    const bundleDeck = defaultStudyDeckRegistry.resolveDeck(bundle.subject);
     const keyboard = new InlineKeyboard().url("🎙️ Open on Google NotebookLM", notebook.url);
     keyboard.row({
       text: "➡️ Continue Quiz Sparring",
-      callback_data: `prep:q:${bundle.subject === "cn" ? "Computer_Networks" : bundle.subject === "csd" ? "Computer_Systems_Design" : "BDBN"}:random`,
+      callback_data: `prep:q:${bundleDeck?.bankKey || bundle.subject}:random`,
     });
 
     await ctx.api.editMessageText(ctx.chat!.id, waitMsg.message_id, reply, {
@@ -354,13 +357,11 @@ export async function handlePrep(ctx: Context): Promise<void> {
   // Check for /prep score or /prep stats
   if (arg === "score" || arg === "stats") {
     const scoreMsg = formatScoreMessage(userId);
-    const keyboard = new InlineKeyboard()
-      .text("📘 Study Computer Networks", "prep:q:Computer_Networks:random")
-      .row()
-      .text("⚡ Study Systems Design", "prep:q:Computer_Systems_Design:random")
-      .row()
-      .text("🧬 Study Biological Networks", "prep:q:BDBN:random")
-      .row()
+    const keyboard = new InlineKeyboard();
+    for (const deck of defaultStudyDeckRegistry.listDecks()) {
+      keyboard.text(`Study ${deck.title}`, `prep:q:${deck.bankKey}:random`).row();
+    }
+    keyboard
       .text("🔄 Reset My Score", "prep:reset")
       .text("🏠 Academic Hub", "prep:menu");
     await ctx.reply(scoreMsg, { parse_mode: "Markdown", reply_markup: keyboard });

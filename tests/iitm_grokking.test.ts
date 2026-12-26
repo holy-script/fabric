@@ -80,7 +80,7 @@ describe("IITM Quiz 1 Grokking & Google AI Mode QC Suite", () => {
 
     // Verify score message formatting
     const msg = formatScoreMessage(testUserId);
-    expect(msg).toContain("IITM BS Quiz 1");
+    expect(msg).toContain("Active Recall — Performance Dossier");
     expect(msg).toContain("2/3");
     expect(msg).toContain("Best: `2`");
 

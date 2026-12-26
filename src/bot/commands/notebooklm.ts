@@ -10,6 +10,7 @@ import {
 import { checkNotebookLMStatus } from "../../integrations/notebooklm/client.js";
 import { getOrLoadGraph } from "../../graph/query.js";
 import { syncNotebookLM } from "../../browser/tool.js";
+import { defaultStudyDeckRegistry } from "../../modules/study-decks/registry.js";
 
 export async function handleNotebookLMCommand(ctx: Context): Promise<void> {
   const text = ctx.message?.text || "";
@@ -21,12 +22,13 @@ export async function handleNotebookLMCommand(ctx: Context): Promise<void> {
   if (subCommand === "export") {
     if (!target || target === "list") {
       const graph = await getOrLoadGraph();
+      const iitmBundles = getIITMGrokkingBundles();
       let list = `📚 *Available Bundles for NotebookLM Export:*\n\n`;
-      list += `🎓 *IIT Madras BS Degree (Quiz 1 Grokking Mastery):*\n`;
-      list += `• \`/nlm export cn\` — Computer Networks (24 PYQs + Formulas)\n`;
-      list += `• \`/nlm export csd\` — Computer Systems Design (23 PYQs + Mux/Radix)\n`;
-      list += `• \`/nlm export bdbn\` — Big Data & Bio Networks (70 PYQs + Centrality)\n`;
-      list += `• \`/nlm export iitm\` — All 3 subjects combined\n\n`;
+      list += `🎓 *Study Deck Bundles (Active Recall Mastery):*\n`;
+      for (const b of iitmBundles) {
+        list += `• \`/nlm export ${b.subject}\` — ${b.title} (${b.questionCount} PYQs)\n`;
+      }
+      list += `• \`/nlm export iitm\` — All ${iitmBundles.length} study deck bundles combined\n\n`;
       list += `🧠 *Fabric OS Knowledge Clusters:*\n`;
       list += `• \`/nlm export heuristics\` — Master Heuristics & Axioms\n`;
       list += `• \`/nlm export all\` — Export all 14 clusters\n\n`;
@@ -196,9 +198,9 @@ export async function handleNotebookLMCommand(ctx: Context): Promise<void> {
 
   guide += `📦 *Export Commands:*\n`;
   guide += `• \`/nlm export <cluster>\` — Generates a citation-grounded Markdown bundle and sends the \`.md\` file to this chat\n`;
-  guide += `• \`/nlm export cn\` — Export IITM Computer Networks Study Guide\n`;
-  guide += `• \`/nlm export csd\` — Export IITM Systems Design Study Guide\n`;
-  guide += `• \`/nlm export bdbn\` — Export IITM Biological Networks Study Guide\n`;
+  for (const deck of defaultStudyDeckRegistry.listDecks().filter((d) => Boolean(d.notebookBundleFile))) {
+    guide += `• \`/nlm export ${deck.id}\` — Export ${deck.title} Study Guide\n`;
+  }
   guide += `• \`/nlm export all\` — Exports all 14 clusters into \`data/notebooklm_sources/\`\n`;
   guide += `• \`/nlm export heuristics\` — Exports master decision rules\n\n`;
 

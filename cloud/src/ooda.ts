@@ -240,7 +240,10 @@ export async function runOptionalCronWatchdog(params: {
   fetcher?: typeof fetch;
 }): Promise<{ called: boolean; ok: boolean; status?: number; error?: string }> {
   const baseUrl = (params.vercelUrl ?? "").trim().replace(/\/+$/, "");
-  if (!params.enabled || !baseUrl) {
+  if (!params.enabled) {
+    return { called: false, ok: true };
+  }
+  if (!baseUrl) {
     return { called: false, ok: false };
   }
 

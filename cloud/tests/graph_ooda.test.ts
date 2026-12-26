@@ -440,12 +440,42 @@ describe("OODA & Silence-Decay Engine", () => {
   });
 
   test("optional self-healing cron watchdog respects ENABLE_CRON_WATCHDOG and dryRun", async () => {
+    let disabledFetched = false;
     const disabled = await runOptionalCronWatchdog({
       vercelUrl: "https://fabric-one-sage.vercel.app",
       enabled: false,
       dryRun: true,
+      fetcher: (async () => {
+        disabledFetched = true;
+        return new Response("unexpected", { status: 500 });
+      }) as typeof fetch,
     });
-    expect(disabled.called).toBe(false);
+    expect(disabled).toEqual({ called: false, ok: true });
+    expect(disabledFetched).toBe(false);
+
+    const liveCalls: Array<{ url: string; auth?: string; method?: string }> = [];
+    const liveRes = await runOptionalCronWatchdog({
+      vercelUrl: "https://fabric-one-sage.vercel.app",
+      apiSecret: "sec-123",
+      enabled: true,
+      fetcher: (async (url: RequestInfo | URL, init?: RequestInit) => {
+        const headers = (init?.headers ?? {}) as Record<string, string>;
+        liveCalls.push({
+          url: String(url),
+          auth: headers["Authorization"],
+          method: init?.method,
+        });
+        return new Response(JSON.stringify({ success: true }), { status: 200 });
+      }) as typeof fetch,
+    });
+    expect(liveRes).toEqual({ called: true, ok: true, status: 200 });
+    expect(liveCalls).toEqual([
+      {
+        url: "https://fabric-one-sage.vercel.app/api/cron?job=dispatch",
+        auth: "Bearer sec-123",
+        method: "GET",
+      },
+    ]);
 
     const calls: string[] = [];
     const dryRes = await runOptionalCronWatchdog({
@@ -458,10 +488,40 @@ describe("OODA & Silence-Decay Engine", () => {
         return new Response(JSON.stringify({ success: true }), { status: 200 });
       }) as typeof fetch,
     });
-    expect(dryRes.called).toBe(true);
-    expect(dryRes.ok).toBe(true);
+    expect(dryRes).toEqual({ called: true, ok: true, status: 200 });
     expect(calls[0]).toBe(
       "https://fabric-one-sage.vercel.app/api/cron?job=dispatch&dryRun=true"
     );
+
+    const errRes = await runOptionalCronWatchdog({
+      vercelUrl: "https://fabric-one-sage.vercel.app",
+      apiSecret: "sec-123",
+      enabled: true,
+      fetcher: (async () => {
+        throw new Error("network down");
+      }) as typeof fetch,
+    });
+    expect(errRes).toEqual({
+      called: true,
+      ok: false,
+      error: "network down",
+    });
+
+    const timeoutRes = await runOptionalCronWatchdog({
+      vercelUrl: "https://fabric-one-sage.vercel.app",
+      apiSecret: "sec-123",
+      enabled: true,
+      timeoutMs: 10,
+      fetcher: (async (_url: RequestInfo | URL, init?: RequestInit) => {
+        return new Promise<Response>((_resolve, reject) => {
+          init?.signal?.addEventListener("abort", () => {
+            reject(new DOMException("The operation was aborted.", "AbortError"));
+          });
+        });
+      }) as typeof fetch,
+    });
+    expect(timeoutRes.called).toBe(true);
+    expect(timeoutRes.ok).toBe(false);
+    expect(timeoutRes.error).toBeDefined();
   });
 });

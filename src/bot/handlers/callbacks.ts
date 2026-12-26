@@ -12,7 +12,10 @@ import {
   formatScoreMessage,
   handlePrepNotebookLMUpload,
   checkAnswer,
+  getSubjectAlias,
+  getDeckDisplayTitle,
 } from "../commands/prep.js";
+import { defaultStudyDeckRegistry } from "../../modules/study-decks/registry.js";
 import { handleBalance } from "../commands/balance.js";
 import { handleSettle } from "../commands/settle.js";
 import { handlePlugins } from "../commands/plugins.js";
@@ -558,7 +561,7 @@ export async function handleCallbackQuery(ctx: Context) {
           parse_mode: "Markdown",
         });
       }
-    } else if (["cn", "csd", "bdbn"].includes(target)) {
+    } else if (iitmBundles.some((x) => x.subject === target)) {
       const b = iitmBundles.find((x) => x.subject === target);
       if (b) {
         await ctx.replyWithDocument(new InputFile(b.filePath, b.fileName), {
@@ -590,10 +593,11 @@ export async function handleCallbackQuery(ctx: Context) {
     }
   } else if (data === "nlm:list") {
     const graph = await getOrLoadGraph();
+    const iitmBundles = getIITMGrokkingBundles();
     let list = `📚 *Available Clusters for NotebookLM Export:*\n\n`;
-    list += `• \`/nlm export cn\` — IITM Computer Networks\n`;
-    list += `• \`/nlm export csd\` — IITM Systems Design\n`;
-    list += `• \`/nlm export bdbn\` — IITM Biological Networks\n`;
+    for (const b of iitmBundles) {
+      list += `• \`/nlm export ${b.subject}\` — ${b.title}\n`;
+    }
     list += `• \`/nlm export heuristics\` — Master Heuristics & Axioms\n`;
     list += `• \`/nlm export all\` — Export all 14 clusters\n\n`;
     for (const c of graph.clusters) {
@@ -605,13 +609,11 @@ export async function handleCallbackQuery(ctx: Context) {
   } else if (data === "prep:score") {
     const userId = ctx.from?.id ? String(ctx.from.id) : "operator";
     const scoreMsg = formatScoreMessage(userId);
-    const keyboard = new InlineKeyboard()
-      .text("📘 Computer Networks", "prep:q:Computer_Networks:random")
-      .row()
-      .text("⚡ Systems Design", "prep:q:Computer_Systems_Design:random")
-      .row()
-      .text("🧬 Biological Networks", "prep:q:BDBN:random")
-      .row()
+    const keyboard = new InlineKeyboard();
+    for (const deck of defaultStudyDeckRegistry.listDecks()) {
+      keyboard.text(getDeckDisplayTitle(deck.bankKey), `prep:q:${deck.bankKey}:random`).row();
+    }
+    keyboard
       .text("🔄 Reset Score", "prep:reset")
       .text("🏠 Academic Hub", "prep:menu");
     await ctx.reply(scoreMsg, { parse_mode: "Markdown", reply_markup: keyboard });
@@ -626,20 +628,21 @@ export async function handleCallbackQuery(ctx: Context) {
     const alias = data.replace("prep:nlm:", "");
     await handlePrepNotebookLMUpload(ctx, alias);
   } else if (data === "prep:export_menu") {
-    const keyboard = new InlineKeyboard()
-      .text("📘 Export Computer Networks", "nlm:export:cn")
-      .row()
-      .text("⚡ Export Systems Design", "nlm:export:csd")
-      .row()
-      .text("🧬 Export Biological Networks", "nlm:export:bdbn")
-      .row()
-      .text("🎓 Export All 3 (IITM Pack)", "nlm:export:iitm")
+    const bundles = getIITMGrokkingBundles();
+    const keyboard = new InlineKeyboard();
+    for (const b of bundles) {
+      const deck = defaultStudyDeckRegistry.resolveDeck(b.subject);
+      const label = deck ? getDeckDisplayTitle(deck.bankKey) : b.title;
+      keyboard.text(`Export ${label}`, `nlm:export:${b.subject}`).row();
+    }
+    keyboard
+      .text(`🎓 Export All ${bundles.length} (Study Pack)`, "nlm:export:iitm")
       .row()
       .text("🏠 Back to Hub", "prep:menu");
 
     await ctx.reply(
-      `🎙️ *IITM BS Quiz 1 Source Bundles for Google NotebookLM*\n\n` +
-        `Select a course below to immediately receive its compiled Markdown study guide file.\n` +
+      `🎙️ *Study Deck Source Bundles for Google NotebookLM*\n\n` +
+        `Select a deck below to immediately receive its compiled Markdown study guide file.\n` +
         `You can then upload it to NotebookLM to generate high-yield active recall quizzes and dual-host audio overviews!`,
       { parse_mode: "Markdown", reply_markup: keyboard }
     );
@@ -746,9 +749,7 @@ export async function handleCallbackQuery(ctx: Context) {
     }
 
     reply += `📐 *Grokking Mental Model:*\n`;
-    reply += `Check the corresponding master formula in your NotebookLM guide (\`/nlm export ${
-      subjectKey === "Computer_Networks" ? "cn" : subjectKey === "Computer_Systems_Design" ? "csd" : "bdbn"
-    }\`).`;
+    reply += `Check the corresponding master formula in your NotebookLM guide (\`/nlm export ${getSubjectAlias(subjectKey)}\`).`;
 
     const keyboard = new InlineKeyboard()
       .text("➡️ Next Question", `prep:q:${subjectKey}:random`)

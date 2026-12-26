@@ -86,17 +86,22 @@ describe("Fabric OS — Gemini Deep Research Subsystem QC Suite", () => {
       expect(content).toContain("fabric_deep_research");
     });
 
-    test("Fabric MCP server schema includes fabric_deep_research definition", () => {
-      const schemaPath = path.join(
-        process.env.HOME || "",
-        ".gemini/antigravity/mcp/fabric/fabric_deep_research.json"
-      );
-      expect(fs.existsSync(schemaPath)).toBe(true);
+    test("Fabric MCP kernel exposes the pruned 5-tool set while quarantining fabric_deep_research", async () => {
+      const { FABRIC_MCP_TOOLS, INACTIVE_TOOLS_UNDER_TESTING } = await import("../src/mcp/tools.js");
+      const activeNames = FABRIC_MCP_TOOLS.map((t) => t.name);
+      expect(activeNames).toEqual([
+        "fabric_search_knowledge",
+        "fabric_memory_read",
+        "fabric_memory_write",
+        "fabric_cron_read",
+        "fabric_cron_write",
+      ]);
+      expect(activeNames).not.toContain("fabric_deep_research");
 
-      const schema = JSON.parse(fs.readFileSync(schemaPath, "utf-8"));
-      expect(schema.name).toBe("fabric_deep_research");
-      expect(schema.parameters.properties.query).toBeDefined();
-      expect(schema.parameters.required).toContain("query");
+      const quarantined = INACTIVE_TOOLS_UNDER_TESTING.find((t) => t.name === "fabric_deep_research");
+      expect(quarantined).toBeDefined();
+      expect((quarantined?.inputSchema as any)?.properties?.query).toBeDefined();
+      expect((quarantined?.inputSchema as any)?.required).toContain("query");
     });
   });
 });
