@@ -15,6 +15,8 @@
     { "source": "/.well-known/openid-configuration", "destination": "/api/mcp?action=oauth-metadata" },
     { "source": "/oauth/token", "destination": "/api/mcp?action=token" },
     { "source": "/oauth/authorize", "destination": "/api/mcp?action=authorize" },
+    { "source": "/api/public/availability", "destination": "/api/webhook?type=public_availability" },
+    { "source": "/api/public/contact", "destination": "/api/webhook?type=public_contact" },
     { "source": "/api/antigravity", "destination": "/api/subsystems" },
     { "source": "/api/music/sync", "destination": "/api/music" },
     { "source": "/api/crons", "destination": "/api/webhook?type=crons" },

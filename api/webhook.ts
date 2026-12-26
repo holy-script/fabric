@@ -10,6 +10,10 @@ import {
   dispatchCronHandler,
   cronsApiHandler,
 } from "../src/handlers/cron.js";
+import {
+  publicAvailabilityHandler,
+  publicContactHandler,
+} from "../src/services/public-contact.js";
 
 const bot = createBot();
 const handleUpdate = webhookCallback(bot, "http");
@@ -20,6 +24,22 @@ export default async function handler(
 ) {
   const rawUrl = req.url || "";
   const url = new URL(rawUrl, "http://localhost");
+  const routeType = url.searchParams.get("type");
+
+  // Public CORS-enabled portfolio routes (zero private data, no bearer-auth gate)
+  if (
+    routeType === "public_availability" ||
+    url.pathname === "/api/public/availability"
+  ) {
+    return publicAvailabilityHandler(req, res);
+  }
+
+  if (
+    routeType === "public_contact" ||
+    url.pathname === "/api/public/contact"
+  ) {
+    return publicContactHandler(req, res);
+  }
 
   // Ingress routing: check /crons management CRUD BEFORE /cron runner
   if (/\/crons(\/|$)/.test(url.pathname) || url.searchParams.get("type") === "crons") {
