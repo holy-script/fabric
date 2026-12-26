@@ -204,6 +204,42 @@ export async function synthesizeOodaCard(params: {
   }
 }
 
+export function buildApprovalInlineKeyboard(
+  approvalId: string
+): TelegramInlineKeyboard {
+  const safeId = approvalId.replace(/[^a-zA-Z0-9_-]/g, "").slice(0, 48);
+  return {
+    inline_keyboard: [
+      [
+        {
+          text: "✅ Approve",
+          callback_data: `cp:approve:${safeId}`,
+          style: "success",
+        },
+        {
+          text: "❌ Reject",
+          callback_data: `cp:reject:${safeId}`,
+          style: "danger",
+        },
+      ],
+    ],
+  };
+}
+
+export function buildApprovalCardHtml(params: {
+  id: string;
+  actionType: string;
+  title: string;
+  summary: string;
+}): string {
+  return [
+    `<b>Approval Required</b> · <code>${escapeHtml(params.actionType)}</code>`,
+    `<b>${escapeHtml(params.title)}</b>`,
+    `<blockquote>${escapeHtml(params.summary)}</blockquote>`,
+    `ID: <code>${escapeHtml(params.id)}</code>`,
+  ].join("\n");
+}
+
 function stripKeyboardStyles(kb: TelegramInlineKeyboard): TelegramInlineKeyboard {
   return {
     inline_keyboard: kb.inline_keyboard.map((row) =>

@@ -831,6 +831,24 @@ export async function handleCallbackQuery(ctx: Context) {
         { parse_mode: "Markdown" }
       );
     }
+  } else if (data.startsWith("cp:approve:")) {
+    const approvalId = data.slice("cp:approve:".length).trim();
+    const { decideCloudApproval } = await import("../../services/cloud-bridge.js");
+    const res = await decideCloudApproval(approvalId, "approve", { decidedBy: userId });
+    await recordHumanSignal(userId, `cp:approve:${approvalId}`).catch(() => {});
+    const statusText = res.sent
+      ? `✅ *Approved & Executed* (\`${approvalId}\`)`
+      : `⚠️ *Approval forward failed* (\`${approvalId}\`): ${res.error ?? res.reason ?? "unknown"}`;
+    await ctx.reply(statusText, { parse_mode: "Markdown" });
+  } else if (data.startsWith("cp:reject:")) {
+    const approvalId = data.slice("cp:reject:".length).trim();
+    const { decideCloudApproval } = await import("../../services/cloud-bridge.js");
+    const res = await decideCloudApproval(approvalId, "reject", { decidedBy: userId });
+    await recordHumanSignal(userId, `cp:reject:${approvalId}`).catch(() => {});
+    const statusText = res.sent
+      ? `❌ *Rejected* (\`${approvalId}\`)`
+      : `⚠️ *Rejection forward failed* (\`${approvalId}\`): ${res.error ?? res.reason ?? "unknown"}`;
+    await ctx.reply(statusText, { parse_mode: "Markdown" });
   } else if (data.startsWith("cp:done:")) {
     const key = data.slice("cp:done:".length);
     const { getCronJob, updateCronJob } = await import("../../db/crons.js");

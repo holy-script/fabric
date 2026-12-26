@@ -3,8 +3,8 @@
 > **Quick Resume Header (For New Chats & Agents)**
 > - **Date:** December 27, 2026
 > - **Repository:** `/Users/holyscript/Desktop/projects/fabric` (branch `main`)
-> - **Active Phase:** `Phase 0` (complete) → Next: `Phase 1` (Activate the Real Cloudflare Computer)
-> - **Phase Tracker:** `[x] Phase 0` · `[ ] Phase 1` · `[ ] Phase 2` · `[ ] Phase 3`
+> - **Active Phase:** `Phase 1` (complete) → Next: `Phase 2` (Revamp the Fabric Website)
+> - **Phase Tracker:** `[x] Phase 0` · `[x] Phase 1` · `[ ] Phase 2` · `[ ] Phase 3`
 > - **Mirrored Working Memory Keys:** `research/fabric_system_of_systems_roadmap`, `core/fabric_constitution`
 > - **Hard Invariants:**
 >   - **Upstash QStash Only:** Never add `"crons"` to `vercel.json`.
@@ -59,22 +59,15 @@
 - [x] Remove dead tracked test fixture files (`data/music/songs/test_song_123.json`, `data/music/songs/gem_alpha_789.json`, `data/music/playlists/mobile_playlist_1.json`, `data/music/playlists/test_playlist_focus.json`, 4 tracked `data/music/playlists/mix-*.json`, `data/sample_voice_reply.wav`); keep `data/subsystem_registry.json` (used by `src/services/registry.ts`)
 - [x] Refresh `cloud/scripts/seed.ts` for Dec 27, 2026 active threads (IITM Jan 10, 2027 End-Term Exam Sprint, Nandan Kanan Homestay Website v1, Home Fitness vocal resonance/posture stack, `fabric-pipe` node & edge to `fabric-os`) and add unit tests in `cloud/tests/graph_ooda.test.ts`
 - [x] Run `bun run cloud/scripts/seed.ts --dry-run`
-- [ ] Live Cloud Brain verification (`GET /health`, `seed.ts --apply`, `POST /ooda/tick?dryRun=true`) — **pending local secrets**: `FABRIC_CLOUD_BRAIN_URL` and `FABRIC_API_SECRET` are not set in `.env`, `.env.local`, `cloud/.dev.vars`, or shell environment. Run manually once exported:
-  ```bash
-  export FABRIC_CLOUD_BRAIN_URL="https://<your-worker>.workers.dev"
-  export FABRIC_API_SECRET="<your-secret>"
-  curl -sf "${FABRIC_CLOUD_BRAIN_URL}/health"
-  bun run cloud/scripts/seed.ts --apply
-  curl -sf -X POST -H "Authorization: Bearer ${FABRIC_API_SECRET}" \
-    "${FABRIC_CLOUD_BRAIN_URL}/ooda/tick?dryRun=true"
-  ```
+- [x] Live Cloud Brain verification (`GET /health`, `seed.ts --apply`, `POST /ooda/tick?dryRun=true`) — verified live against `https://fabric-cloud-brain.palashjohricool.workers.dev` (secrets reconciled across `.env`, `cloud/.dev.vars`, Cloudflare, and Vercel Production; Vercel watchdog parity flips from `401` → `200` after next Vercel production deploy).
 - [x] Verify green builds and tests: root `npm run build` & `bun test`, `cloud/` `npm run typecheck` & `bun test`
 
 ### Phase 1: Activate the Real Cloudflare Computer
-- [ ] Introduce `WorkspaceAdapter` wrapping `@cloudflare/computer` + R2 artifact spillover
-- [ ] Enable `worker_loaders` Code Mode + `@cloudflare/think` with Telegram HITL approvals (`approveExecution` / `rejectExecution`)
-- [ ] Add bi-temporal graph edges (`valid_from`, `valid_until`, `superseded_at`) + 3-Phase Dreaming consolidation
-- [ ] Implement Hermes-style `/skills/*.md` procedural skill compiler & 7-day Curator loop
+- [x] Introduce `WorkspaceAdapter` wrapping `@cloudflare/computer` + optional R2 artifact spillover (`cloud/src/workspace.ts`, spills `/artifacts/` and `>64KB` when `FABRIC_ARTIFACTS` is bound)
+- [x] Add `worker_loaders` Code Mode (`cloud/src/codemode.ts`, `globalOutbound: null` by default, `POST /code/exec` with graceful `501 not_configured` fallback — **Cloudflare Free Plan note:** `wrangler deploy` rejects `worker_loaders` with code `10195` *"In order to use Dynamic Workers, you must switch to a paid plan"*, so `worker_loaders` is omitted from `cloud/wrangler.jsonc` until upgraded)
+- [x] Build durable HITL `ApprovalQueue` (`cloud/src/approvals.ts`) + Telegram `cp:approve:` / `cp:reject:` inline keyboards & callback bridge (`src/services/cloud-bridge.ts`, `src/bot/handlers/callbacks.ts`) + lightweight Gemini planning harness (`cloud/src/think.ts`; `@cloudflare/think@0.26.1` skipped due to incompatible peer deps `agents >= 0.38.0`, `ai ^7.0.0`, `react ^19.0.0`)
+- [x] Add bi-temporal graph edges (`valid_from`, `valid_until`, `superseded_at` + idempotent migration + `supersedeEdge` + `?asOf=` traversal) and 3-Phase Nightly Dreaming consolidation (`cloud/src/dream.ts`, `/memory/dream-latest.md`, auto-triggered 03:00–05:00 IST)
+- [x] Implement Hermes-style `/skills/*.md` procedural `SkillStore` & 7-day Curator loop (`cloud/src/skills.ts`, starter skills seeded, `/skills/_curator_log.md`)
 - [ ] Optional: Local MacBook M3 Pro outbound WebSocket worker bridge & persistent CDP Cloud Browser (`agents/browser/ai-sdk`)
 
 ### Phase 2: Revamp the Fabric Website
@@ -92,9 +85,12 @@
 
 ---
 
-## 4. Phase 0 Verification Snapshot
+## 4. Phase 0 & Phase 1 Verification Snapshot
 - **Date:** December 27, 2026
-- **Root Test Suite:** `455 pass, 0 fail` across `40` files (`5,567 expect() calls`), `npm run build` (`tsc`) passed
-- **Cloud Test Suite:** `16 pass, 0 fail` across `2` files (`155 expect() calls`), `npm run typecheck` (`tsc --noEmit`) passed
-- **Seed Dry-Run:** `mode: "dry-run"`, `constitutionBytes: 603`, `nodes: 10`, `edges: 7` (includes `fabric-pipe` → `fabric-os`)
-- **Live Cloud Brain Probe:** Skipped — `FABRIC_CLOUD_BRAIN_URL` and `FABRIC_API_SECRET` absent in local environment (`.env`, `.env.local`, `cloud/.dev.vars`, and shell env). See Phase 0 manual command above.
+- **Live Cloud Brain URL:** `https://fabric-cloud-brain.palashjohricool.workers.dev`
+- **Phase 0 Live Probe:** `GET /health` → `ok: true`; `seed.ts --apply` → `constitutionSynced: true`, `nodesUpserted: 10`, `edgesLinked: 7`; `POST /ooda/tick?dryRun=true` → `decision: noop` (quiet hours `04:27 IST`), `calendar.available: true` (`438` events); watchdog returned `401` pending Vercel production redeploy with reconciled `FABRIC_API_SECRET`.
+- **Root Test Suite:** `465 pass, 0 fail` across `41` files (`5,625 expect() calls`), `npm run build` (`tsc`) passed
+- **Cloud Test Suite:** `25 pass, 0 fail` across `3` files (`206 expect() calls`), `npm run typecheck` (`tsc --noEmit`) passed
+- **Entitlements / Dependency Notes:**
+  - `worker_loaders`: Cloudflare API returned code `10195` (requires Workers Paid plan); `cloud/src/codemode.ts` remains wired and returns `501 not_configured` cleanly.
+  - `@cloudflare/think@0.26.1`: Requires `agents >= 0.38.0`, `ai ^7.0.0`, `react ^19.0.0`; replaced by zero-bloat Gemini planning harness in `cloud/src/think.ts`.

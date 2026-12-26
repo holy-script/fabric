@@ -8,17 +8,39 @@ import {
   type SqlValue,
   type UpsertNodeInput,
 } from "./graph.js";
-import { evaluateOodaTick, runOptionalCronWatchdog, type OodaDecision } from "./ooda.js";
+import {
+  evaluateOodaTick,
+  getLocalTimeParts,
+  runOptionalCronWatchdog,
+  type OodaDecision,
+} from "./ooda.js";
 import { fetchCalendarSnapshot, type CalendarSnapshot } from "./calendar.js";
 import {
+  buildApprovalCardHtml,
+  buildApprovalInlineKeyboard,
   buildInlineKeyboardForDecision,
   sendTelegramHtmlCard,
   synthesizeOodaCard,
   type TelegramInlineKeyboard,
 } from "./telegram.js";
+import {
+  CloudflareWorkspaceAdapter,
+  type R2BucketLike,
+  type WorkspaceAdapter,
+} from "./workspace.js";
+import {
+  executeSandboxedCode,
+  type DynamicWorkerLoaderLike,
+} from "./codemode.js";
+import { ApprovalQueue } from "./approvals.js";
+import { runDreamConsolidation } from "./dream.js";
+import { SkillStore, type SkillStatus } from "./skills.js";
+import { planWithApprovalHarness } from "./think.js";
 
 export interface FabricBrainEnv extends Cloudflare.Env {
   FABRIC_BRAIN: DurableObjectNamespace<FabricBrainAgent>;
+  FABRIC_ARTIFACTS?: R2BucketLike;
+  LOADER?: DynamicWorkerLoaderLike;
   TIMEZONE?: string;
   QUIET_HOURS?: string;
   TELEGRAM_BOT_TOKEN?: string;
@@ -36,6 +58,8 @@ export interface FabricBrainState {
   busyUntil: string | null;
   lastOodaAction: string | null;
   lastOodaAt: string | null;
+  lastDreamAt?: string | null;
+  lastCuratedAt?: string | null;
 }
 
 export interface OodaExecutionResult {
@@ -82,24 +106,32 @@ export class FabricBrainAgent extends Agent<FabricBrainEnv, FabricBrainState> {
     busyUntil: null,
     lastOodaAction: null,
     lastOodaAt: null,
+    lastDreamAt: null,
+    lastCuratedAt: null,
   };
 
   private _graph?: PropertyGraph;
   private _workspace?: Workspace;
+  private _workspaceAdapter?: WorkspaceAdapter;
+  private _approvals?: ApprovalQueue;
+  private _skills?: SkillStore;
+
+  private createSqlExecutor(): SqlExecutor {
+    return {
+      exec: <T extends Record<string, unknown>>(
+        query: string,
+        ...params: SqlValue[]
+      ): T[] => {
+        return this.ctx.storage.sql
+          .exec<Record<string, SqlStorageValue>>(query, ...params)
+          .toArray() as unknown as T[];
+      },
+    };
+  }
 
   protected get graph(): PropertyGraph {
     if (!this._graph) {
-      const executor: SqlExecutor = {
-        exec: <T extends Record<string, unknown>>(
-          query: string,
-          ...params: SqlValue[]
-        ): T[] => {
-          return this.ctx.storage.sql
-            .exec<Record<string, SqlStorageValue>>(query, ...params)
-            .toArray() as unknown as T[];
-        },
-      };
-      this._graph = new PropertyGraph(executor);
+      this._graph = new PropertyGraph(this.createSqlExecutor());
       this._graph.initSchema();
     }
     return this._graph;
@@ -115,8 +147,82 @@ export class FabricBrainAgent extends Agent<FabricBrainEnv, FabricBrainState> {
     return this._workspace;
   }
 
+  protected get workspaceAdapter(): WorkspaceAdapter {
+    if (!this._workspaceAdapter) {
+      this._workspaceAdapter = new CloudflareWorkspaceAdapter({
+        workspace: this.workspace,
+        r2: this.env.FABRIC_ARTIFACTS,
+      });
+    }
+    return this._workspaceAdapter;
+  }
+
+  protected get skills(): SkillStore {
+    if (!this._skills) {
+      this._skills = new SkillStore(this.workspaceAdapter);
+    }
+    return this._skills;
+  }
+
+  protected get approvals(): ApprovalQueue {
+    if (!this._approvals) {
+      const queue = new ApprovalQueue(this.createSqlExecutor());
+      queue.initSchema();
+      queue.registerHandler("workspace_write", async (record) => {
+        const path = String(record.payload.path ?? "").trim();
+        const content = record.payload.content;
+        if (!path || typeof content !== "string") {
+          throw new Error("workspace_write requires string 'path' and 'content'");
+        }
+        return await this.workspaceAdapter.writeFile(path, content);
+      });
+      queue.registerHandler("graph_upsert", async (record) => {
+        const payload = record.payload as unknown as UpsertNodeInput;
+        if (!payload?.id || !payload?.title) {
+          throw new Error("graph_upsert requires 'id' and 'title'");
+        }
+        return this.graph.upsertNode(payload);
+      });
+      queue.registerHandler("skill_upsert", async (record) => {
+        const payload = record.payload as {
+          slug?: string;
+          title?: string;
+          body?: string;
+          status?: SkillStatus;
+          triggers?: string[];
+        };
+        if (!payload?.slug || !payload?.title || typeof payload.body !== "string") {
+          throw new Error("skill_upsert requires 'slug', 'title', and string 'body'");
+        }
+        return await this.skills.upsertSkill({
+          slug: payload.slug,
+          title: payload.title,
+          body: payload.body,
+          status: payload.status,
+          triggers: payload.triggers,
+        });
+      });
+      queue.registerHandler("code_exec", async (record) => {
+        const code = String(record.payload.code ?? "");
+        const res = await executeSandboxedCode({
+          loader: this.env.LOADER,
+          code,
+          input: record.payload.input,
+          allowOutbound: record.payload.allowOutbound === true,
+        });
+        if (!res.ok) {
+          throw new Error(res.error ?? "Sandboxed code execution failed");
+        }
+        return res;
+      });
+      this._approvals = queue;
+    }
+    return this._approvals;
+  }
+
   async onStart(): Promise<void> {
     this.graph.initSchema();
+    this.approvals.initSchema();
     await this.ensureWorkspaceSeeded();
     // 15-minute OODA loop alarm (900 seconds, idempotent across DO restarts)
     await this.scheduleEvery(900, "runOodaAlarm");
@@ -124,9 +230,11 @@ export class FabricBrainAgent extends Agent<FabricBrainEnv, FabricBrainState> {
 
   async ensureWorkspaceSeeded(): Promise<void> {
     try {
-      await this.workspace.fs.mkdir("/sops", { recursive: true });
+      await this.workspaceAdapter.mkdir("/sops", { recursive: true });
+      await this.workspaceAdapter.mkdir("/memory", { recursive: true });
       await this.seedFileIfMissing("/constitution.md", DEFAULT_CONSTITUTION);
       await this.seedFileIfMissing("/sops/ooda.md", DEFAULT_OODA_SOP);
+      await this.skills.ensureSeeded();
     } catch {
       // Workspace initialization is non-fatal for graph/OODA operations
     }
@@ -136,32 +244,66 @@ export class FabricBrainAgent extends Agent<FabricBrainEnv, FabricBrainState> {
     path: string,
     content: string
   ): Promise<void> {
-    try {
-      await this.workspace.fs.stat(path);
-    } catch {
-      await this.workspace.fs.writeFile(path, content);
+    const exists = await this.workspaceAdapter.fileExists(path);
+    if (!exists) {
+      await this.workspaceAdapter.writeFile(path, content);
     }
   }
 
   async readWorkspaceFile(path: string): Promise<string> {
-    return await this.workspace.fs.readFile(path, "utf8");
+    return await this.workspaceAdapter.readFile(path);
   }
 
   async writeWorkspaceFile(path: string, content: string): Promise<void> {
-    const slashIdx = path.lastIndexOf("/");
-    if (slashIdx > 0) {
-      const dir = path.slice(0, slashIdx);
-      await this.workspace.fs.mkdir(dir, { recursive: true });
-    }
-    await this.workspace.fs.writeFile(path, content);
+    await this.workspaceAdapter.writeFile(path, content);
   }
 
   async listWorkspaceFiles(prefix = "/"): Promise<string[]> {
-    return await this.workspace.fs.ls(prefix);
+    return await this.workspaceAdapter.ls(prefix);
   }
 
   async runOodaAlarm(): Promise<void> {
-    await this.executeOodaTick({ dryRun: false });
+    const now = new Date();
+    await this.executeOodaTick({ dryRun: false, now });
+    await this.runNightlyMaintenanceIfDue(now);
+  }
+
+  private async runNightlyMaintenanceIfDue(now: Date): Promise<void> {
+    const timezone = this.env.TIMEZONE ?? "Asia/Kolkata";
+    const { hour } = getLocalTimeParts(now, timezone);
+    if (hour < 3 || hour >= 5) return;
+
+    const lastDreamMs = this.state.lastDreamAt ? Date.parse(this.state.lastDreamAt) : NaN;
+    const hoursSinceDream = Number.isFinite(lastDreamMs)
+      ? (now.getTime() - lastDreamMs) / 3_600_000
+      : Infinity;
+
+    if (hoursSinceDream >= 20) {
+      try {
+        await runDreamConsolidation({
+          graph: this.graph,
+          workspace: this.workspaceAdapter,
+          options: { now, lastDreamAt: this.state.lastDreamAt ?? null, dryRun: false },
+        });
+        this.setState({ ...this.state, lastDreamAt: now.toISOString() });
+      } catch {
+        // Non-fatal maintenance error
+      }
+    }
+
+    const lastCuratedMs = this.state.lastCuratedAt ? Date.parse(this.state.lastCuratedAt) : NaN;
+    const daysSinceCurate = Number.isFinite(lastCuratedMs)
+      ? (now.getTime() - lastCuratedMs) / 86_400_000
+      : Infinity;
+
+    if (daysSinceCurate >= 7) {
+      try {
+        await this.skills.runCurator({ now, dryRun: false });
+        this.setState({ ...this.state, lastCuratedAt: now.toISOString() });
+      } catch {
+        // Non-fatal curator error
+      }
+    }
   }
 
   async executeOodaTick(
@@ -290,6 +432,12 @@ export class FabricBrainAgent extends Agent<FabricBrainEnv, FabricBrainState> {
 
     if (method === "GET" && path === "/health") {
       const now = new Date();
+      let skillsCount = 0;
+      try {
+        skillsCount = (await this.skills.listSkills()).length;
+      } catch {
+        skillsCount = 0;
+      }
       return jsonResponse({
         ok: true,
         service: "fabric-cloud-brain",
@@ -300,6 +448,12 @@ export class FabricBrainAgent extends Agent<FabricBrainEnv, FabricBrainState> {
         starvedNodes: this.graph.findStarvedNodes(5).length,
         lastOodaAt: this.state.lastOodaAt,
         lastOodaAction: this.state.lastOodaAction,
+        skillsCount,
+        pendingApprovals: this.approvals.countPending(),
+        lastDreamAt: this.state.lastDreamAt ?? null,
+        lastCuratedAt: this.state.lastCuratedAt ?? null,
+        codeModeEnabled: Boolean(this.env.LOADER),
+        r2SpilloverEnabled: Boolean(this.env.FABRIC_ARTIFACTS),
       });
     }
 
@@ -353,12 +507,14 @@ export class FabricBrainAgent extends Agent<FabricBrainEnv, FabricBrainState> {
           | "out"
           | "in"
           | "both";
+        const asOf = url.searchParams.get("asOf");
         const results = this.graph.traverseNeighbors(
           startId,
           Number.isFinite(depth) && depth > 0 ? depth : 2,
-          direction
+          direction,
+          asOf
         );
-        return jsonResponse({ ok: true, count: results.length, results });
+        return jsonResponse({ ok: true, count: results.length, asOf: asOf ?? null, results });
       }
 
       if (method === "GET" && path === "/graph/starved") {
@@ -392,6 +548,8 @@ export class FabricBrainAgent extends Agent<FabricBrainEnv, FabricBrainState> {
           target_id?: string;
           relation?: string;
           weight?: number;
+          valid_from?: string;
+          supersedeExisting?: boolean;
         };
         if (!body?.source_id || !body?.target_id || !body?.relation) {
           return jsonResponse(
@@ -406,9 +564,37 @@ export class FabricBrainAgent extends Agent<FabricBrainEnv, FabricBrainState> {
           body.source_id,
           body.target_id,
           body.relation,
-          body.weight ?? 1.0
+          body.weight ?? 1.0,
+          new Date(),
+          {
+            valid_from: body.valid_from,
+            supersedeExisting: body.supersedeExisting,
+          }
         );
         return jsonResponse({ ok: true, edge }, 201);
+      }
+
+      if (method === "POST" && path === "/graph/edge/supersede") {
+        const body = (await request.json()) as {
+          source_id?: string;
+          target_id?: string;
+          relation?: string;
+        };
+        if (!body?.source_id || !body?.target_id || !body?.relation) {
+          return jsonResponse(
+            { error: "Fields 'source_id', 'target_id', and 'relation' are required" },
+            400
+          );
+        }
+        const edge = this.graph.supersedeEdge(
+          body.source_id,
+          body.target_id,
+          body.relation
+        );
+        if (!edge) {
+          return jsonResponse({ ok: false, error: "Edge not found" }, 404);
+        }
+        return jsonResponse({ ok: true, edge });
       }
 
       if (method === "POST" && path === "/sensors") {
@@ -486,6 +672,20 @@ export class FabricBrainAgent extends Agent<FabricBrainEnv, FabricBrainState> {
           this.setState({ ...this.state, busyUntil });
         }
 
+        const approveMatch = detail ? detail.match(/^cp:approve:([a-zA-Z0-9_-]+)$/) : null;
+        if (approveMatch) {
+          const approval = await this.approvals.approveExecution(approveMatch[1], "telegram");
+          return jsonResponse({ ok: true, interaction: entry, approval });
+        }
+
+        const rejectMatch = detail ? detail.match(/^cp:reject:([a-zA-Z0-9_-]+)$/) : null;
+        if (rejectMatch) {
+          const approval = this.approvals.rejectExecution(rejectMatch[1], undefined, {
+            decidedBy: "telegram",
+          });
+          return jsonResponse({ ok: true, interaction: entry, approval });
+        }
+
         const doneMatch = detail ? detail.match(/^cp:done:([a-zA-Z0-9_-]+)$/) : null;
         const targetNodeId =
           (typeof body.touchNodeId === "string" && body.touchNodeId.trim()) ||
@@ -533,6 +733,231 @@ export class FabricBrainAgent extends Agent<FabricBrainEnv, FabricBrainState> {
         }
         await this.writeWorkspaceFile(body.path, body.content);
         return jsonResponse({ ok: true, path: body.path });
+      }
+
+      if (method === "POST" && path === "/code/exec") {
+        const body = (await request.json()) as {
+          code?: string;
+          input?: unknown;
+          timeoutMs?: number;
+          allowOutbound?: boolean;
+          requireApproval?: boolean;
+          title?: string;
+          summary?: string;
+        };
+        if (!body?.code || typeof body.code !== "string") {
+          return jsonResponse({ error: "Field 'code' string is required" }, 400);
+        }
+        if (body.requireApproval) {
+          const approval = this.approvals.requestApproval({
+            actionType: "code_exec",
+            title: body.title ?? "Sandboxed Code Execution",
+            summary: body.summary ?? body.code.slice(0, 140),
+            payload: {
+              code: body.code,
+              input: body.input,
+              allowOutbound: body.allowOutbound === true,
+            },
+          });
+          return jsonResponse({ ok: true, approvalRequired: true, approval }, 202);
+        }
+        const result = await executeSandboxedCode({
+          loader: this.env.LOADER,
+          code: body.code,
+          input: body.input,
+          timeoutMs: body.timeoutMs,
+          allowOutbound: body.allowOutbound === true,
+        });
+        const status = result.mode === "not_configured" ? 501 : result.ok ? 200 : 400;
+        return jsonResponse(result, status);
+      }
+
+      if (method === "GET" && path === "/approvals") {
+        const statusParam = url.searchParams.get("status") ?? undefined;
+        const limit = Number(url.searchParams.get("limit") ?? "50");
+        const approvals = this.approvals.listApprovals(
+          statusParam as any,
+          Number.isFinite(limit) && limit > 0 ? limit : 50
+        );
+        return jsonResponse({ ok: true, count: approvals.length, approvals });
+      }
+
+      if (method === "POST" && path === "/approvals") {
+        const body = (await request.json()) as {
+          actionType?: string;
+          title?: string;
+          summary?: string;
+          payload?: Record<string, unknown>;
+          notifyTelegram?: boolean;
+          dryRun?: boolean;
+        };
+        if (!body?.actionType || !body?.title || !body?.summary) {
+          return jsonResponse(
+            { error: "Fields 'actionType', 'title', and 'summary' are required" },
+            400
+          );
+        }
+        const approval = this.approvals.requestApproval({
+          actionType: body.actionType,
+          title: body.title,
+          summary: body.summary,
+          payload: body.payload ?? {},
+        });
+
+        let telegramSent = false;
+        if (
+          body.notifyTelegram !== false &&
+          !body.dryRun &&
+          this.env.TELEGRAM_BOT_TOKEN &&
+          this.env.TELEGRAM_USER_ID
+        ) {
+          const sendRes = await sendTelegramHtmlCard({
+            botToken: this.env.TELEGRAM_BOT_TOKEN,
+            chatId: this.env.TELEGRAM_USER_ID,
+            html: buildApprovalCardHtml({
+              id: approval.id,
+              actionType: approval.action_type,
+              title: approval.title,
+              summary: approval.summary,
+            }),
+            inlineKeyboard: buildApprovalInlineKeyboard(approval.id),
+          });
+          telegramSent = sendRes.sent;
+        }
+        return jsonResponse({ ok: true, approval, telegramSent }, 201);
+      }
+
+      if (method === "POST" && path === "/approvals/decide") {
+        const body = (await request.json()) as {
+          id?: string;
+          decision?: "approve" | "reject";
+          reason?: string;
+          decidedBy?: string;
+        };
+        if (!body?.id || (body.decision !== "approve" && body.decision !== "reject")) {
+          return jsonResponse(
+            { error: "Fields 'id' and 'decision' ('approve' | 'reject') are required" },
+            400
+          );
+        }
+        const approval =
+          body.decision === "approve"
+            ? await this.approvals.approveExecution(body.id, body.decidedBy ?? "operator")
+            : this.approvals.rejectExecution(body.id, body.reason, {
+                decidedBy: body.decidedBy ?? "operator",
+              });
+        return jsonResponse({ ok: true, approval });
+      }
+
+      if (method === "POST" && path === "/dream/consolidate") {
+        const queryDryRun =
+          url.searchParams.get("dryRun") === "1" ||
+          url.searchParams.get("dryRun") === "true";
+        let bodyDryRun = false;
+        if (request.headers.get("Content-Type")?.includes("application/json")) {
+          const parsed = (await request.json().catch(() => ({}))) as { dryRun?: boolean };
+          bodyDryRun = parsed.dryRun === true;
+        }
+        const dryRun = queryDryRun || bodyDryRun;
+        const report = await runDreamConsolidation({
+          graph: this.graph,
+          workspace: this.workspaceAdapter,
+          options: {
+            lastDreamAt: this.state.lastDreamAt ?? null,
+            dryRun,
+          },
+        });
+        if (!dryRun) {
+          this.setState({ ...this.state, lastDreamAt: report.ranAt });
+        }
+        return jsonResponse({ ok: true, ...report });
+      }
+
+      if (method === "GET" && path === "/skills") {
+        await this.skills.ensureSeeded();
+        const skills = await this.skills.listSkills();
+        return jsonResponse({ ok: true, count: skills.length, skills });
+      }
+
+      if (method === "GET" && path === "/skills/item") {
+        const slug = url.searchParams.get("slug") ?? "";
+        if (!slug) {
+          return jsonResponse({ error: "Missing 'slug' query parameter" }, 400);
+        }
+        const skill = await this.skills.getSkill(slug);
+        if (!skill) {
+          return jsonResponse({ ok: false, error: `Skill '${slug}' not found` }, 404);
+        }
+        return jsonResponse({ ok: true, skill });
+      }
+
+      if (method === "POST" && path === "/skills") {
+        const body = (await request.json()) as {
+          slug?: string;
+          title?: string;
+          body?: string;
+          status?: SkillStatus;
+          triggers?: string[];
+          recordUse?: boolean;
+        };
+        if (!body?.slug) {
+          return jsonResponse({ error: "Field 'slug' is required" }, 400);
+        }
+        if (body.recordUse) {
+          const skill = await this.skills.recordSkillUse(body.slug);
+          return jsonResponse({ ok: true, skill });
+        }
+        if (!body.title || typeof body.body !== "string") {
+          return jsonResponse(
+            { error: "Fields 'title' and string 'body' are required" },
+            400
+          );
+        }
+        const skill = await this.skills.upsertSkill({
+          slug: body.slug,
+          title: body.title,
+          body: body.body,
+          status: body.status,
+          triggers: body.triggers,
+        });
+        return jsonResponse({ ok: true, skill }, 201);
+      }
+
+      if (method === "POST" && path === "/skills/curate") {
+        const queryDryRun =
+          url.searchParams.get("dryRun") === "1" ||
+          url.searchParams.get("dryRun") === "true";
+        let bodyDryRun = false;
+        if (request.headers.get("Content-Type")?.includes("application/json")) {
+          const parsed = (await request.json().catch(() => ({}))) as { dryRun?: boolean };
+          bodyDryRun = parsed.dryRun === true;
+        }
+        const dryRun = queryDryRun || bodyDryRun;
+        const report = await this.skills.runCurator({ dryRun });
+        if (!dryRun) {
+          this.setState({ ...this.state, lastCuratedAt: report.ranAt });
+        }
+        return jsonResponse({ ok: true, ...report });
+      }
+
+      if (method === "POST" && path === "/think/plan") {
+        const body = (await request.json()) as {
+          goal?: string;
+          queueApprovals?: boolean;
+        };
+        if (!body?.goal || typeof body.goal !== "string") {
+          return jsonResponse({ error: "Field 'goal' string is required" }, 400);
+        }
+        const plan = await planWithApprovalHarness({
+          goal: body.goal,
+          graph: this.graph,
+          workspace: this.workspaceAdapter,
+          approvals: this.approvals,
+          geminiApiKey: this.env.GEMINI_API_KEY,
+          model: this.env.FABRIC_GEMINI_MODEL ?? "gemini-2.5-flash",
+          queueApprovals: body.queueApprovals === true,
+        });
+        return jsonResponse({ ok: true, ...plan });
       }
 
       return jsonResponse({ error: `Not Found: ${method} ${path}` }, 404);

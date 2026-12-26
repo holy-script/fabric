@@ -3,6 +3,7 @@ import fs from "fs";
 import os from "os";
 import path from "path";
 import {
+  decideCloudApproval,
   forwardHumanSignal,
   forwardSensorReading,
   syncConstitutionToCloudBrain,
@@ -250,5 +251,52 @@ describe("Fabric OS — Bidirectional Vercel ↔ Cloudflare Bridge", () => {
       globalThis.fetch = originalFetch;
       if (fs.existsSync(tmpFile)) fs.unlinkSync(tmpFile);
     }
+  });
+
+  it("decideCloudApproval forwards cp:approve and cp:reject decisions to /approvals/decide", async () => {
+    const calls: Array<{ url: string; method?: string; auth?: string; body?: string }> = [];
+    const fetcher = (async (url: RequestInfo | URL, init?: RequestInit) => {
+      const headers = (init?.headers ?? {}) as Record<string, string>;
+      calls.push({
+        url: String(url),
+        method: init?.method,
+        auth: headers["Authorization"],
+        body: typeof init?.body === "string" ? init.body : undefined,
+      });
+      return new Response(JSON.stringify({ ok: true }), { status: 200 });
+    }) as typeof fetch;
+
+    process.env.FABRIC_CLOUD_BRAIN_URL = "https://fabric-cloud-brain.example.workers.dev";
+    process.env.FABRIC_API_SECRET = "test-secret";
+
+    const approveRes = await decideCloudApproval(
+      "apr_123",
+      "approve",
+      { decidedBy: "tg_user_1" },
+      { fetcher }
+    );
+    expect(approveRes).toEqual({ sent: true, status: 200, reason: "ok" });
+    expect(calls[0].url).toBe("https://fabric-cloud-brain.example.workers.dev/approvals/decide");
+    expect(calls[0].method).toBe("POST");
+    expect(calls[0].auth).toBe("Bearer test-secret");
+    expect(JSON.parse(calls[0].body || "{}")).toEqual({
+      id: "apr_123",
+      decision: "approve",
+      decidedBy: "tg_user_1",
+    });
+
+    const rejectRes = await decideCloudApproval(
+      "apr_456",
+      "reject",
+      { reason: "not now", decidedBy: "tg_user_1" },
+      { fetcher }
+    );
+    expect(rejectRes).toEqual({ sent: true, status: 200, reason: "ok" });
+    expect(JSON.parse(calls[1].body || "{}")).toEqual({
+      id: "apr_456",
+      decision: "reject",
+      reason: "not now",
+      decidedBy: "tg_user_1",
+    });
   });
 });

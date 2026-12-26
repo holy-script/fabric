@@ -146,3 +146,22 @@ export async function syncConstitutionToCloudBrain(
 ): Promise<CloudBridgeResult> {
   return syncWorkspaceFileToCloudBrain("/constitution.md", content, options);
 }
+
+export async function decideCloudApproval(
+  id: string,
+  decision: "approve" | "reject",
+  params: { reason?: string; decidedBy?: string } = {},
+  options: CloudBridgeOptions = {}
+): Promise<CloudBridgeResult> {
+  return sendToCloudBrain(
+    "/approvals/decide",
+    {
+      id,
+      decision,
+      reason: params.reason,
+      decidedBy: params.decidedBy ?? "telegram",
+    },
+    options,
+    "POST"
+  );
+}

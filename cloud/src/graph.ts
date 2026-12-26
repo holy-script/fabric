@@ -50,6 +50,18 @@ export interface GraphEdge {
   relation: string;
   weight: number;
   created_at: string;
+  valid_from?: string | null;
+  valid_until?: string | null;
+  superseded_at?: string | null;
+}
+
+interface RawEdgeRow extends Record<string, unknown>, GraphEdge {}
+interface RawInteractionRow extends Record<string, unknown>, InteractionRecord {}
+
+export interface LinkNodesOptions {
+  valid_from?: string | null;
+  valid_until?: string | null;
+  supersedeExisting?: boolean;
 }
 
 export interface TraversalResult {
@@ -187,6 +199,9 @@ export class PropertyGraph {
         relation TEXT NOT NULL,
         weight REAL DEFAULT 1.0,
         created_at TEXT,
+        valid_from TEXT,
+        valid_until TEXT,
+        superseded_at TEXT,
         PRIMARY KEY(source_id, target_id, relation)
       )`,
       `CREATE TABLE IF NOT EXISTS sensor_readings (
@@ -213,6 +228,9 @@ export class PropertyGraph {
       this.sql.exec(stmt);
     }
 
+    // Idempotent bi-temporal migration for existing DO databases
+    this.ensureBiTemporalEdgeColumns();
+
     try {
       this.sql.exec(
         `CREATE VIRTUAL TABLE IF NOT EXISTS nodes_fts USING fts5(
@@ -228,6 +246,49 @@ export class PropertyGraph {
     } catch {
       this.ftsAvailable = false;
     }
+  }
+
+  private ensureBiTemporalEdgeColumns(): void {
+    const cols = this.sql.exec<{ name: string }>(`PRAGMA table_info(edges)`);
+    const existing = new Set(cols.map((c) => c.name));
+    if (!existing.has("valid_from")) {
+      this.sql.exec(`ALTER TABLE edges ADD COLUMN valid_from TEXT`);
+    }
+    if (!existing.has("valid_until")) {
+      this.sql.exec(`ALTER TABLE edges ADD COLUMN valid_until TEXT`);
+    }
+    if (!existing.has("superseded_at")) {
+      this.sql.exec(`ALTER TABLE edges ADD COLUMN superseded_at TEXT`);
+    }
+    this.sql.exec(
+      `UPDATE edges SET valid_from = COALESCE(valid_from, created_at) WHERE valid_from IS NULL`
+    );
+  }
+
+  listAllNodes(limit = 500): GraphNode[] {
+    const rows = this.sql.exec<RawNodeRow>(
+      `SELECT * FROM nodes ORDER BY updated_at DESC LIMIT ?`,
+      limit
+    );
+    return this.hydrateNodes(rows);
+  }
+
+  getInteractionsSince(sinceIso: string | null, limit = 500): InteractionRecord[] {
+    if (!sinceIso) {
+      return this.sql.exec<RawInteractionRow>(
+        `SELECT id, kind, detail, created_at FROM interaction_log ORDER BY created_at DESC LIMIT ?`,
+        limit
+      );
+    }
+    return this.sql.exec<RawInteractionRow>(
+      `SELECT id, kind, detail, created_at
+       FROM interaction_log
+       WHERE created_at >= ?
+       ORDER BY created_at DESC
+       LIMIT ?`,
+      sinceIso,
+      limit
+    );
   }
 
   upsertNode(input: UpsertNodeInput): GraphNode {
@@ -395,29 +456,47 @@ export class PropertyGraph {
     targetId: string,
     relation: string,
     weight = 1.0,
-    now = new Date()
+    now = new Date(),
+    options: LinkNodesOptions = {}
   ): GraphEdge {
     const createdAt = now.toISOString();
+    const validFrom = options.valid_from ?? createdAt;
+    const validUntil = options.valid_until ?? null;
+
+    if (options.supersedeExisting) {
+      this.sql.exec(
+        `UPDATE edges
+         SET valid_until = COALESCE(valid_until, ?),
+             superseded_at = COALESCE(superseded_at, ?)
+         WHERE source_id = ? AND relation = ? AND target_id != ?
+           AND valid_until IS NULL AND superseded_at IS NULL`,
+        createdAt,
+        createdAt,
+        sourceId,
+        relation,
+        targetId
+      );
+    }
+
     this.sql.exec(
-      `INSERT INTO edges (source_id, target_id, relation, weight, created_at)
-       VALUES (?, ?, ?, ?, ?)
+      `INSERT INTO edges (source_id, target_id, relation, weight, created_at, valid_from, valid_until, superseded_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, NULL)
        ON CONFLICT(source_id, target_id, relation)
-       DO UPDATE SET weight = excluded.weight`,
+       DO UPDATE SET weight = excluded.weight,
+                     valid_from = excluded.valid_from,
+                     valid_until = excluded.valid_until,
+                     superseded_at = NULL`,
       sourceId,
       targetId,
       relation,
       weight,
-      createdAt
+      createdAt,
+      validFrom,
+      validUntil
     );
 
-    const rows = this.sql.exec<{
-      source_id: string;
-      target_id: string;
-      relation: string;
-      weight: number;
-      created_at: string;
-    }>(
-      `SELECT source_id, target_id, relation, weight, created_at
+    const rows = this.sql.exec<RawEdgeRow>(
+      `SELECT source_id, target_id, relation, weight, created_at, valid_from, valid_until, superseded_at
        FROM edges
        WHERE source_id = ? AND target_id = ? AND relation = ?`,
       sourceId,
@@ -425,6 +504,35 @@ export class PropertyGraph {
       relation
     );
     return rows[0];
+  }
+
+  supersedeEdge(
+    sourceId: string,
+    targetId: string,
+    relation: string,
+    now = new Date()
+  ): GraphEdge | null {
+    const nowIso = now.toISOString();
+    this.sql.exec(
+      `UPDATE edges
+       SET valid_until = COALESCE(valid_until, ?),
+           superseded_at = ?
+       WHERE source_id = ? AND target_id = ? AND relation = ?`,
+      nowIso,
+      nowIso,
+      sourceId,
+      targetId,
+      relation
+    );
+    const rows = this.sql.exec<RawEdgeRow>(
+      `SELECT source_id, target_id, relation, weight, created_at, valid_from, valid_until, superseded_at
+       FROM edges
+       WHERE source_id = ? AND target_id = ? AND relation = ?`,
+      sourceId,
+      targetId,
+      relation
+    );
+    return rows[0] ?? null;
   }
 
   queryByLens(
@@ -536,7 +644,8 @@ export class PropertyGraph {
   traverseNeighbors(
     startNodeId: string,
     maxDepth = 2,
-    direction: "out" | "in" | "both" = "both"
+    direction: "out" | "in" | "both" = "both",
+    asOf?: string | null
   ): TraversalResult[] {
     if (maxDepth <= 0) return [];
 
@@ -547,6 +656,14 @@ export class PropertyGraph {
       edgeJoin = `e.target_id = t.node_id`;
     } else {
       edgeJoin = `(e.source_id = t.node_id OR e.target_id = t.node_id)`;
+    }
+
+    const temporalParams: SqlValue[] = [];
+    let temporalFilter = `AND e.valid_until IS NULL AND e.superseded_at IS NULL`;
+    if (asOf && asOf.trim()) {
+      const asOfIso = asOf.trim();
+      temporalFilter = `AND COALESCE(e.valid_from, e.created_at) <= ? AND (e.valid_until IS NULL OR e.valid_until > ?)`;
+      temporalParams.push(asOfIso, asOfIso);
     }
 
     const nextNodeExpr =
@@ -578,6 +695,7 @@ export class PropertyGraph {
         FROM walk t
         INNER JOIN edges e ON ${edgeJoin}
         WHERE t.depth < ?
+          ${temporalFilter}
           AND instr(t.visited, ',' || ${nextNodeExpr} || ',') = 0
       )
       SELECT node_id, depth, via_relation, from_node_id, weight
@@ -586,7 +704,8 @@ export class PropertyGraph {
       ORDER BY depth ASC, weight DESC`,
       startNodeId,
       startNodeId,
-      maxDepth
+      maxDepth,
+      ...temporalParams
     );
 
     const bestByNode = new Map<string, CteRow>();
