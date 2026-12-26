@@ -170,7 +170,7 @@ export interface UpdateCronJobInput {
 }
 
 const FIRESTORE_COLLECTION = "fabric_crons";
-const DEFAULT_FIRESTORE_TIMEOUT_MS = 1500;
+const DEFAULT_FIRESTORE_TIMEOUT_MS = 8000;
 let firestoreCooldownUntil = 0;
 
 function isFirestoreInCooldown(): boolean {
@@ -340,24 +340,35 @@ function buildDefaultSystemJobs(now: Date = new Date()): CronJobRecord[] {
 async function fetchAllMergedJobs(options?: CronStoreOptions): Promise<CronJobRecord[]> {
   const timeoutMs = options?.firestoreTimeoutMs ?? DEFAULT_FIRESTORE_TIMEOUT_MS;
   const byId = new Map<string, CronJobRecord>();
+  let firestoreFailed = false;
 
   if (!options?.skipFirestore && db && !isFirestoreInCooldown()) {
-    try {
-      const snap = await withTimeout(
-        db.collection(FIRESTORE_COLLECTION).get(),
-        timeoutMs,
-        "Firestore cron fetch"
-      );
-      firestoreCooldownUntil = 0;
-      snap.forEach((doc) => {
-        const data = doc.data() as CronJobRecord;
-        if (data && data.id) {
-          byId.set(data.id, data);
+    for (let attempt = 1; attempt <= 2; attempt++) {
+      try {
+        const snap = await withTimeout(
+          db.collection(FIRESTORE_COLLECTION).get(),
+          timeoutMs,
+          "Firestore cron fetch"
+        );
+        firestoreCooldownUntil = 0;
+        firestoreFailed = false;
+        snap.forEach((doc) => {
+          const data = doc.data() as CronJobRecord;
+          if (data && data.id) {
+            byId.set(data.id, data);
+          }
+        });
+        break;
+      } catch (err: any) {
+        const msg = String(err?.message || err || "").toLowerCase();
+        const isTimeout = msg.includes("timed out");
+        if (attempt === 1 && isTimeout) {
+          continue;
         }
-      });
-    } catch (err: any) {
-      noteFirestoreFailure(err);
-      console.warn("[CronStore] Firestore fetch warning, using local store:", err?.message);
+        firestoreFailed = true;
+        noteFirestoreFailure(err);
+        console.warn("[CronStore] Firestore fetch warning, using local store:", err?.message);
+      }
     }
   }
 
@@ -376,8 +387,9 @@ async function fetchAllMergedJobs(options?: CronStoreOptions): Promise<CronJobRe
     }
   }
 
-  // Seed default system jobs if none exist for those keys yet (preserving deleted/edited records)
-  if (options?.seedDefaults !== false) {
+  // Seed default system jobs only when Firestore is reachable (or explicitly skipped in local mode)
+  // so a transient cold-start timeout never shadows paused/edited Firestore records with enabled defaults.
+  if (options?.seedDefaults !== false && !firestoreFailed) {
     const allJobs = Array.from(byId.values());
     const defaults = buildDefaultSystemJobs();
     let seededAny = false;

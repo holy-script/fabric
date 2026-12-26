@@ -30,15 +30,5 @@
     { "source": "/explainability", "destination": "/api/docs" },
     { "source": "/island", "destination": "/api/island" },
     { "source": "/quick", "destination": "/api/quick" }
-  ],
-  "crons": [
-    {
-      "path": "/api/cron?job=sentinel",
-      "schedule": "0 14 * * 0"
-    },
-    {
-      "path": "/api/cron?job=briefing",
-      "schedule": "0 2 * * *"
-    }
   ]
 }

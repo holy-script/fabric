@@ -27,6 +27,7 @@ import {
 } from "../services/crons/parser.js";
 import {
   getQStashConfig,
+  recordQStashWakeupOutcome,
   verifyQStashSignature,
 } from "../services/crons/qstash.js";
 import {
@@ -343,6 +344,7 @@ export async function dispatchCronHandler(
     | undefined;
 
   let isQStashVerified = false;
+  let qstashErrorCode: string | undefined;
   if (upstashSig) {
     const qstashCheck = verifyQStashSignature({
       signature: upstashSig,
@@ -352,6 +354,13 @@ export async function dispatchCronHandler(
       nextSigningKey: options.qstashSigningKeys?.next,
     });
     isQStashVerified = qstashCheck.valid;
+    if (!qstashCheck.valid) {
+      qstashErrorCode = qstashCheck.error || "invalid_signature";
+      console.warn(`[CronDispatch] QStash signature verification failed: ${qstashErrorCode}`);
+      if (!options.storeOptions?.skipFirestore) {
+        recordQStashWakeupOutcome({ status: "unauthorized", error: qstashErrorCode }).catch(() => {});
+      }
+    }
   }
 
   const isVercelCron = Boolean(req.headers["x-vercel-cron"]) && !process.env.CRON_SECRET;
@@ -367,6 +376,7 @@ export async function dispatchCronHandler(
       success: false,
       error:
         "Unauthorized. Provide Upstash-Signature, Bearer secret/JWT, x-api-key, ?key=..., or CRON_SECRET.",
+      ...(qstashErrorCode ? { qstashError: qstashErrorCode } : {}),
     });
   }
 
@@ -382,14 +392,22 @@ export async function dispatchCronHandler(
       graceWindowMinutes: Number.isFinite(graceWindowMinutes) ? graceWindowMinutes : undefined,
     });
 
+    if (isQStashVerified && !dryRun && !options.storeOptions?.skipFirestore) {
+      recordQStashWakeupOutcome({ status: "ok", error: null }).catch(() => {});
+    }
+
     return sendJson(res, 200, {
       success: true,
       ...summary,
     });
   } catch (error: any) {
+    const errMsg = error?.message || "Failed to dispatch cron jobs";
+    if (isQStashVerified && !options.storeOptions?.skipFirestore) {
+      recordQStashWakeupOutcome({ status: "error", error: errMsg }).catch(() => {});
+    }
     return sendJson(res, 500, {
       success: false,
-      error: error?.message || "Failed to dispatch cron jobs",
+      error: errMsg,
     });
   }
 }

@@ -52,3 +52,6 @@ When running with Fabric's MCP server (`fabric-os-mcp`), leverage:
 - **Mathematical Formulations**: Use KaTeX LaTeX ($...$ and $$...$$) for equations and optimization functions.
 - **Actionable Verdict**: End strategic responses with prioritized, time-estimated action items (e.g. `[15m] Refactor interface`, `[90m] Deep Work Sprint`).
 
+## ⏱️ Architecture Invariant — Cron Scheduling Policy
+- **Upstash QStash Only — No Vercel Crons:** All scheduled Fabric OS jobs, reminders, and Co-Pilot prompts MUST run exclusively via Upstash QStash (`src/services/crons/qstash.ts` -> `/api/cron?job=dispatch`), with optional Cloudflare Durable Object OODA/watchdog support. Do NOT add `"crons"` to `vercel.json` and do NOT schedule `morning_briefing` or `weekly_sentinel` via Vercel.
+

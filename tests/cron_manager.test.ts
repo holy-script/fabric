@@ -1060,4 +1060,71 @@ describe("Fabric OS — Dynamic Cron & Reminder Manager Suite", () => {
     expect(recSnooze.job.scheduleType).toBe("once");
     expect(recSnooze.job.title).toContain("Snoozed:");
   });
+
+  // =========================================================================
+  // Phase 0B — Upstash-Only Cron Policy (No Vercel Crons)
+  // =========================================================================
+
+  it("18. Enforces Upstash QStash-only cron policy: vercel.json must not define crons", () => {
+    const vercelConfigPath = path.resolve(process.cwd(), "vercel.json");
+    const vercelConfig = JSON.parse(fs.readFileSync(vercelConfigPath, "utf-8"));
+    const crons = vercelConfig.crons;
+    expect(crons === undefined || (Array.isArray(crons) && crons.length === 0)).toBe(true);
+  });
+
+  // =========================================================================
+  // Phase 0C — QStash Observability & Cold-Start Firestore Resilience
+  // =========================================================================
+
+  it("19. Returns safe QStash verification error code (no secrets) on invalid Upstash-Signature", async () => {
+    const signingKey = "test_signing_key_secret_do_not_leak";
+    const badToken = "eyJhbGciOiJIUzI1NiJ9.eyJpc3MiOiJVcHN0YXNoIn0.invalid_sig";
+    const { req, res } = createMockHttpReqRes({
+      method: "POST",
+      url: "/api/cron?job=dispatch",
+      headers: {
+        host: "fabric-one-sage.vercel.app",
+        "x-forwarded-proto": "https",
+        "upstash-signature": badToken,
+        "content-type": "application/json",
+      },
+      body: JSON.stringify({ source: "qstash", trigger: "next_run_wakeup" }),
+    });
+
+    const warnings: string[] = [];
+    const origWarn = console.warn;
+    console.warn = (...args: any[]) => {
+      warnings.push(args.map(String).join(" "));
+    };
+    try {
+      await dispatchCronHandler(req, res, {
+        storeOptions,
+        qstashSigningKeys: { current: signingKey },
+      });
+    } finally {
+      console.warn = origWarn;
+    }
+
+    expect(res.statusCode).toBe(401);
+    const body = JSON.parse(res.body);
+    expect(body.success).toBe(false);
+    expect(body.qstashError).toBe("invalid_signature");
+    expect(res.body).not.toContain(signingKey);
+    expect(warnings.some((w) => w.includes("invalid_signature"))).toBe(true);
+    expect(warnings.some((w) => w.includes(signingKey))).toBe(false);
+  });
+
+  it("20. Configures cold-start-safe Firestore timeouts (>=5000ms) in cron store and QStash meta", () => {
+    const cronDbSrc = fs.readFileSync(path.resolve(process.cwd(), "src/db/crons.ts"), "utf-8");
+    const qstashSrc = fs.readFileSync(path.resolve(process.cwd(), "src/services/crons/qstash.ts"), "utf-8");
+
+    const dbMatch = cronDbSrc.match(/DEFAULT_FIRESTORE_TIMEOUT_MS\s*=\s*(\d+)/);
+    const qstashMatch = qstashSrc.match(/DEFAULT_TIMEOUT_MS\s*=\s*(\d+)/);
+
+    expect(dbMatch).toBeTruthy();
+    expect(Number(dbMatch![1])).toBeGreaterThanOrEqual(5000);
+    expect(qstashMatch).toBeTruthy();
+    expect(Number(qstashMatch![1])).toBeGreaterThanOrEqual(5000);
+    expect(cronDbSrc).toContain("if (options?.seedDefaults !== false && !firestoreFailed)");
+  });
 });

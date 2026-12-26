@@ -8,7 +8,14 @@ import {
   type SqlValue,
   type UpsertNodeInput,
 } from "./graph.js";
-import { evaluateOodaTick, type OodaDecision } from "./ooda.js";
+import { evaluateOodaTick, runOptionalCronWatchdog, type OodaDecision } from "./ooda.js";
+import { fetchCalendarSnapshot, type CalendarSnapshot } from "./calendar.js";
+import {
+  buildInlineKeyboardForDecision,
+  sendTelegramHtmlCard,
+  synthesizeOodaCard,
+  type TelegramInlineKeyboard,
+} from "./telegram.js";
 
 export interface FabricBrainEnv extends Cloudflare.Env {
   FABRIC_BRAIN: DurableObjectNamespace<FabricBrainAgent>;
@@ -19,6 +26,8 @@ export interface FabricBrainEnv extends Cloudflare.Env {
   FABRIC_API_SECRET?: string;
   GEMINI_API_KEY?: string;
   GOOGLE_CALENDAR_ICS_URL?: string;
+  FABRIC_VERCEL_URL?: string;
+  ENABLE_CRON_WATCHDOG?: string;
 }
 
 export interface FabricBrainState {
@@ -31,15 +40,24 @@ export interface FabricBrainState {
 export interface OodaExecutionResult {
   dryRun: boolean;
   decision: OodaDecision;
+  calendar?: CalendarSnapshot;
+  htmlMessage?: string;
+  htmlSource?: "gemini" | "template";
+  inlineKeyboard?: TelegramInlineKeyboard;
   telegramSent: boolean;
+  telegramMode?: "html" | "html_no_style" | "plain_text";
   telegramError?: string;
+  watchdog?: { called: boolean; ok: boolean; status?: number; error?: string };
 }
 
-const DEFAULT_CONSTITUTION = `# Fabric OS Stage 2 — Cloud Brain Constitution
+const DEFAULT_CONSTITUTION = `# Fabric OS Behavioral Constitution v1
 
-- Maintain zero fixed buckets; organize concepts via freeform tags and behavioral edges.
-- Protect quiet hours (23:00-08:00 IST) and respect interjection budgets (>= 90m cooldown).
-- Under prolonged silence (>= 24h), cut nudge frequency and surface 1 nourishing atom with zero guilt.
+- Zero fixed buckets: model active threads via freeform tags and behavioral edges.
+- Protect quiet hours (23:00-08:00 IST), busy windows, and >= 90m interjection cooldowns.
+- Under prolonged silence (>= 24h), cut nudge frequency (>= 360m cooldown) and surface 1 nourishing atom with zero guilt.
+- Favor 3-second State Probes and concrete 5-minute next atoms over lectures or dashboards.
+- Suppress nudges automatically when a live calendar event is in progress.
+- Never fabricate sensor readings: skip offline devices silently instead of mentioning missing logs.
 `;
 
 const DEFAULT_OODA_SOP = `# OODA Loop Standard Operating Procedure
@@ -150,6 +168,30 @@ export class FabricBrainAgent extends Agent<FabricBrainEnv, FabricBrainState> {
   ): Promise<OodaExecutionResult> {
     const now = options.now ?? new Date();
     const dryRun = options.dryRun ?? false;
+    const timezone = this.env.TIMEZONE ?? "Asia/Kolkata";
+
+    const calendar = await fetchCalendarSnapshot(
+      this.env.GOOGLE_CALENDAR_ICS_URL,
+      { now, timezone }
+    );
+    if (calendar.available) {
+      this.graph.recordSensor(
+        {
+          source: "calendar",
+          available: true,
+          updated_at: now.toISOString(),
+          stale_after_minutes: 30,
+          payload: {
+            inEventNow: calendar.inEventNow,
+            currentEventSummary: calendar.currentEventSummary,
+            nextEventSummary: calendar.nextEventSummary,
+            minutesUntilNextEvent: calendar.minutesUntilNextEvent,
+            transitionReady: calendar.transitionReady,
+          },
+        },
+        now
+      );
+    }
 
     const hoursSinceHumanSignal = this.graph.getHoursSinceLastHumanSignal(now);
     const freshSensors = this.graph.getFreshSensors(now);
@@ -157,55 +199,86 @@ export class FabricBrainAgent extends Agent<FabricBrainEnv, FabricBrainState> {
 
     const decision = evaluateOodaTick({
       now,
-      timezone: this.env.TIMEZONE ?? "Asia/Kolkata",
+      timezone,
       quietHours: this.env.QUIET_HOURS ?? "23:00-08:00",
       busyUntil: this.state.busyUntil,
       lastNudgeAt: this.state.lastNudgeAt,
       hoursSinceHumanSignal,
       freshSensors,
       starvedNodes,
+      calendarSnapshot: calendar.available ? calendar : null,
     });
 
+    const watchdogEnabled =
+      this.env.ENABLE_CRON_WATCHDOG === "true" ||
+      this.env.ENABLE_CRON_WATCHDOG === "1";
+    const watchdog = await runOptionalCronWatchdog({
+      vercelUrl: this.env.FABRIC_VERCEL_URL,
+      apiSecret: this.env.FABRIC_API_SECRET,
+      enabled: watchdogEnabled,
+      dryRun,
+    });
+
+    let htmlMessage: string | undefined;
+    let htmlSource: "gemini" | "template" | undefined;
+    let inlineKeyboard: TelegramInlineKeyboard | undefined;
     let telegramSent = false;
+    let telegramMode: "html" | "html_no_style" | "plain_text" | undefined;
     let telegramError: string | undefined;
 
-    if (!dryRun && decision.shouldAct && decision.message) {
-      if (this.env.TELEGRAM_BOT_TOKEN && this.env.TELEGRAM_USER_ID) {
-        try {
-          const resp = await fetch(
-            `https://api.telegram.org/bot${this.env.TELEGRAM_BOT_TOKEN}/sendMessage`,
-            {
-              method: "POST",
-              headers: { "Content-Type": "application/json" },
-              body: JSON.stringify({
-                chat_id: this.env.TELEGRAM_USER_ID,
-                text: decision.message,
-              }),
-            }
-          );
-          telegramSent = resp.ok;
-          if (!resp.ok) {
-            telegramError = `Telegram HTTP ${resp.status}`;
-          }
-        } catch (err) {
-          telegramError = err instanceof Error ? err.message : String(err);
-        }
-      }
-
-      this.graph.recordInteraction(
-        `ooda_${decision.action}`,
-        decision.message,
-        now
+    if (decision.shouldAct) {
+      const constitution = await this.readWorkspaceFile("/constitution.md").catch(
+        () => DEFAULT_CONSTITUTION
       );
-      this.setState({
-        ...this.state,
-        lastNudgeAt: now.toISOString(),
-        lastOodaAction: decision.action,
-        lastOodaAt: now.toISOString(),
+      const card = await synthesizeOodaCard({
+        decision,
+        constitution,
+        calendarSummary: calendar.available ? calendar.summaryText : undefined,
+        geminiApiKey: this.env.GEMINI_API_KEY,
       });
+      htmlMessage = card.html;
+      htmlSource = card.source;
+      inlineKeyboard = buildInlineKeyboardForDecision(decision);
+
+      if (!dryRun) {
+        if (this.env.TELEGRAM_BOT_TOKEN && this.env.TELEGRAM_USER_ID) {
+          const sendRes = await sendTelegramHtmlCard({
+            botToken: this.env.TELEGRAM_BOT_TOKEN,
+            chatId: this.env.TELEGRAM_USER_ID,
+            html: htmlMessage,
+            inlineKeyboard,
+          });
+          telegramSent = sendRes.sent;
+          telegramMode = sendRes.mode;
+          telegramError = sendRes.error;
+        }
+
+        this.graph.recordInteraction(
+          `ooda_${decision.action}`,
+          decision.message ?? htmlMessage,
+          now
+        );
+        this.setState({
+          ...this.state,
+          lastNudgeAt: now.toISOString(),
+          lastOodaAction: decision.action,
+          lastOodaAt: now.toISOString(),
+        });
+      }
     }
 
-    return { dryRun, decision, telegramSent, telegramError };
+    return {
+      dryRun,
+      decision,
+      calendar,
+      htmlMessage,
+      htmlSource,
+      inlineKeyboard,
+      telegramSent,
+      telegramMode,
+      telegramError,
+      watchdog,
+    };
   }
 
   async onRequest(request: Request): Promise<Response> {
@@ -358,7 +431,9 @@ export class FabricBrainAgent extends Agent<FabricBrainEnv, FabricBrainState> {
       }
 
       if (method === "POST" && path === "/ooda/tick") {
-        const queryDryRun = url.searchParams.get("dryRun") === "1";
+        const queryDryRun =
+          url.searchParams.get("dryRun") === "1" ||
+          url.searchParams.get("dryRun") === "true";
         let bodyDryRun = false;
         if (request.headers.get("Content-Type")?.includes("application/json")) {
           const parsed = (await request.json().catch(() => ({}))) as {

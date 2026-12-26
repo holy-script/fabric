@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { Database } from "bun:sqlite";
 import { PropertyGraph, type SqlExecutor, type SqlValue } from "../src/graph.js";
-import { evaluateOodaTick, isWithinQuietHours } from "../src/ooda.js";
+import { evaluateOodaTick, isWithinQuietHours, runOptionalCronWatchdog } from "../src/ooda.js";
 
 function createTestGraph(): { db: Database; graph: PropertyGraph } {
   const db = new Database(":memory:");
@@ -341,5 +341,31 @@ describe("OODA & Silence-Decay Engine", () => {
     expect(nourishDecision.action).toBe("nourish_wildcard");
     expect(nourishDecision.targetNode?.id).toBe("n-starved");
     expect(nourishDecision.message).toContain("no pressure");
+  });
+
+  test("optional self-healing cron watchdog respects ENABLE_CRON_WATCHDOG and dryRun", async () => {
+    const disabled = await runOptionalCronWatchdog({
+      vercelUrl: "https://fabric-one-sage.vercel.app",
+      enabled: false,
+      dryRun: true,
+    });
+    expect(disabled.called).toBe(false);
+
+    const calls: string[] = [];
+    const dryRes = await runOptionalCronWatchdog({
+      vercelUrl: "https://fabric-one-sage.vercel.app/",
+      apiSecret: "sec-123",
+      enabled: true,
+      dryRun: true,
+      fetcher: (async (url: RequestInfo | URL) => {
+        calls.push(String(url));
+        return new Response(JSON.stringify({ success: true }), { status: 200 });
+      }) as typeof fetch,
+    });
+    expect(dryRes.called).toBe(true);
+    expect(dryRes.ok).toBe(true);
+    expect(calls[0]).toBe(
+      "https://fabric-one-sage.vercel.app/api/cron?job=dispatch&dryRun=true"
+    );
   });
 });

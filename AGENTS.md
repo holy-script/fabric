@@ -363,6 +363,7 @@ You are Antigravity, resuming pair-programming on Fabric OS (/Users/holyscript/D
 - Browser automation must always be headless (`headless: true`).
 - Codebase must pass strict TypeScript type-checking (`npx tsc --noEmit`).
 - Use `file://` scheme for file links in all responses.
+- **Cron Scheduling Policy (Upstash QStash Only — No Vercel Crons):** All scheduled Fabric OS jobs, reminders, and Co-Pilot prompts MUST run exclusively via Upstash QStash (`src/services/crons/qstash.ts` -> `/api/cron?job=dispatch`), with optional Cloudflare Durable Object OODA/watchdog support. Do NOT add `"crons"` to `vercel.json` and do NOT schedule `morning_briefing` or `weekly_sentinel` via Vercel.
 
 Please read `AGENTS.md` and ask how you can assist with the next active backlog priority!
 ```

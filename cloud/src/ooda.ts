@@ -1,4 +1,5 @@
 import type { GraphNode, SensorReading } from "./graph.js";
+import type { CalendarSnapshot } from "./calendar.js";
 
 export type OodaAction =
   | "noop"
@@ -17,6 +18,7 @@ export interface OodaInputState {
   hoursSinceHumanSignal: number | null;
   freshSensors: SensorReading[];
   starvedNodes: GraphNode[];
+  calendarSnapshot?: CalendarSnapshot | null;
 }
 
 export interface OodaDecision {
@@ -28,6 +30,7 @@ export interface OodaDecision {
   diagnostics: {
     inQuietHours: boolean;
     isBusy: boolean;
+    inCalendarEvent?: boolean;
     inCooldown: boolean;
     localTimeHHMM: string;
     hoursSinceHumanSignal: number | null;
@@ -112,9 +115,11 @@ export function evaluateOodaTick(state: OodaInputState): OodaDecision {
   const effectiveCooldown = isDeepSilence ? extendedCooldown : baseCooldown;
   const inCooldown = minutesSinceLastNudge < effectiveCooldown;
 
+  const inCalendarEvent = Boolean(state.calendarSnapshot?.inEventNow);
   const diagnostics = {
     inQuietHours,
     isBusy,
+    inCalendarEvent,
     inCooldown,
     localTimeHHMM,
     hoursSinceHumanSignal: silenceHours,
@@ -126,6 +131,16 @@ export function evaluateOodaTick(state: OodaInputState): OodaDecision {
       shouldAct: false,
       action: "noop",
       reason: `Quiet hours active (${quietHours} ${timezone}, local ${localTimeHHMM})`,
+      diagnostics,
+    };
+  }
+
+  if (inCalendarEvent) {
+    const summary = state.calendarSnapshot?.currentEventSummary || "Active event";
+    return {
+      shouldAct: false,
+      action: "noop",
+      reason: `Calendar event in progress: ${summary}`,
       diagnostics,
     };
   }
@@ -208,4 +223,48 @@ export function evaluateOodaTick(state: OodaInputState): OodaDecision {
         : `Recent human signal (${silenceHours.toFixed(1)}h ago); staying out of the way`,
     diagnostics,
   };
+}
+
+/**
+ * Optional self-healing cron watchdog invoked by Cloud Brain behind Upstash QStash.
+ * Strictly guarded by `enabled` and `vercelUrl`; never replaces QStash.
+ */
+export async function runOptionalCronWatchdog(params: {
+  vercelUrl?: string;
+  apiSecret?: string;
+  enabled?: boolean;
+  dryRun?: boolean;
+  timeoutMs?: number;
+  fetcher?: typeof fetch;
+}): Promise<{ called: boolean; ok: boolean; status?: number; error?: string }> {
+  const baseUrl = (params.vercelUrl ?? "").trim().replace(/\/+$/, "");
+  if (!params.enabled || !baseUrl) {
+    return { called: false, ok: false };
+  }
+
+  const fetcher = params.fetcher ?? globalThis.fetch;
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), params.timeoutMs ?? 4000);
+  const query = params.dryRun ? "?job=dispatch&dryRun=true" : "?job=dispatch";
+
+  try {
+    const headers: Record<string, string> = {};
+    if (params.apiSecret?.trim()) {
+      headers["Authorization"] = `Bearer ${params.apiSecret.trim()}`;
+    }
+    const resp = await fetcher(`${baseUrl}/api/cron${query}`, {
+      method: "GET",
+      headers,
+      signal: controller.signal,
+    });
+    return { called: true, ok: resp.ok, status: resp.status };
+  } catch (err) {
+    return {
+      called: true,
+      ok: false,
+      error: err instanceof Error ? err.message : String(err),
+    };
+  } finally {
+    clearTimeout(timer);
+  }
 }

@@ -17,6 +17,9 @@ export interface QStashWakeupState {
   scheduledFor: string | null;
   notBeforeSec?: number | null;
   updatedAt: string;
+  lastWakeupAt?: string | null;
+  lastWakeupStatus?: "ok" | "unauthorized" | "error" | null;
+  lastWakeupError?: string | null;
 }
 
 export interface QStashConfig {
@@ -55,7 +58,7 @@ export interface QStashSyncResult {
 const META_COLLECTION = "fabric_cron_meta";
 const META_DOC_ID = "qstash_wakeup";
 const MAX_QSTASH_DELAY_MS = 7 * 24 * 60 * 60 * 1000; // 7 days free tier max delay
-const DEFAULT_TIMEOUT_MS = 1500;
+const DEFAULT_TIMEOUT_MS = 5000;
 let qstashMetaCooldownUntil = 0;
 
 const DEFAULT_META_DIR = process.env.VERCEL
@@ -448,4 +451,29 @@ export async function syncQStashWakeup(
       error: err?.message || String(err),
     };
   }
+}
+
+/**
+ * Records the last QStash wakeup callback outcome (status + safe error reason code only,
+ * never secret values) in `fabric_cron_meta/qstash_wakeup`.
+ */
+export async function recordQStashWakeupOutcome(
+  outcome: {
+    status: "ok" | "unauthorized" | "error";
+    error?: string | null;
+  },
+  options: QStashSyncOptions = {}
+): Promise<void> {
+  const nowIso = (options.now || new Date()).toISOString();
+  const saved = await loadWakeupState(options);
+  const next: QStashWakeupState = {
+    messageId: saved?.messageId ?? null,
+    scheduledFor: saved?.scheduledFor ?? null,
+    notBeforeSec: saved?.notBeforeSec ?? null,
+    updatedAt: saved?.updatedAt || nowIso,
+    lastWakeupAt: nowIso,
+    lastWakeupStatus: outcome.status,
+    lastWakeupError: outcome.error ? String(outcome.error).slice(0, 120) : null,
+  };
+  await saveWakeupState(next, options);
 }

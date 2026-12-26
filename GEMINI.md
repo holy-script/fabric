@@ -50,6 +50,9 @@ To connect Gemini CLI or any MCP-compatible client to Fabric OS, add the followi
 
 *(Note: Other specialist tools such as `fabric_get_telemetry`, `fabric_convene_council`, and `fabric_calendar_*` are currently quarantined under testing).*
 
+## ⏱️ Cron Scheduling Policy (Upstash QStash Only — No Vercel Crons)
+All scheduled Fabric OS jobs, reminders, and Co-Pilot prompts MUST run exclusively via Upstash QStash (`src/services/crons/qstash.ts` -> `/api/cron?job=dispatch`), with optional Cloudflare Durable Object OODA/watchdog support. Do NOT add `"crons"` to `vercel.json` and do NOT schedule `morning_briefing` or `weekly_sentinel` via Vercel.
+
 ## 💎 Using with Gemini Gems (Gemini Advanced / Pro)
 - **Instructions**: Refer to `data/gemini/fabric_gem_instructions.md`
 - **Knowledge Upload**: Upload `data/gemini/fabric_knowledge_gemini_brief.md` directly into your Gem

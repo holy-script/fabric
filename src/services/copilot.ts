@@ -18,6 +18,7 @@ import {
 import { searchGraph } from "../graph/query.js";
 import { listSongs } from "../music/store.js";
 import { DEFAULT_SIDEQUESTS } from "../bot/commands/sidequest.js";
+import { forwardHumanSignal } from "./cloud-bridge.js";
 
 export type CopilotInputParse =
   | {
@@ -81,6 +82,7 @@ export async function recordHumanSignal(
       // Graceful non-blocking fallback if Firestore is offline
     }
   }
+  forwardHumanSignal({ kind: "human_signal", detail }).catch(() => {});
   return nowIso;
 }
 
@@ -114,6 +116,11 @@ export async function setBusyUntil(
       // Graceful non-blocking fallback
     }
   }
+  forwardHumanSignal({
+    kind: "busy",
+    detail: `busy_${clampedMins}m`,
+    busyMinutes: clampedMins,
+  }).catch(() => {});
   return untilIso;
 }
 

@@ -6,6 +6,7 @@ import { ingestBiometricPayload } from "../services/wearables.js";
 import { ingestFociTelemetry, getFociBridgeState } from "../integrations/foci/bridge.js";
 import { decodeFociPacket } from "../integrations/foci/protocol.js";
 import type { FociTelemetryPacket } from "../integrations/foci/types.js";
+import { forwardSensorReading } from "../services/cloud-bridge.js";
 
 const bot = new Bot(config.telegramToken);
 
@@ -135,6 +136,16 @@ export async function healthHandler(
         : (payload as FociTelemetryPacket);
 
       const result = await ingestFociTelemetry(packet, targetUserId);
+      forwardSensorReading({
+        source: "foci",
+        payload: {
+          mentalState: packet.mentalState,
+          respirationRate: packet.breath?.respirationRate,
+          alertTriggered: result.alertTriggered,
+          dominantBlockState: result.blockFlushed?.dominantState,
+        },
+        ttlMinutes: 120,
+      }).catch(() => {});
 
       res.setHeader("Content-Type", "application/json");
       res.statusCode = 200;
@@ -156,6 +167,18 @@ export async function healthHandler(
 
     // Ingest into Biometric Engine
     const snapshot = await ingestBiometricPayload(targetUserId, payload);
+    forwardSensorReading({
+      source: "biometrics",
+      payload: {
+        source: snapshot.source,
+        recoveryScore: snapshot.recovery?.score,
+        sleepHours: snapshot.sleep?.totalHours,
+        hrvMs: snapshot.hrv?.value,
+        restingHr: snapshot.heartRate?.resting,
+        respirationRate: snapshot.respirationRate,
+      },
+      ttlMinutes: 720,
+    }).catch(() => {});
 
     // Format metrics for notification
     const recoveryScore = snapshot.recovery?.score ?? 70;
@@ -398,6 +421,17 @@ Provide a concise, 1-2 sentence engineering-focused synthesis. No fluff or conve
       };
 
       const tradeId = await createTrade(trade);
+      forwardSensorReading({
+        source: "github",
+        payload: {
+          event: "local-git-hook",
+          repo: repoName,
+          branch,
+          focusHours,
+          factsYield,
+        },
+        ttlMinutes: 240,
+      }).catch(() => {});
 
       // Notify Telegram
       const targetChatId = payload.userId || primaryUserId;
@@ -494,6 +528,18 @@ Provide a concise, 1-2 sentence engineering-focused synthesis. No fluff or conve
       };
 
       const tradeId = await createTrade(trade);
+      forwardSensorReading({
+        source: "github",
+        payload: {
+          event: "push",
+          repo: repoName,
+          branch,
+          commitsProcessed: commits.length,
+          focusHours: estimatedHours,
+          factsYield,
+        },
+        ttlMinutes: 240,
+      }).catch(() => {});
 
       // Telegram notification
       if (primaryUserId) {
@@ -583,6 +629,18 @@ Provide a concise, 1-2 sentence engineering-focused synthesis. No fluff.`;
       };
 
       const tradeId = await createTrade(trade);
+      forwardSensorReading({
+        source: "github",
+        payload: {
+          event: "pull_request",
+          repo: repoName,
+          prNumber: pr.number,
+          action,
+          focusHours: estimatedHours,
+          factsYield,
+        },
+        ttlMinutes: 240,
+      }).catch(() => {});
 
       if (primaryUserId) {
         const actionLabel = isMerged ? "Merged" : action;
