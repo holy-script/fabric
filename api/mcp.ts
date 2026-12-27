@@ -212,8 +212,8 @@ export default async function handler(req: IncomingMessage, res: ServerResponse)
     return;
   }
 
-  // 4. Authenticate incoming MCP requests
-  const isAuthorized = authenticateApiRequest(req, url);
+  // 4. Authenticate incoming MCP requests (accepts OAuth JWT, MCP_CLIENT_SECRET, or FABRIC_API_SECRET)
+  const isAuthorized = authenticateApiRequest(req, url, { allowCronSecret: true });
   if (!isAuthorized) {
     res.statusCode = 401;
     res.setHeader("WWW-Authenticate", 'Bearer realm="Fabric MCP Server"');
