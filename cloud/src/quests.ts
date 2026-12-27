@@ -1,4 +1,4 @@
-import type { SqlExecutor } from "./graph.js";
+import type { PropertyGraph, SqlExecutor } from "./graph.js";
 import type { WorkspaceAdapter } from "./workspace.js";
 import type { LlmRouter, QuotaSnapshot } from "./llm_router.js";
 import { escapeHtml, type TelegramInlineKeyboard } from "./telegram.js";
@@ -148,7 +148,8 @@ export class QuestEngine {
   constructor(
     private readonly sql: SqlExecutor,
     private readonly workspace: WorkspaceAdapter,
-    private readonly router: LlmRouter
+    private readonly router: LlmRouter,
+    private readonly graph?: PropertyGraph
   ) {}
 
   initSchema(): void {
@@ -462,11 +463,44 @@ export class QuestEngine {
       ? `\n\nPrevious artifact tail (build forward, do not repeat):\n${existingArtifact.slice(-1400)}`
       : "";
 
+    // Active Memory Pre-Turn Retrieval: ground every autonomous quest step in live graph + dream log
+    const memorySections: string[] = [];
+    if (this.graph) {
+      try {
+        const matchedNodes = this.graph.searchNodes(`${quest.title} ${quest.kind}`, 5);
+        if (matchedNodes.length > 0) {
+          const lines = matchedNodes.map(
+            (n) =>
+              `- [${n.state}] ${n.title} (${n.id}): ${n.next_atom || n.tags.slice(0, 4).join(", ")}`
+          );
+          memorySections.push(`Relevant Graph Nodes:\n${lines.join("\n")}`);
+        }
+      } catch {
+        // Non-fatal if graph FTS query fails
+      }
+    }
+    try {
+      if (await this.workspace.fileExists("/memory/dream-latest.md")) {
+        const dreamText = await this.workspace.readFile("/memory/dream-latest.md");
+        const excerpt = dreamText.trim().slice(0, 600);
+        if (excerpt) {
+          memorySections.push(`Latest Dream Consolidation Excerpt:\n${excerpt}`);
+        }
+      }
+    } catch {
+      // Non-fatal if dream log absent
+    }
+    const activeMemoryBlock =
+      memorySections.length > 0
+        ? `\n\nActive Memory Context:\n${memorySections.join("\n\n")}`
+        : "";
+
     const prompt = [
       `Quest: ${quest.title} (${quest.kind}, priority ${quest.priority}/10)`,
       `Goal: ${quest.goal}`,
       quest.target_node_id ? `Target Graph Node: ${quest.target_node_id}` : "",
       `Run #${quest.runs_count + 1} at ${now.toISOString()}`,
+      activeMemoryBlock,
       tailContext,
     ]
       .filter(Boolean)

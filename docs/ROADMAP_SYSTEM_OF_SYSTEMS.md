@@ -81,25 +81,29 @@
 - [x] Warm dark amber-wood default palette (`#120E0B`/`#1C1611`/`#D98A3C`) + mellow cream light mode toggle (`#F7F3EB`/`#B86A20`) with Space Grotesk & JetBrains Mono typography
 - [x] Live Bento panels: Cortex & Daily Quota Burn, Autonomous Digital Twin Quest Board, HITL Approval Queue, Knowledge Graph & Hermes Skills, Gateway & Schedules (QStash crons + Working Memory)
 - [x] Wire Mission Control SPA as a **Telegram Mini App** (`Telegram.WebApp.ready()`/`expand()`) + `/cockpit` launcher command (`src/bot/commands/cockpit.ts`)
-- [ ] Explore **MCP Apps (`ui://` resources via `@modelcontextprotocol/ext-apps`)**
+- [x] Expose **MCP Apps (`ui://` interactive HTML resources)** on `/api/mcp` and `src/mcp/server.ts` (`ui://fabric/cockpit`, `ui://fabric/quests`, `ui://fabric/knowledge`, `mimeType: "text/html;profile=mcp-app"`) + `_meta.ui.resourceUri` hints
 
-### Phase 3: FabricPipe (NewPipe Bi-Directional Cloud Engine)
+### Phase 3: FabricPipe (NewPipe Bi-Directional Cloud Engine) & Cloud Reels Pipeline
 - [x] Plug FabricPipe cleanly in as a hot-swappable domain cartridge (`newpipe_sync` + `fabric_pipe` sensor source)
 - [x] Harden `/api/music/sync` contract (schema validation, `400` on malformed JSON/mutations, optional `FABRIC_MUSIC_REQUIRE_AUTH`) and live Sonic Mind / FabricPipe panel in Mission Control SPA (`#panelSonicMind`)
 - [x] Feed ambient mood / listening signals into the Cloud Brain sensor bus (`POST /sensors` with `source: "fabric_pipe"`, non-blocking `1500ms` timeout)
-- [ ] Set up Android CI/CD signed APK builds in `fabric-newpipe`
+- [x] Swap Mistral (HTTP 402) → **Cloudflare Workers AI** (`env.AI` binding, `@cf/meta/llama-3.1-8b-instruct-fast`) & sweep deprecated `gemini-2.5-flash` defaults to `gemini-3.5-flash-lite`
+- [x] Continuous cloud-only **Instagram Saved Reels Pipeline** (canonical URL normalization, Firestore dedup, serverless `skipVault`, live TTL-cached Firestore overlay in `fabric_search_knowledge`, `instagram_sync` cron job with auto-pause on expiry, Instagram Lite zero-cookie direct-share dedup)
+- [x] **Active Memory Pre-Turn Retrieval** in `cloud/src/quests.ts` (injects live `PropertyGraph` nodes + `/memory/dream-latest.md` excerpt into every autonomous quest step)
 
 ---
 
-## 4. Live Verification Snapshot (Multi-Provider + Watchdog + Quest + Phase 3 Server)
-- **Date:** December 27, 2026
-- **Live Cloud Brain URL:** `https://fabric-cloud-brain.palashjohricool.workers.dev` (Version `62dcbea0-b79f-4e8d-8457-e3827414e67b`)
-- **Multi-Provider Secrets & Model Refresh:** All 5 providers (`gemini_flash`, `gemini_flash_lite`, `groq`, `openrouter`, `mistral`) report `configured: true` on Cloudflare Workers. Updated deprecated 2025 model slugs in `cloud/src/llm_router.ts` to live late-2026 models (`gemini-3.5-flash-lite`, `gemini-3.1-flash-lite`, `qwen/qwen3.8-27b`, `nvidia/nemotron-3.5-lightning:free`). Note: Mistral returns HTTP `402` (account billing unconfigured).
-- **Watchdog Auth Parity Fix:** Updated `src/auth/api-auth.ts` so `allowCronSecret` accepts `FABRIC_API_SECRET` alongside `CRON_SECRET`, eliminating the `/api/cron?job=dispatch` `401` watchdog error.
-- **First Real Autonomous Quest Run:** Executed `POST /quests/run` (`dryRun: false`) → `ok: true`, quest `iitm-endterm-pyq-sprint` (`runs_count: 1`), provider `gemini_flash` (`gemini-3.5-flash-lite`), `tokensUsed: 720`, Markdown artifact verified at `/quests/iitm-endterm-pyq-sprint.md`, quota incremented (`requestsUsed: 1`, `tokensUsed: 720`).
-- **Automated Post-Deploy Verification:** Added `scripts/verify_deploy.ts` (`npm run verify:live`), `tests/verify_deploy.test.ts`, and `.github/workflows/verify-deploy.yml`.
-- **Root Test Suite:** `469 pass, 0 fail` across `44` files (`5,656 expect() calls`), `npm run build` (`tsc`) passed
-- **Cloud Test Suite:** `30 pass, 0 fail` across `4` files (`240 expect() calls`), `npm run typecheck` (`tsc --noEmit`) passed
+## 4. System-of-Systems V1 Status: **COMPLETE** (December 27, 2026)
+
+All core phases — **Phase 0, 1, 1.5, 2, and 3 (Server)** — are complete and cloud-native with zero local Mac dependency:
+- **Live Cloud Brain URL:** `https://fabric-cloud-brain.palashjohricool.workers.dev`
+- **5/5 Free LLM Providers:** `gemini_flash` (`gemini-3.5-flash-lite`), `gemini_flash_lite` (`gemini-3.1-flash-lite`), `groq` (`qwen/qwen3.8-27b`), `openrouter` (`nvidia/nemotron-3.5-lightning:free`), and `workers_ai` (`@cf/meta/llama-3.1-8b-instruct-fast`, native `env.AI` binding — zero Mistral 402).
+- **Watchdog Auth Parity:** `src/auth/api-auth.ts` accepts `FABRIC_API_SECRET` alongside `CRON_SECRET` on `/api/cron?job=dispatch`.
+- **Automated Post-Deploy Verification (8/8 Live Checks):** `scripts/verify_deploy.ts` (`npm run verify:live`) verifies Health, Mission Control SPA, FabricPipe Sync, Cockpit JSON, Cloud Brain Health & Quotas, OODA + Watchdog Parity, Quest Dry-Run, and MCP Apps (`ui://fabric/*`).
 - **Entitlements / Dependency Notes:**
   - `worker_loaders`: Cloudflare API returned code `10195` (requires Workers Paid plan); `cloud/src/codemode.ts` remains wired and returns `501 not_configured` cleanly.
   - `@cloudflare/think@0.26.1`: Requires `agents >= 0.38.0`, `ai ^7.0.0`, `react ^19.0.0`; replaced by zero-bloat Gemini planning harness in `cloud/src/think.ts`.
+
+### Backlog / V2 Optional
+- [ ] **FabricPipe Android APK CI/CD:** Signed automated APK builds in `fabric-newpipe`
+- [ ] **Local Mac M3 Pro Bridge:** Optional workstation telemetry & local GPU inference companion daemon

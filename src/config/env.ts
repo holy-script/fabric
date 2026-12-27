@@ -38,7 +38,7 @@ export const config = {
   defaultMarketWatch: process.env.FABRIC_MARKET_WATCH || "GOLDBEES",
   telegramVaultChannelId: process.env.TELEGRAM_VAULT_CHANNEL_ID,
   geminiApiKey: process.env.GEMINI_API_KEY as string,
-  geminiModel: process.env.FABRIC_GEMINI_MODEL || "gemini-2.5-flash",
+  geminiModel: process.env.FABRIC_GEMINI_MODEL || "gemini-3.5-flash-lite",
   firebaseProjectId: process.env.FIREBASE_PROJECT_ID as string,
   firebaseServiceAccountPath: serviceAccountPath,
   firebaseServiceAccountKey: process.env.FIREBASE_SERVICE_ACCOUNT_KEY,

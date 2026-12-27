@@ -264,10 +264,17 @@ function cleanJsonOutput(text: string): string {
 }
 
 /**
- * Calls Gemini Flash with resilient model fallback (gemini-2.5-flash -> gemini-3.5-flash -> gemini-3.8-flash).
+ * Calls Gemini Flash with resilient model fallback (gemini-3.5-flash-lite -> gemini-3.1-flash-lite -> gemini-3.5-flash).
  */
 async function generateGeminiContent(promptParts: any[] | string) {
-  const models = Array.from(new Set([config.geminiModel, "gemini-3.5-flash", "gemini-flash-latest"]));
+  const models = Array.from(
+    new Set([
+      config.geminiModel,
+      "gemini-3.5-flash-lite",
+      "gemini-3.1-flash-lite",
+      "gemini-3.5-flash",
+    ])
+  );
   let lastError: any = null;
 
   for (const modelName of models) {

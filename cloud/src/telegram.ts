@@ -130,7 +130,7 @@ export async function synthesizeOodaCard(params: {
   }
 
   const fetcher = params.fetcher ?? globalThis.fetch;
-  const model = params.model ?? "gemini-2.5-flash";
+  const model = params.model ?? "gemini-3.5-flash-lite";
   const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(
     model
   )}:generateContent?key=${encodeURIComponent(geminiApiKey.trim())}`;

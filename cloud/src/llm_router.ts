@@ -5,14 +5,18 @@ export type ProviderId =
   | "gemini_flash_lite"
   | "groq"
   | "openrouter"
-  | "mistral";
+  | "workers_ai";
 
 export type LlmMode = "background" | "interactive";
+
+export interface WorkersAiBinding {
+  run: (model: string, input: Record<string, unknown>) => Promise<any>;
+}
 
 export interface ProviderConfig {
   id: ProviderId;
   label: string;
-  kind: "gemini" | "openai_compatible";
+  kind: "gemini" | "openai_compatible" | "workers_ai";
   model: string;
   endpoint: string;
   dailyRequestLimit: number;
@@ -27,7 +31,7 @@ export interface ProviderQuotaEnv {
   FABRIC_GEMINI_MODEL?: string;
   GROQ_API_KEY?: string;
   OPENROUTER_API_KEY?: string;
-  MISTRAL_API_KEY?: string;
+  AI?: WorkersAiBinding;
 }
 
 export type ProviderQuotaRow = {
@@ -117,7 +121,7 @@ export function buildProviderConfigs(env: ProviderQuotaEnv): ProviderConfig[] {
   const geminiModel = env.FABRIC_GEMINI_MODEL?.trim() || "gemini-3.5-flash-lite";
   const groqKey = env.GROQ_API_KEY?.trim() || undefined;
   const openrouterKey = env.OPENROUTER_API_KEY?.trim() || undefined;
-  const mistralKey = env.MISTRAL_API_KEY?.trim() || undefined;
+  const hasWorkersAi = Boolean(env.AI && typeof env.AI.run === "function");
 
   return [
     {
@@ -168,27 +172,29 @@ export function buildProviderConfigs(env: ProviderQuotaEnv): ProviderConfig[] {
       apiKey: openrouterKey,
     },
     {
-      id: "mistral",
-      label: "Mistral Small",
-      kind: "openai_compatible",
-      model: "mistral-small-latest",
-      endpoint: "https://api.mistral.ai/v1/chat/completions",
-      dailyRequestLimit: 500,
-      dailyTokenLimit: 300_000,
+      id: "workers_ai",
+      label: "Cloudflare Workers AI (Llama 3.1 8B Fast)",
+      kind: "workers_ai",
+      model: "@cf/meta/llama-3.1-8b-instruct-fast",
+      endpoint: "binding://AI",
+      dailyRequestLimit: 150,
+      dailyTokenLimit: 150_000,
       resetUtcHour: 0,
-      apiKey: mistralKey,
+      apiKey: hasWorkersAi ? "binding" : undefined,
     },
   ];
 }
 
 export class LlmRouter {
   private readonly configs: ProviderConfig[];
+  private readonly ai?: WorkersAiBinding;
 
   constructor(
     private readonly sql: SqlExecutor,
     env: ProviderQuotaEnv
   ) {
     this.configs = buildProviderConfigs(env);
+    this.ai = env.AI;
   }
 
   initSchema(): void {
@@ -442,7 +448,9 @@ export class LlmRouter {
         const callRes =
           cfg.kind === "gemini"
             ? await this.callGemini(cfg, req, fetcher)
-            : await this.callOpenAiCompatible(cfg, req, fetcher);
+            : cfg.kind === "workers_ai"
+              ? await this.callWorkersAi(cfg, req)
+              : await this.callOpenAiCompatible(cfg, req, fetcher);
 
         if (!callRes.ok) {
           const retryableCooldown =
@@ -594,6 +602,52 @@ export class LlmRouter {
       status: resp.status,
       text,
       totalTokens: data.usage?.total_tokens,
+    };
+  }
+
+  private async callWorkersAi(
+    cfg: ProviderConfig,
+    req: WaterfallRequest
+  ): Promise<{ ok: boolean; status?: number; text: string; totalTokens?: number; error?: string }> {
+    if (!this.ai || typeof this.ai.run !== "function") {
+      return { ok: false, status: 503, text: "", error: "Workers AI binding unavailable" };
+    }
+
+    const messages: Array<{ role: string; content: string }> = [];
+    if (req.systemPrompt) {
+      messages.push({ role: "system", content: req.systemPrompt });
+    }
+    messages.push({ role: "user", content: req.prompt });
+
+    const res = await this.ai.run(cfg.model, {
+      messages,
+      max_tokens: req.maxOutputTokens ?? 1200,
+      temperature: req.temperature ?? 0.35,
+    });
+
+    const text =
+      typeof res === "string"
+        ? res.trim()
+        : typeof res?.response === "string"
+          ? res.response.trim()
+          : typeof res?.choices?.[0]?.message?.content === "string"
+            ? res.choices[0].message.content.trim()
+            : "";
+
+    if (!text) {
+      return { ok: false, status: 502, text: "", error: "Empty workers_ai response" };
+    }
+
+    const totalTokens =
+      typeof res?.usage?.total_tokens === "number"
+        ? res.usage.total_tokens
+        : undefined;
+
+    return {
+      ok: true,
+      status: 200,
+      text,
+      totalTokens,
     };
   }
 }

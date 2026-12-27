@@ -434,4 +434,106 @@ describe("Fabric OS — Public HTTP/SSE MCP Server & OAuth Gateway QC Suite", ()
     expect(json.result.isError).toBe(true);
     expect(json.result.content[0].text).toContain("inactive / under testing");
   });
+
+  it("15. Advertises resources capability on initialize", async () => {
+    const { req, res } = createMockHttpReqRes({
+      method: "POST",
+      url: "/api/mcp",
+      headers: {
+        authorization: `Bearer ${mintedJwtToken}`,
+        "content-type": "application/json",
+      },
+      body: JSON.stringify({
+        jsonrpc: "2.0",
+        id: 7,
+        method: "initialize",
+        params: { protocolVersion: "2024-11-05" },
+      }),
+    });
+
+    await handler(req, res);
+    expect(res.statusCode).toBe(200);
+    const json = JSON.parse(res.body);
+    expect(json.result.capabilities.resources).toBeDefined();
+  });
+
+  it("16. Lists all 3 ui://fabric/* MCP App resources with text/html;profile=mcp-app", async () => {
+    const { req, res } = createMockHttpReqRes({
+      method: "POST",
+      url: "/api/mcp",
+      headers: {
+        authorization: `Bearer ${mintedJwtToken}`,
+        "content-type": "application/json",
+      },
+      body: JSON.stringify({
+        jsonrpc: "2.0",
+        id: 8,
+        method: "resources/list",
+        params: {},
+      }),
+    });
+
+    await handler(req, res);
+    expect(res.statusCode).toBe(200);
+    const json = JSON.parse(res.body);
+    const resources = json.result.resources as Array<any>;
+    expect(resources.length).toBe(3);
+    const uris = resources.map((r) => r.uri);
+    expect(uris).toContain("ui://fabric/cockpit");
+    expect(uris).toContain("ui://fabric/quests");
+    expect(uris).toContain("ui://fabric/knowledge");
+    for (const r of resources) {
+      expect(r.mimeType).toBe("text/html;profile=mcp-app");
+    }
+  });
+
+  it("17. Reads all 3 MCP App HTML resources and rejects unknown URIs", async () => {
+    for (const uri of [
+      "ui://fabric/cockpit",
+      "ui://fabric/quests",
+      "ui://fabric/knowledge",
+    ]) {
+      const { req, res } = createMockHttpReqRes({
+        method: "POST",
+        url: "/api/mcp",
+        headers: {
+          authorization: `Bearer ${mintedJwtToken}`,
+          "content-type": "application/json",
+        },
+        body: JSON.stringify({
+          jsonrpc: "2.0",
+          id: `read-${uri}`,
+          method: "resources/read",
+          params: { uri },
+        }),
+      });
+      await handler(req, res);
+      expect(res.statusCode).toBe(200);
+      const json = JSON.parse(res.body);
+      expect(json.result.contents[0].uri).toBe(uri);
+      expect(json.result.contents[0].mimeType).toBe("text/html;profile=mcp-app");
+      expect(json.result.contents[0].text).toContain("<!DOCTYPE html>");
+      expect(json.result.contents[0].text).toContain("Space Grotesk");
+    }
+
+    const { req, res } = createMockHttpReqRes({
+      method: "POST",
+      url: "/api/mcp",
+      headers: {
+        authorization: `Bearer ${mintedJwtToken}`,
+        "content-type": "application/json",
+      },
+      body: JSON.stringify({
+        jsonrpc: "2.0",
+        id: "read-missing",
+        method: "resources/read",
+        params: { uri: "ui://fabric/does-not-exist" },
+      }),
+    });
+    await handler(req, res);
+    expect(res.statusCode).toBe(200);
+    const json = JSON.parse(res.body);
+    expect(json.error).toBeDefined();
+    expect(json.error.code).toBe(-32002);
+  });
 });

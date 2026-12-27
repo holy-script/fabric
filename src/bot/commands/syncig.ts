@@ -4,10 +4,11 @@ import {
   getStoredInstagramSession,
   saveStoredInstagramSession,
   verifyInstagramSession,
-  isReelAlreadyIngestedLocally,
+  isReelAlreadyIngested,
 } from "../../integrations/instagram/saved-poller.js";
 import {
   ingestSavedReel,
+  isServerlessRuntime,
   loadCheckpoint,
   loadVaultTracker,
   checkTorProxy,
@@ -205,8 +206,13 @@ export async function handleSyncIg(ctx: Context) {
       return;
     }
 
-    // 2. Filter for items not yet ingested
-    const pendingItems = reels.filter((r) => !isReelAlreadyIngestedLocally(r.url));
+    // 2. Filter for items not yet ingested (checks local checkpoint + Firestore dedup)
+    const pendingItems = [];
+    for (const r of reels) {
+      if (!(await isReelAlreadyIngested(r.url))) {
+        pendingItems.push(r);
+      }
+    }
 
     if (pendingItems.length === 0) {
       await ctx.api.editMessageText(
@@ -231,12 +237,13 @@ export async function handleSyncIg(ctx: Context) {
     const results: IngestedReelResult[] = [];
     const errors: string[] = [];
 
+    const serverless = isServerlessRuntime();
     for (let idx = 0; idx < pendingItems.length; idx++) {
       const item = pendingItems[idx];
       try {
         const res = await ingestSavedReel(item, {
           userId,
-          bot: ctx.api as any,
+          skipVault: serverless,
         });
         results.push(res);
       } catch (err: any) {
@@ -259,8 +266,8 @@ export async function handleSyncIg(ctx: Context) {
     let summaryText =
       `🎉 *Instagram Auto-Sync Complete!*\n\n` +
       `📥 Processed: *${results.length}/${pendingItems.length}* new reel(s)\n` +
-      `🔥 *Knowledge Garden:* Saved to Firestore\n` +
-      `🎬 *Telegram Vault:* Video files archived\n\n` +
+      `🔥 *Knowledge Garden:* Saved to Firestore (live searchable via MCP)\n` +
+      `🎬 *Telegram Vault:* ${serverless ? "Skipped in serverless mode (card-only)" : "Video files archived"}\n\n` +
       `*Newly Ingested Reels:*\n` +
       lines.join("\n\n");
 

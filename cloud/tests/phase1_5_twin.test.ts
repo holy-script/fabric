@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { Database } from "bun:sqlite";
-import type { SqlExecutor, SqlValue } from "../src/graph.js";
+import { PropertyGraph, type SqlExecutor, type SqlValue } from "../src/graph.js";
 import {
   CloudflareWorkspaceAdapter,
   type ComputerWorkspaceLike,
@@ -168,6 +168,77 @@ describe("Phase 1.5 — Multi-Provider Quota-Burn Router", () => {
     expect(groq.tokensUsed).toBe(0);
     expect(groq.lastError).toBeNull();
   });
+
+  test("fails over to Cloudflare Workers AI binding with zero external API key", async () => {
+    const sql = createTestSql();
+    let calledModel = "";
+    const router = new LlmRouter(sql, {
+      GEMINI_API_KEY: "test-gemini-key",
+      AI: {
+        async run(model: string) {
+          calledModel = model;
+          return {
+            response: "Workers AI llama deliverable",
+            usage: { total_tokens: 95 },
+          };
+        },
+      },
+    });
+    router.initSchema();
+
+    const now = new Date("2026-12-27T10:00:00.000Z");
+    const mockFetch: typeof fetch = (async () =>
+      new Response("Quota Exhausted", { status: 429 })) as typeof fetch;
+
+    const res = await router.generateWithWaterfall({
+      prompt: "Test Workers AI fallback",
+      mode: "background",
+      fetcher: mockFetch,
+      now,
+    });
+
+    expect(res.ok).toBe(true);
+    expect(res.providerId).toBe("workers_ai");
+    expect(res.text).toBe("Workers AI llama deliverable");
+    expect(calledModel).toBe("@cf/meta/llama-3.1-8b-instruct-fast");
+    expect(res.attemptedProviders).toEqual([
+      "gemini_flash",
+      "gemini_flash_lite",
+      "workers_ai",
+    ]);
+
+    const snap = router.getQuotaSnapshot(now);
+    const wai = snap.providers.find((p) => p.providerId === "workers_ai")!;
+    expect(wai.configured).toBe(true);
+    expect(wai.requestsUsed).toBe(1);
+    expect(wai.tokensUsed).toBe(95);
+    expect(snap.providers.find((p) => p.providerId === "mistral" as any)).toBeUndefined();
+  });
+
+  test("resets workers_ai daily counters after UTC midnight rollover", () => {
+    const sql = createTestSql();
+    const router = new LlmRouter(sql, {
+      AI: { async run() { return { response: "ok" }; } },
+    });
+    router.initSchema();
+
+    const day1 = new Date("2026-12-26T23:00:00.000Z");
+    const day2 = new Date("2026-12-27T00:30:00.000Z");
+
+    sql.exec(
+      `INSERT INTO provider_quotas (
+        provider_id, day_key, requests_used, tokens_used,
+        daily_request_limit, daily_token_limit, cooldown_until, last_error, updated_at
+      ) VALUES ('workers_ai', ?, 120, 80000, 150, 150000, NULL, NULL, ?)`,
+      getDayKeyForResetHour(day1, 0),
+      day1.toISOString()
+    );
+
+    const snap = router.getQuotaSnapshot(day2);
+    const wai = snap.providers.find((p) => p.providerId === "workers_ai")!;
+    expect(wai.requestsUsed).toBe(0);
+    expect(wai.tokensUsed).toBe(0);
+  });
 });
 
 describe("Phase 1.5 — Autonomous Quest Engine & Morning Twin Report", () => {
@@ -265,5 +336,56 @@ describe("Phase 1.5 — Autonomous Quest Engine & Morning Twin Report", () => {
     expect(card.inlineKeyboard.inline_keyboard[0][0].callback_data).toBe(
       "cp:quest:push:iitm-endterm-pyq-sprint"
     );
+  });
+
+  test("injects Active Memory Context from PropertyGraph and dream-latest.md into quest prompt", async () => {
+    const sql = createTestSql();
+    const graph = new PropertyGraph(sql);
+    graph.initSchema();
+    graph.upsertNode({
+      id: "iitm-cn",
+      title: "Computer Networks End-Term",
+      tags: ["iitm", "cn", "tcp"],
+      state: "active",
+      next_atom: "Drill 2 TCP Reno congestion window graphs",
+    });
+
+    const adapter = createMemoryAdapter();
+    await adapter.mkdir("/memory", { recursive: true });
+    await adapter.writeFile(
+      "/memory/dream-latest.md",
+      "# Dream Consolidation\nKey insight: focus on AIMD & BGP route convergence before Jan 10."
+    );
+
+    let capturedPrompt = "";
+    const router = new LlmRouter(sql, {
+      AI: {
+        async run(_model: string, input: Record<string, unknown>) {
+          const messages = (input.messages as Array<{ role: string; content: string }>) || [];
+          capturedPrompt = messages.map((m) => m.content).join("\n");
+          return {
+            response: "## Summary\nGrounded run complete.\n## Self-Critique\nScore: 8/10",
+            usage: { total_tokens: 110 },
+          };
+        },
+      },
+    });
+    router.initSchema();
+
+    const engine = new QuestEngine(sql, adapter, router, graph);
+    engine.initSchema();
+    engine.ensureStarterQuests();
+
+    const res = await engine.runNextQuestStep({
+      questId: "iitm-endterm-pyq-sprint",
+      dryRun: false,
+      now: new Date("2026-12-27T08:00:00.000Z"),
+    });
+
+    expect(res.ok).toBe(true);
+    expect(capturedPrompt).toContain("Active Memory Context:");
+    expect(capturedPrompt).toContain("Computer Networks End-Term");
+    expect(capturedPrompt).toContain("Drill 2 TCP Reno congestion window graphs");
+    expect(capturedPrompt).toContain("AIMD & BGP route convergence");
   });
 });

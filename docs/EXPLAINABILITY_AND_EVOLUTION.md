@@ -510,6 +510,17 @@ The architecture specified in this dossier is fully implemented and tested acros
 
 ---
 
+## Era 13: Dual-Brain System-of-Systems V1 (December 27, 2026)
+
+Fabric OS reached **System-of-Systems V1 Closure** with a fully cloud-native, zero-local-Mac-dependency 4-layer architecture:
+
+1. **Always-On Cloudflare Cortex (`cloud/` — `fabric-cloud-brain`):** Durable Object SQLite `PropertyGraph` (bi-temporal nodes, tags, FTS5 search), Workspace filesystem, 15m OODA loop, passive cron watchdog, Google Calendar `.ics` polling, Hermes-style skills, and HITL Approval Queue.
+2. **5-Provider Free LLM Quota-Burn Digital Twin (`cloud/src/llm_router.ts`, `cloud/src/quests.ts`):** Replaced broken Mistral HTTP 402 with native **Cloudflare Workers AI** (`env.AI` binding, `@cf/meta/llama-3.1-8b-instruct-fast`, zero external API key). Standardized all Gemini defaults on `gemini-3.5-flash-lite` (with `gemini-3.1-flash-lite` and `gemini-3.5-flash` fallbacks). Enforces an 80/20 background-vs-interactive headroom policy across 5 free providers.
+3. **Active Memory Pre-Turn Retrieval & Continuous Cloud Instagram Reels Pipeline:** Every autonomous quest step retrieves live matching nodes from `PropertyGraph` plus `/memory/dream-latest.md` excerpts prior to synthesis. Instagram Saved Reels sync runs 100% serverless via canonical URL normalization, Firestore deduplication, automatic `skipVault` detection, live TTL-cached Firestore overlay in `fabric_search_knowledge`, zero-cookie Instagram Lite direct-share handling, and scheduled `instagram_sync` cron job with auto-pause on cookie expiry.
+4. **Unified Interaction Surfaces (Mission Control SPA + Telegram Mini App + MCP Apps `ui://`):** Upgraded `/api/mcp` and `src/mcp/server.ts` with 3 interactive HTML resources (`ui://fabric/cockpit`, `ui://fabric/quests`, `ui://fabric/knowledge`, `mimeType: "text/html;profile=mcp-app"`), paired via `_meta.ui.resourceUri` on the 5-tool MCP kernel, and verified end-to-end by an **8/8 live post-deploy check suite** (`scripts/verify_deploy.ts`).
+
+---
+
 *Compiled by the Fabric OS System Chronicler & Architecture Working Group.*  
 *Canonical Repository: `/Users/holyscript/Desktop/projects/fabric`*  
 *Production Cockpit: [`https://fabric-one-sage.vercel.app/dashboard`](https://fabric-one-sage.vercel.app/dashboard)*

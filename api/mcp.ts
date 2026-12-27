@@ -1,6 +1,7 @@
 import type { IncomingMessage, ServerResponse } from "http";
 import crypto from "crypto";
 import { FABRIC_MCP_TOOLS, executeFabricTool } from "../src/mcp/tools.js";
+import { FABRIC_MCP_RESOURCES, readFabricMcpResource } from "../src/mcp/resources.js";
 import { mintJwt, verifyJwt } from "../src/auth/jwt.js";
 import {
   EXPECTED_CLIENT_ID,
@@ -299,6 +300,8 @@ export default async function handler(req: IncomingMessage, res: ServerResponse)
           transport: ["streamable-http", "sse"],
           auth: "authenticated",
           totalTools: FABRIC_MCP_TOOLS.length,
+          totalResources: FABRIC_MCP_RESOURCES.length,
+          resources: FABRIC_MCP_RESOURCES,
           tools: FABRIC_MCP_TOOLS.map((t) => ({
             name: t.name,
             title: t.title,
@@ -364,6 +367,7 @@ export default async function handler(req: IncomingMessage, res: ServerResponse)
               protocolVersion: "2024-11-05",
               capabilities: {
                 tools: { listChanged: true },
+                resources: { subscribe: false, listChanged: false },
                 logging: {},
               },
               serverInfo: {
@@ -422,7 +426,43 @@ export default async function handler(req: IncomingMessage, res: ServerResponse)
         }
 
         case "resources/list": {
-          return { jsonrpc: "2.0", id, result: { resources: [] } };
+          return {
+            jsonrpc: "2.0",
+            id,
+            result: { resources: FABRIC_MCP_RESOURCES },
+          };
+        }
+
+        case "resources/read": {
+          const uri = String(params?.uri || "").trim();
+          if (!uri) {
+            return {
+              jsonrpc: "2.0",
+              id,
+              error: { code: -32602, message: "Missing required parameter: uri" },
+            };
+          }
+          const resourceRes = await readFabricMcpResource(uri);
+          if (!resourceRes.found) {
+            return {
+              jsonrpc: "2.0",
+              id,
+              error: { code: -32002, message: `Resource not found: ${uri}` },
+            };
+          }
+          return {
+            jsonrpc: "2.0",
+            id,
+            result: {
+              contents: [
+                {
+                  uri: resourceRes.uri,
+                  mimeType: resourceRes.mimeType,
+                  text: resourceRes.text,
+                },
+              ],
+            },
+          };
         }
 
         case "prompts/list": {

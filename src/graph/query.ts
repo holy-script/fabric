@@ -1,7 +1,11 @@
 import fs from "fs";
 import path from "path";
 import admin from "firebase-admin";
-import { graphsCollection, knowledgeCollection } from "../db/firestore.js";
+import {
+  graphsCollection,
+  knowledgeCollection,
+  listRecentKnowledgeItems,
+} from "../db/firestore.js";
 import {
   buildKnowledgeGraph,
   getWritableGraphCachePath,
@@ -24,10 +28,55 @@ import type {
 const LOCAL_GRAPH_CACHE = path.resolve(process.cwd(), "data/knowledge_graph.json");
 const LOCAL_SUMMARY_CACHE = path.resolve(process.cwd(), "data/graph_summary.json");
 
+const RECENT_KNOWLEDGE_TTL_MS = 60_000;
+
 let memoryGraph: KnowledgeGraph | null = null;
+let recentKnowledgeCache: { items: GraphNode[]; fetchedAt: number } | null = null;
 
 export function resetMemoryGraphCache(): void {
   memoryGraph = null;
+}
+
+export function invalidateRecentKnowledgeCache(): void {
+  recentKnowledgeCache = null;
+}
+
+function normalizeTitleKey(title: string): string {
+  return (title || "").toLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
+}
+
+async function getRecentFirestoreNodes(limit = 100): Promise<GraphNode[]> {
+  const now = Date.now();
+  if (recentKnowledgeCache && now - recentKnowledgeCache.fetchedAt < RECENT_KNOWLEDGE_TTL_MS) {
+    return recentKnowledgeCache.items;
+  }
+
+  try {
+    const items = await listRecentKnowledgeItems(limit);
+    const nodes: GraphNode[] = items.map((item) => ({
+      id: `fs_${item.id || normalizeTitleKey(item.title).slice(0, 24)}`,
+      type: (item.category === "tool" ? "heuristic" : "concept") as GraphNodeType,
+      label: item.title || "Untitled Knowledge Card",
+      description: [item.actionableTakeaway, item.content].filter(Boolean).join("\n").slice(0, 400),
+      weight: 1,
+      properties: {
+        tags: item.tags || [],
+        category: item.category,
+        quadrant: item.quadrant || "Facts",
+        author: item.author,
+        sourceUrl: item.sourceUrl,
+        sourceType: item.sourceType,
+        notionUrl: item.notionUrl,
+        streamUrl: item.streamUrl,
+        timestamp: item.timestamp instanceof Date ? item.timestamp.toISOString() : String(item.timestamp || ""),
+        liveOverlay: true,
+      },
+    }));
+    recentKnowledgeCache = { items: nodes, fetchedAt: now };
+    return nodes;
+  } catch {
+    return [];
+  }
 }
 
 /**
@@ -129,10 +178,40 @@ function resolveNode(graph: KnowledgeGraph, identifier: string): GraphNode | nul
 /**
  * 1. searchGraph(query, limit): Semantic & tag-based subgraph extraction.
  */
-export async function searchGraph(query: string, limit = 20): Promise<GraphSearchResult> {
+export async function searchGraph(
+  query: string,
+  limit = 20,
+  options?: { includeRecentOverlay?: boolean; recentNodesOverride?: GraphNode[] }
+): Promise<GraphSearchResult> {
   const graph = await getOrLoadGraph();
   const q = query.toLowerCase().trim();
   const tokens = q.split(/\s+/).filter(Boolean);
+
+  // Merge live Firestore recent-knowledge overlay (deduplicated by sourceUrl / normalized title)
+  const existingSourceUrls = new Set<string>();
+  const existingTitles = new Set<string>();
+  for (const n of graph.nodes) {
+    const src = typeof n.properties.sourceUrl === "string" ? n.properties.sourceUrl.trim().toLowerCase() : "";
+    if (src) existingSourceUrls.add(src);
+    existingTitles.add(normalizeTitleKey(n.label));
+  }
+
+  const allNodes: GraphNode[] = [...graph.nodes];
+  if (options?.includeRecentOverlay !== false) {
+    const recentNodes =
+      options?.recentNodesOverride ??
+      (await getRecentFirestoreNodes(100));
+    for (const rn of recentNodes) {
+      const src = typeof rn.properties.sourceUrl === "string" ? rn.properties.sourceUrl.trim().toLowerCase() : "";
+      const titleKey = normalizeTitleKey(rn.label);
+      if ((src && existingSourceUrls.has(src)) || (titleKey && existingTitles.has(titleKey))) {
+        continue;
+      }
+      if (src) existingSourceUrls.add(src);
+      if (titleKey) existingTitles.add(titleKey);
+      allNodes.push(rn);
+    }
+  }
 
   interface ScoredNode {
     node: GraphNode;
@@ -141,7 +220,7 @@ export async function searchGraph(query: string, limit = 20): Promise<GraphSearc
 
   const scored: ScoredNode[] = [];
 
-  for (const node of graph.nodes) {
+  for (const node of allNodes) {
     let score = 0;
     const label = node.label.toLowerCase();
     const desc = node.description.toLowerCase();
@@ -167,6 +246,7 @@ export async function searchGraph(query: string, limit = 20): Promise<GraphSearc
       if (node.type === "concept") score += 15;
       if (node.type === "dimension") score += 10;
       if (node.type === "heuristic") score += 8;
+      if (node.properties.liveOverlay) score += 6;
       scored.push({ node, score });
     }
   }

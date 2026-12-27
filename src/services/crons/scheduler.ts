@@ -43,6 +43,17 @@ import {
 import { compileGoalToPlan } from "../../tasks/planner.js";
 import { savePlanLocal, savePlanFirestore } from "../../tasks/store.js";
 import {
+  fetchNewSavedReels,
+  getStoredInstagramSession,
+  isReelAlreadyIngested,
+  type InstagramSessionData,
+  type SavedReelItem,
+} from "../../integrations/instagram/saved-poller.js";
+import {
+  ingestSavedReel,
+  type IngestedReelResult,
+} from "../../integrations/instagram/vault-ingester.js";
+import {
   formatLocalDateTime,
   getScheduleSlotKey,
   isTimestampAllowed,
@@ -848,6 +859,175 @@ function formatReminderMessage(job: CronJobRecord, now: Date): string {
 /**
  * Executes a single cron job or reminder and updates its execution tracking state.
  */
+export interface InstagramSyncDeps {
+  getSession?: () => Promise<InstagramSessionData | null>;
+  fetchReels?: (sessionId: string, maxItems?: number) => Promise<SavedReelItem[]>;
+  isIngested?: (url: string) => Promise<boolean>;
+  ingestReel?: (
+    item: SavedReelItem,
+    opts: { userId?: string; skipVault?: boolean }
+  ) => Promise<IngestedReelResult>;
+  pauseJob?: (jobId: string, reason: string) => Promise<void>;
+}
+
+export interface InstagramSyncResult {
+  status: "ok" | "skipped" | "auth_error" | "error";
+  polledCount: number;
+  ingestedCount: number;
+  ingested: IngestedReelResult[];
+  telegramText: string;
+  smsText: string;
+  reason?: string;
+}
+
+export async function executeInstagramSyncJob(
+  job: CronJobRecord,
+  options: { dryRun?: boolean; deps?: InstagramSyncDeps } = {}
+): Promise<InstagramSyncResult> {
+  const getSession = options.deps?.getSession ?? getStoredInstagramSession;
+  const fetchReels = options.deps?.fetchReels ?? fetchNewSavedReels;
+  const isIngested = options.deps?.isIngested ?? ((url: string) => isReelAlreadyIngested(url));
+  const ingestReel =
+    options.deps?.ingestReel ??
+    ((item: SavedReelItem, opts: { userId?: string; skipVault?: boolean }) =>
+      ingestSavedReel(item, opts));
+  const pauseJob =
+    options.deps?.pauseJob ??
+    (async (jobId: string) => {
+      await updateCronJob(jobId, { enabled: false }, { skipFirestore: false });
+    });
+
+  const session = await getSession();
+  if (!session?.sessionId) {
+    return {
+      status: "skipped",
+      polledCount: 0,
+      ingestedCount: 0,
+      ingested: [],
+      telegramText: "",
+      smsText: "",
+      reason: "No Instagram session configured (skipped silently)",
+    };
+  }
+
+  let reels: SavedReelItem[] = [];
+  try {
+    reels = await fetchReels(session.sessionId, 10);
+  } catch (err: any) {
+    const msg = err instanceof Error ? err.message : String(err);
+    const isAuthFailure =
+      /401|403|auth|expired|checkpoint|login/i.test(msg);
+
+    if (isAuthFailure) {
+      if (!options.dryRun) {
+        await pauseJob(job.id, msg).catch(() => {});
+      }
+      return {
+        status: "auth_error",
+        polledCount: 0,
+        ingestedCount: 0,
+        ingested: [],
+        telegramText:
+          `⚠️ *Instagram Session Expired*\n\n` +
+          `Auto-sync has been *paused* to avoid spam.\n` +
+          `Refresh your cookie in 1 step:\n` +
+          `\`/syncig session <new_sessionid>\`\n\n` +
+          `_Or share any Reel link directly from Instagram Lite to this bot — zero cookies required!_`,
+        smsText: `Fabric: Instagram session expired. Run /syncig session <cookie> to resume.`,
+        reason: msg,
+      };
+    }
+
+    return {
+      status: "error",
+      polledCount: 0,
+      ingestedCount: 0,
+      ingested: [],
+      telegramText: "",
+      smsText: "",
+      reason: msg,
+    };
+  }
+
+  const pending: SavedReelItem[] = [];
+  for (const r of reels) {
+    if (!(await isIngested(r.url))) {
+      pending.push(r);
+      if (pending.length >= 5) break; // Safe inside Vercel 60s window
+    }
+  }
+
+  if (pending.length === 0) {
+    return {
+      status: "skipped",
+      polledCount: reels.length,
+      ingestedCount: 0,
+      ingested: [],
+      telegramText: "",
+      smsText: "",
+      reason: `Polled ${reels.length} saved reel(s) — all already ingested`,
+    };
+  }
+
+  if (options.dryRun) {
+    return {
+      status: "ok",
+      polledCount: reels.length,
+      ingestedCount: pending.length,
+      ingested: [],
+      telegramText: `Dry run: would ingest ${pending.length} new Instagram reel(s).`,
+      smsText: `Dry run: ${pending.length} new IG reel(s).`,
+    };
+  }
+
+  const ingested: IngestedReelResult[] = [];
+  for (const item of pending) {
+    try {
+      const res = await ingestReel(item, {
+        userId: job.userId,
+        skipVault: true,
+      });
+      ingested.push(res);
+    } catch (err) {
+      console.warn(`[InstagramSync] Failed ingesting ${item.url}:`, err);
+    }
+  }
+
+  if (ingested.length === 0) {
+    return {
+      status: "skipped",
+      polledCount: reels.length,
+      ingestedCount: 0,
+      ingested: [],
+      telegramText: "",
+      smsText: "",
+      reason: `Attempted ${pending.length} reel(s), none succeeded`,
+    };
+  }
+
+  const lines = ingested.map((r, i) => {
+    const cleanTitle = r.title.replace(/[*_`\[\]()]/g, "");
+    const cleanTakeaway = (r.takeaway || "").replace(/[*_`\[\]()]/g, "").slice(0, 100);
+    return `${i + 1}. *[${r.quadrant.toUpperCase()}]* ${cleanTitle}\n   💡 _${cleanTakeaway}_`;
+  });
+
+  const telegramText =
+    `📥 *Cloud Instagram Sync* (${ingested.length} new reel${ingested.length === 1 ? "" : "s"})\n\n` +
+    lines.join("\n\n") +
+    `\n\n_Live searchable via \`fabric_search_knowledge\`._`;
+
+  const smsText = `Fabric IG Sync: ${ingested.length} new reel(s) indexed into Knowledge Vault.`;
+
+  return {
+    status: "ok",
+    polledCount: reels.length,
+    ingestedCount: ingested.length,
+    ingested,
+    telegramText,
+    smsText,
+  };
+}
+
 export async function executeCronJob(
   job: CronJobRecord,
   options: CronDispatchOptions = {}
@@ -1054,6 +1234,48 @@ export async function executeCronJob(
           `🆔 \`${plan.id}\` • ${plan.steps.length} step(s)\n\n` +
           `${stepsPreview}`;
         smsText = `[Fabric HTN] Compiled '${plan.goal}' (${plan.steps.length} steps)`;
+        break;
+      }
+
+      case "instagram_sync": {
+        const igRes = await executeInstagramSyncJob(job, {
+          dryRun: options.dryRun,
+        });
+        if (igRes.status === "skipped") {
+          const reason = igRes.reason ?? "No new Instagram reels";
+          if (!options.dryRun) {
+            await recordCronExecution(
+              job.id,
+              {
+                status: "skipped",
+                slotKey: options.manualTrigger ? job.lastRunSlot : slotKey,
+                suppressedReason: reason,
+                error: null,
+                now,
+                durationMs: Date.now() - startedAt,
+                preview: reason,
+                advanceSchedule: options.manualTrigger ? !options.preserveScheduleOnManual : true,
+              },
+              options.storeOptions
+            );
+          }
+          return {
+            jobId: job.id,
+            key: job.key,
+            title: job.title,
+            jobType: job.jobType,
+            status: "skipped",
+            deliveredChannels: [],
+            suppressedReason: reason,
+            outputPreview: reason,
+            dryRun: Boolean(options.dryRun),
+          };
+        }
+        if (igRes.status === "error") {
+          throw new Error(igRes.reason || "Instagram sync failed");
+        }
+        telegramText = igRes.telegramText;
+        smsText = igRes.smsText;
         break;
       }
 

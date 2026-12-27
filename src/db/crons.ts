@@ -44,7 +44,8 @@ export type CronJobType =
   | "heartbeat_twilight"
   | "prompt"
   | "webhook"
-  | "htn_task";
+  | "htn_task"
+  | "instagram_sync";
 
 export type CronChannel = "telegram" | "sms" | "both" | "webhook";
 export type CronRunStatus = "ok" | "error" | "skipped";

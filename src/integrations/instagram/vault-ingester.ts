@@ -17,7 +17,8 @@ import {
   appendMediaStreamToNotionPage,
 } from "../../notion/client.js";
 import { extractMediaInsight } from "../../media/extractor.js";
-import type { SavedReelItem } from "./saved-poller.js";
+import { normalizeInstagramReelUrl, type SavedReelItem } from "./saved-poller.js";
+import { invalidateRecentKnowledgeCache } from "../../graph/query.js";
 import type { KnowledgeCategory, KnowledgeItem } from "../../db/types.js";
 
 const execFileAsync = promisify(execFile);
@@ -137,6 +138,24 @@ export function saveVaultTracker(data: VaultTrackerData): void {
     fs.writeFileSync(VAULT_TRACKER_FILE, JSON.stringify(data, null, 2), "utf-8");
   } catch (err) {
     console.warn("⚠️ Could not write vault tracker file:", err);
+  }
+}
+
+export function isServerlessRuntime(): boolean {
+  return Boolean(
+    process.env.VERCEL ||
+      process.env.VERCEL_ENV ||
+      process.env.AWS_LAMBDA_FUNCTION_NAME
+  );
+}
+
+export async function isYtDlpAvailable(): Promise<boolean> {
+  if (isServerlessRuntime()) return false;
+  try {
+    await execFileAsync("which", ["yt-dlp"], { timeout: 2000 });
+    return true;
+  } catch {
+    return false;
   }
 }
 
@@ -267,7 +286,11 @@ export async function ingestSavedReel(
 ): Promise<IngestedReelResult> {
   const userId = options.userId || config.telegramUserId || "1131646846";
   const reelId = item.code || extractReelId(item.url);
-  const cleanUrl = item.url.split("?")[0].replace(/\/+$/, "") + "/";
+  const cleanUrl = normalizeInstagramReelUrl(item.url);
+  const autoSkipVault =
+    options.skipVault === true ||
+    isServerlessRuntime() ||
+    !(await isYtDlpAvailable());
 
   // 1. Synthesize 4F Knowledge Item
   const insight = await extractMediaInsight(cleanUrl, userId, {
@@ -292,8 +315,9 @@ export async function ingestSavedReel(
     quadrant,
   };
 
-  // 2. Save to Firestore
+  // 2. Save to Firestore & invalidate live knowledge search cache
   const firestoreId = await createKnowledgeItem(knowledgeItem);
+  invalidateRecentKnowledgeCache();
 
   // 3. Sync to Notion
   let notionUrl: string | undefined;
@@ -328,8 +352,8 @@ export async function ingestSavedReel(
   let telegramUrl: string | undefined;
   let fileId: string | undefined;
 
-  // 5. Telegram Vault Archival (Full Video .mp4)
-  if (!options.skipVault) {
+  // 5. Telegram Vault Archival (Full Video .mp4 — skipped cleanly on serverless / missing yt-dlp)
+  if (!autoSkipVault) {
     const channelId =
       options.channelId ||
       config.telegramVaultChannelId ||

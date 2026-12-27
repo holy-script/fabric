@@ -74,12 +74,28 @@ function createMockFetcher(overrides: Partial<Record<string, () => Response>> = 
         { status: 200 }
       );
     }
+    if (url.endsWith("/api/mcp")) {
+      return new Response(
+        JSON.stringify({
+          jsonrpc: "2.0",
+          id: "verify-mcp-resources",
+          result: {
+            resources: [
+              { uri: "ui://fabric/cockpit", mimeType: "text/html;profile=mcp-app" },
+              { uri: "ui://fabric/quests", mimeType: "text/html;profile=mcp-app" },
+              { uri: "ui://fabric/knowledge", mimeType: "text/html;profile=mcp-app" },
+            ],
+          },
+        }),
+        { status: 200 }
+      );
+    }
     return new Response("Not Found", { status: 404 });
   }) as typeof fetch;
 }
 
 describe("scripts/verify_deploy.ts", () => {
-  test("passes all 7 live checks on healthy full deployment", async () => {
+  test("passes all 8 live checks on healthy full deployment", async () => {
     const report = await runDeployVerification({
       vercelUrl: "https://fabric.vercel.app",
       cloudBrainUrl: "https://cloud.example.workers.dev",
@@ -88,7 +104,7 @@ describe("scripts/verify_deploy.ts", () => {
     });
 
     expect(report.ok).toBe(true);
-    expect(report.passed).toBe(7);
+    expect(report.passed).toBe(8);
     expect(report.failed).toBe(0);
     expect(report.skipped).toBe(0);
   });
@@ -141,7 +157,7 @@ describe("scripts/verify_deploy.ts", () => {
 
     expect(report.ok).toBe(true);
     expect(report.passed).toBe(3);
-    expect(report.skipped).toBe(4);
+    expect(report.skipped).toBe(5);
     expect(report.failed).toBe(0);
   });
 });

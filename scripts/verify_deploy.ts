@@ -280,6 +280,7 @@ export async function runDeployVerification(
       "Cloud Brain Health & Quotas",
       "Cloud Brain OODA + Watchdog Parity",
       "Cloud Brain Quest Dry-Run",
+      "MCP Apps (ui://) Resources",
     ]) {
       checks.push({
         name,
@@ -400,6 +401,58 @@ export async function runDeployVerification(
           ok: true,
           status: resp.status,
           detail: `provider=${data.providerId ?? "none"}, quest=${data.quest?.slug ?? "none"}`,
+        };
+      })
+    );
+
+    // 8. MCP Apps (ui://) Resources Live Check
+    checks.push(
+      await runCheck("MCP Apps (ui://) Resources", async () => {
+        const resp = await fetchWithTimeout(
+          `${vercelUrl}/api/mcp`,
+          {
+            method: "POST",
+            headers: {
+              "Content-Type": "application/json",
+              Accept: "application/json",
+              ...authHeaders,
+            },
+            body: JSON.stringify({
+              jsonrpc: "2.0",
+              id: "verify-mcp-resources",
+              method: "resources/list",
+              params: {},
+            }),
+          },
+          timeoutMs,
+          fetcher
+        );
+        const data = (await resp.json().catch(() => null)) as Record<string, any> | null;
+        if (!resp.ok || !Array.isArray(data?.result?.resources)) {
+          return {
+            ok: false,
+            status: resp.status,
+            detail: `HTTP ${resp.status} missing result.resources`,
+          };
+        }
+        const uris = new Set(data.result.resources.map((r: any) => String(r?.uri || "")));
+        const required = [
+          "ui://fabric/cockpit",
+          "ui://fabric/quests",
+          "ui://fabric/knowledge",
+        ];
+        const missing = required.filter((u) => !uris.has(u));
+        if (missing.length > 0) {
+          return {
+            ok: false,
+            status: resp.status,
+            detail: `Missing MCP App resource(s): ${missing.join(", ")}`,
+          };
+        }
+        return {
+          ok: true,
+          status: resp.status,
+          detail: `3/3 ui://fabric/* MCP App resources live`,
         };
       })
     );

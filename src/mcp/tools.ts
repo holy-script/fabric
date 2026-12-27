@@ -96,10 +96,20 @@ export const FABRIC_MCP_TOOLS: Tool[] = [
       idempotentHint: true,
       openWorldHint: false,
     },
+    _meta: {
+      ui: {
+        resourceUri: "ui://fabric/knowledge",
+      },
+    },
   },
   {
     name: "fabric_memory_read",
     title: "Read Memory Records",
+    _meta: {
+      ui: {
+        resourceUri: "ui://fabric/cockpit",
+      },
+    },
     description:
       "Retrieve active memory records, plans, commitments, facts, and saved research briefs from Fabric OS working memory. Partitioned by domain (ops, vitality, study, business, research, core). Returns current active versions (superseded versions are filtered out).",
     inputSchema: {
@@ -198,6 +208,11 @@ export const FABRIC_MCP_TOOLS: Tool[] = [
   {
     name: "fabric_cron_read",
     title: "Read Cron Jobs & Reminders",
+    _meta: {
+      ui: {
+        resourceUri: "ui://fabric/cockpit",
+      },
+    },
     description:
       "List or inspect scheduled Fabric OS cron jobs and on-demand reminders (including morning briefings, weekly sentinel audits, and custom Telegram/SMS reminders). Read-only lookup by id, key, enabled state, job_type, schedule_type, or search query.",
     inputSchema: {
@@ -232,6 +247,7 @@ export const FABRIC_MCP_TOOLS: Tool[] = [
             "prompt",
             "webhook",
             "htn_task",
+            "instagram_sync",
           ],
           description: "Optional filter by job type",
         },
@@ -339,6 +355,7 @@ export const FABRIC_MCP_TOOLS: Tool[] = [
             "prompt",
             "webhook",
             "htn_task",
+            "instagram_sync",
           ],
           description: "Job payload type (default: 'reminder')",
         },

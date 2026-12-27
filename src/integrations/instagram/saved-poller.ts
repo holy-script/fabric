@@ -1,6 +1,10 @@
 import fs from "fs";
 import path from "path";
-import { getInstagramSettings, setInstagramSettings } from "../../db/firestore.js";
+import {
+  getInstagramSettings,
+  setInstagramSettings,
+  hasKnowledgeItemBySourceUrl,
+} from "../../db/firestore.js";
 
 export interface SavedReelItem {
   id: string;
@@ -397,11 +401,31 @@ export async function verifyInstagramSession(
 }
 
 /**
+ * Normalizes an Instagram Reel/Post URL into a canonical form:
+ * strips query strings (?igsh=..., ?utm_source=...), converts /reels/ -> /reel/,
+ * and ensures https://www.instagram.com/reel/<code>/ (or /p/<code>/).
+ */
+export function normalizeInstagramReelUrl(url: string): string {
+  if (!url) return "";
+  const trimmed = url.trim();
+  const igMatch = trimmed.match(
+    /https?:\/\/(?:www\.|m\.)?instagram\.com\/(reel|reels|p|tv)\/([A-Za-z0-9_-]+)/i
+  );
+  if (igMatch) {
+    const kind = igMatch[1].toLowerCase() === "reels" ? "reel" : igMatch[1].toLowerCase();
+    const code = igMatch[2];
+    const canonicalKind = kind === "p" ? "p" : "reel";
+    return `https://www.instagram.com/${canonicalKind}/${code}/`;
+  }
+  return trimmed.split("?")[0].split("#")[0].replace(/\/+$/, "") + "/";
+}
+
+/**
  * Checks if a given reel URL has already been processed in local checkpoints or trackers.
  */
 export function isReelAlreadyIngestedLocally(url: string): boolean {
   if (!url) return false;
-  const cleanUrl = url.split("?")[0].replace(/\/+$/, "") + "/";
+  const cleanUrl = normalizeInstagramReelUrl(url);
 
   // 1. Check .reels_import_checkpoint.json
   if (fs.existsSync(CHECKPOINT_FILE)) {
@@ -424,4 +448,25 @@ export function isReelAlreadyIngestedLocally(url: string): boolean {
   }
 
   return false;
+}
+
+/**
+ * Checks if a given Instagram reel URL has already been ingested locally OR in Firestore.
+ * Uses local checkpoint/tracker as fast path, then queries Firestore so serverless runs never duplicate.
+ */
+export async function isReelAlreadyIngested(
+  url: string,
+  deps?: { hasRemote?: (canonicalUrl: string) => Promise<boolean> }
+): Promise<boolean> {
+  if (!url) return false;
+  const cleanUrl = normalizeInstagramReelUrl(url);
+  if (isReelAlreadyIngestedLocally(cleanUrl)) {
+    return true;
+  }
+  try {
+    const checker = deps?.hasRemote ?? hasKnowledgeItemBySourceUrl;
+    return await checker(cleanUrl);
+  } catch {
+    return false;
+  }
 }

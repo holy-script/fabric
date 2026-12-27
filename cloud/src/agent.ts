@@ -57,7 +57,7 @@ export interface FabricBrainEnv extends Cloudflare.Env {
   FABRIC_GEMINI_MODEL?: string;
   GROQ_API_KEY?: string;
   OPENROUTER_API_KEY?: string;
-  MISTRAL_API_KEY?: string;
+  AI?: { run: (model: string, input: Record<string, unknown>) => Promise<any> };
   GOOGLE_CALENDAR_ICS_URL?: string;
   FABRIC_VERCEL_URL?: string;
   ENABLE_CRON_WATCHDOG?: string;
@@ -187,7 +187,7 @@ export class FabricBrainAgent extends Agent<FabricBrainEnv, FabricBrainState> {
         FABRIC_GEMINI_MODEL: this.env.FABRIC_GEMINI_MODEL,
         GROQ_API_KEY: this.env.GROQ_API_KEY,
         OPENROUTER_API_KEY: this.env.OPENROUTER_API_KEY,
-        MISTRAL_API_KEY: this.env.MISTRAL_API_KEY,
+        AI: this.env.AI,
       });
       this._llmRouter.initSchema();
     }
@@ -199,7 +199,8 @@ export class FabricBrainAgent extends Agent<FabricBrainEnv, FabricBrainState> {
       this._quests = new QuestEngine(
         this.createSqlExecutor(),
         this.workspaceAdapter,
-        this.llmRouter
+        this.llmRouter,
+        this.graph
       );
       this._quests.initSchema();
     }
@@ -486,7 +487,7 @@ export class FabricBrainAgent extends Agent<FabricBrainEnv, FabricBrainState> {
         constitution,
         calendarSummary: calendar.available ? calendar.summaryText : undefined,
         geminiApiKey: this.env.GEMINI_API_KEY,
-        model: this.env.FABRIC_GEMINI_MODEL ?? "gemini-2.5-flash",
+        model: this.env.FABRIC_GEMINI_MODEL ?? "gemini-3.5-flash-lite",
       });
       htmlMessage = card.html;
       htmlSource = card.source;
@@ -1186,7 +1187,7 @@ export class FabricBrainAgent extends Agent<FabricBrainEnv, FabricBrainState> {
           workspace: this.workspaceAdapter,
           approvals: this.approvals,
           geminiApiKey: this.env.GEMINI_API_KEY,
-          model: this.env.FABRIC_GEMINI_MODEL ?? "gemini-2.5-flash",
+          model: this.env.FABRIC_GEMINI_MODEL ?? "gemini-3.5-flash-lite",
           queueApprovals: body.queueApprovals === true,
         });
         return jsonResponse({ ok: true, ...plan });

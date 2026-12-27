@@ -160,6 +160,91 @@ export async function createKnowledgeItem(
   return docRef.id;
 }
 
+// Helper: Check if a knowledge item with the given canonical sourceUrl already exists
+export async function hasKnowledgeItemBySourceUrl(sourceUrl: string): Promise<boolean> {
+  if (!sourceUrl) return false;
+  try {
+    const snap = await knowledgeCollection
+      .where("sourceUrl", "==", sourceUrl)
+      .limit(1)
+      .get();
+    return !snap.empty;
+  } catch (err) {
+    console.warn("⚠️ Firestore sourceUrl dedup check failed:", err);
+    return false;
+  }
+}
+
+// Helper: Find a knowledge item by canonical sourceUrl (returns doc or null)
+export async function findKnowledgeItemBySourceUrl(
+  sourceUrl: string
+): Promise<KnowledgeItem | null> {
+  if (!sourceUrl) return null;
+  try {
+    const snap = await knowledgeCollection
+      .where("sourceUrl", "==", sourceUrl)
+      .limit(1)
+      .get();
+    if (snap.empty) return null;
+    const doc = snap.docs[0];
+    const data = doc.data();
+    return {
+      id: doc.id,
+      userId: data.userId,
+      timestamp: safeToDate(data.timestamp, new Date())!,
+      category: data.category,
+      title: data.title,
+      content: data.content,
+      tags: data.tags || [],
+      actionableTakeaway: data.actionableTakeaway,
+      sourceUrl: data.sourceUrl,
+      sourceType: data.sourceType,
+      author: data.author,
+      quadrant: data.quadrant,
+      notionUrl: data.notionUrl,
+      streamUrl: data.streamUrl,
+    };
+  } catch (err) {
+    console.warn("⚠️ Firestore findKnowledgeItemBySourceUrl failed:", err);
+    return null;
+  }
+}
+
+// Helper: List most recent knowledge items across the vault (for live search overlay & MCP Apps)
+export async function listRecentKnowledgeItems(limitCount = 100): Promise<KnowledgeItem[]> {
+  try {
+    const snapshot = await knowledgeCollection
+      .orderBy("timestamp", "desc")
+      .limit(limitCount)
+      .get();
+
+    return snapshot.docs.map((doc) => {
+      const data = doc.data();
+      return {
+        id: doc.id,
+        userId: data.userId,
+        timestamp: safeToDate(data.timestamp, new Date())!,
+        category: data.category,
+        title: data.title,
+        content: data.content,
+        tags: data.tags || [],
+        actionableTakeaway: data.actionableTakeaway,
+        sourceUrl: data.sourceUrl,
+        sourceType: data.sourceType,
+        author: data.author,
+        quadrant: data.quadrant,
+        notionUrl: data.notionUrl,
+        streamUrl: data.streamUrl,
+        userConclusions: data.userConclusions,
+        userReflections: data.userReflections,
+      };
+    });
+  } catch (err) {
+    console.warn("⚠️ Firestore listRecentKnowledgeItems failed:", err);
+    return [];
+  }
+}
+
 // Helper: Query knowledge items by category (win, gotcha, etc.)
 export async function getKnowledgeItems(
   userId: string,
