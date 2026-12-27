@@ -1,4 +1,7 @@
 import { describe, expect, test } from "bun:test";
+import fs from "fs";
+import os from "os";
+import path from "path";
 import {
   normalizeInstagramReelUrl,
   isReelAlreadyIngested,
@@ -10,7 +13,7 @@ import {
   invalidateRecentKnowledgeCache,
 } from "../src/graph/query.js";
 import { executeInstagramSyncJob } from "../src/services/crons/scheduler.js";
-import type { CronJobRecord } from "../src/db/crons.js";
+import { createCronJob, type CronJobRecord } from "../src/db/crons.js";
 import type { GraphNode } from "../src/graph/types.js";
 
 function makeDummyCronJob(overrides: Partial<CronJobRecord> = {}): CronJobRecord {
@@ -209,5 +212,36 @@ describe("Cloud-Only Instagram Reels Pipeline", () => {
     expect(pausedId).toBe(job.id);
     expect(res.telegramText).toContain("/syncig session <new_sessionid>");
     expect(res.telegramText).toContain("Instagram Lite");
+  });
+
+  test("createCronJob accepts jobType: 'instagram_sync' in VALID_JOB_TYPES", async () => {
+    const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "fabric-ig-cron-"));
+    try {
+      const filePath = path.join(tmpDir, "jobs.json");
+      const { job } = await createCronJob(
+        {
+          key: "ig_cloud_sync_test",
+          title: "Instagram Saved Reels Sync",
+          interval: "6h",
+          jobType: "instagram_sync",
+          channel: "telegram",
+          message: "Poll Instagram saved reels and index new items into Firestore",
+        },
+        {
+          filePath,
+          skipFirestore: true,
+          skipWakeupSync: true,
+          seedDefaults: false,
+        }
+      );
+
+      expect(job.jobType).toBe("instagram_sync");
+      expect(job.key).toBe("ig_cloud_sync_test");
+      expect(job.enabled).toBe(true);
+      expect(job.scheduleType).toBe("interval");
+      expect(job.intervalMinutes).toBe(360);
+    } finally {
+      fs.rmSync(tmpDir, { recursive: true, force: true });
+    }
   });
 });

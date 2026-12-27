@@ -208,6 +208,7 @@ export const VALID_JOB_TYPES: CronJobType[] = [
   "prompt",
   "webhook",
   "htn_task",
+  "instagram_sync",
 ];
 
 const MAX_RECENT_RUNS = 10;
