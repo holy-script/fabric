@@ -1,6 +1,6 @@
 import { listCronJobs } from "../db/crons.js";
 import { readMemoryRecords } from "../db/memory.js";
-import { listSongs, listPlaylists } from "../music/store.js";
+import { listSongs, listPlaylists, getRecentPlayback } from "../music/store.js";
 import { defaultStudyDeckRegistry } from "../modules/study-decks/registry.js";
 
 export const UPSTREAM_TIMEOUT_MS = 2500;
@@ -51,6 +51,10 @@ export interface CockpitSnapshot {
     sonicMind: {
       songsCount: number;
       playlistsCount: number;
+      recentTracks: Array<{ videoId: string; title: string; artist?: string; accessDate?: number }>;
+      topPlaylists: Array<{ id: string; name: string; count: number; isSmartMix: boolean }>;
+      ambientMood: string | null;
+      lastSyncedAt: string | null;
     };
   };
 }
@@ -179,6 +183,7 @@ export async function aggregateCockpitSnapshot(
     memory,
     songs,
     playlists,
+    recentPlayback,
   ] = await Promise.all([
     cloudConfigured
       ? fetchCloudJson(baseUrl, apiSecret, "/health", { timeoutMs, fetcher })
@@ -202,6 +207,7 @@ export async function aggregateCockpitSnapshot(
     withTimeout(readMemoryRecords({ limit: 12 }), timeoutMs, []),
     withTimeout(listSongs(), timeoutMs, []),
     withTimeout(listPlaylists(), timeoutMs, []),
+    withTimeout(getRecentPlayback(5), timeoutMs, []),
   ]);
 
   if (cloudConfigured) {
@@ -259,10 +265,54 @@ export async function aggregateCockpitSnapshot(
         updatedAt: m.updatedAt ? String(m.updatedAt) : undefined,
       })),
       studyDecks,
-      sonicMind: {
-        songsCount: Array.isArray(songs) ? songs.length : 0,
-        playlistsCount: Array.isArray(playlists) ? playlists.length : 0,
-      },
+      sonicMind: (() => {
+        const songList = Array.isArray(songs) ? songs : [];
+        const playlistList = Array.isArray(playlists) ? playlists : [];
+        const recentList = Array.isArray(recentPlayback) ? recentPlayback : [];
+        const moodCounts = new Map<string, number>();
+        for (const s of songList) {
+          for (const m of s.context?.sonicTexture?.mood || []) {
+            const key = String(m).trim().toLowerCase();
+            if (key) moodCounts.set(key, (moodCounts.get(key) || 0) + 1);
+          }
+        }
+        let ambientMood: string | null = null;
+        let topCount = 0;
+        for (const [m, c] of moodCounts.entries()) {
+          if (c > topCount) {
+            ambientMood = m;
+            topCount = c;
+          }
+        }
+        const recentTracks = recentList.length > 0
+          ? recentList.slice(0, 5).map((r: any) => ({
+              videoId: String(r.videoId),
+              title: String(r.title || r.videoId),
+              artist: r.uploader ? String(r.uploader) : undefined,
+              accessDate: typeof r.accessDate === "number" ? r.accessDate : undefined,
+            }))
+          : songList.slice(0, 5).map((s) => ({
+              videoId: s.id,
+              title: s.title,
+              artist: s.artist,
+              accessDate: s.telemetry?.lastPlayedAt,
+            }));
+        const topPlaylists = playlistList.slice(0, 4).map((p) => ({
+          id: p.id,
+          name: p.name,
+          count: Array.isArray(p.songIds) ? p.songIds.length : 0,
+          isSmartMix: Boolean(p.isSmartMix),
+        }));
+        const lastTs = recentList[0]?.accessDate ?? songList[0]?.telemetry?.updatedAt ?? null;
+        return {
+          songsCount: songList.length,
+          playlistsCount: playlistList.length,
+          recentTracks,
+          topPlaylists,
+          ambientMood,
+          lastSyncedAt: lastTs ? new Date(lastTs).toISOString() : null,
+        };
+      })(),
     },
   };
 }

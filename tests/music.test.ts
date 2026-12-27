@@ -308,4 +308,105 @@ describe("Fabric OS — Sonic Mind & Music Framework QC Suite", () => {
     expect(recent.length).toBe(2);
     expect(recent[0].videoId).toBe(testSongId);
   });
+
+  it("9. syncHandler returns 400 for malformed JSON or invalid mutation shapes", async () => {
+    // Invalid JSON
+    const badJsonReq: any = {
+      method: "POST",
+      url: "/api/music/sync",
+      headers: {},
+      on: (event: string, cb: any) => {
+        if (event === "data") cb(Buffer.from("{not-json"));
+        if (event === "end") cb();
+      },
+    };
+    let status = 0;
+    let body = "";
+    const res: any = {
+      writeHead: (code: number) => { status = code; },
+      end: (data: string) => { body = data; },
+    };
+    await syncHandler(badJsonReq, res);
+    expect(status).toBe(400);
+    expect(JSON.parse(body).status).toBe("error");
+
+    // Invalid mutation shape
+    const badMutReq: any = {
+      method: "POST",
+      url: "/api/music/sync",
+      headers: {},
+      on: (event: string, cb: any) => {
+        if (event === "data") cb(Buffer.from(JSON.stringify({ mutations: [{ noType: true }] })));
+        if (event === "end") cb();
+      },
+    };
+    await syncHandler(badMutReq, res);
+    expect(status).toBe(400);
+    expect(JSON.parse(body).message).toContain("mutations[0].type");
+  });
+
+  it("10. syncHandler extracts ambientSignal and forwards fabric_pipe sensor reading non-blockingly", async () => {
+    const forwarded: Array<{ url: string; body: any }> = [];
+    const mockFetcher: typeof fetch = (async (input: string | URL | Request, init?: RequestInit) => {
+      forwarded.push({
+        url: String(input),
+        body: init?.body ? JSON.parse(String(init.body)) : null,
+      });
+      return new Response(JSON.stringify({ ok: true }), { status: 200 });
+    }) as typeof fetch;
+
+    const payload = {
+      deviceId: "fabric_newpipe_pixel",
+      clientVersion: 3,
+      lastSyncTimestamp: Date.now() - 1000,
+      mutations: [],
+      playbackTelemetry: [
+        {
+          videoId: testSongId,
+          title: "Late Night Tokyo Cybernetic Ambient",
+          uploader: "Kuroshio",
+          accessDate: Date.now(),
+          repeatCount: 6,
+        },
+      ],
+    };
+
+    const req: any = {
+      method: "POST",
+      url: "/api/music/sync",
+      headers: {},
+      on: (event: string, cb: any) => {
+        if (event === "data") cb(Buffer.from(JSON.stringify(payload)));
+        if (event === "end") cb();
+      },
+    };
+    let status = 0;
+    let body = "";
+    const res: any = {
+      writeHead: (code: number) => { status = code; },
+      end: (data: string) => { body = data; },
+    };
+
+    await syncHandler(req, res, {
+      cloudBridgeOptions: {
+        baseUrl: "https://cloud.example.workers.dev",
+        apiSecret: "test-secret",
+        fetcher: mockFetcher,
+      },
+    });
+    // Let microtask fire
+    await new Promise((r) => setTimeout(r, 10));
+
+    expect(status).toBe(200);
+    const parsed = JSON.parse(body);
+    expect(parsed.ambientSignal).toBeDefined();
+    expect(parsed.ambientSignal.deviceId).toBe("fabric_newpipe_pixel");
+    expect(parsed.ambientSignal.dominantMood).toBe("focused");
+    expect(parsed.ambientSignal.energyLevel).toBe(7);
+
+    expect(forwarded.length).toBe(1);
+    expect(forwarded[0].url).toBe("https://cloud.example.workers.dev/sensors");
+    expect(forwarded[0].body.source).toBe("fabric_pipe");
+    expect(forwarded[0].body.payload.dominantMood).toBe("focused");
+  });
 });

@@ -13,9 +13,21 @@ import {
 } from "../music/store.js";
 import { generateDynamicMix } from "../music/mixer.js";
 import { extractMetadata, createDefaultSong } from "../music/extractor.js";
-import type { MixGenerationOptions, SongContext, SyncPayload } from "../music/types.js";
+import { forwardSensorReading, type CloudBridgeOptions } from "../services/cloud-bridge.js";
+import type {
+  FabricPipeAmbientSignal,
+  FabricSong,
+  MixGenerationOptions,
+  PlaybackTelemetryEntry,
+  SongContext,
+  SyncMutation,
+  SyncPayload,
+} from "../music/types.js";
 
 function parseJsonBody(req: IncomingMessage): Promise<any> {
+  if ((req as any).body && typeof (req as any).body === "object") {
+    return Promise.resolve((req as any).body);
+  }
   return new Promise((resolve, reject) => {
     let body = "";
     req.on("data", (chunk) => {
@@ -26,8 +38,10 @@ function parseJsonBody(req: IncomingMessage): Promise<any> {
       if (!body.trim()) return resolve({});
       try {
         resolve(JSON.parse(body));
-      } catch (e) {
-        reject(new Error("Invalid JSON body"));
+      } catch {
+        const err = new Error("Invalid JSON body");
+        (err as any).statusCode = 400;
+        reject(err);
       }
     });
     req.on("error", (err) => reject(err));
@@ -40,18 +54,201 @@ function sendJson(res: ServerResponse, statusCode: number, data: any): void {
     "Content-Type": "application/json",
     "Access-Control-Allow-Origin": "*",
     "Access-Control-Allow-Methods": "GET, POST, PATCH, DELETE, OPTIONS",
-    "Access-Control-Allow-Headers": "Content-Type, Authorization, X-Client-Version, X-Device-Id",
+    "Access-Control-Allow-Headers": "Content-Type, Authorization, X-Fabric-Secret, X-Client-Version, X-Device-Id",
     "Content-Length": Buffer.byteLength(jsonStr),
   });
   res.end(jsonStr);
 }
 
-export async function syncHandler(req: IncomingMessage, res: ServerResponse): Promise<void> {
+function isMusicSyncAuthorized(req: IncomingMessage): boolean {
+  if (process.env.FABRIC_MUSIC_REQUIRE_AUTH !== "true") return true;
+  const expected = (process.env.FABRIC_API_SECRET || "").trim();
+  if (!expected) return false;
+  const headers = req.headers || {};
+  const auth = headers["authorization"] || headers["Authorization"];
+  if (typeof auth === "string" && auth.startsWith("Bearer ")) {
+    if (auth.slice(7).trim() === expected) return true;
+  }
+  const secretHdr = headers["x-fabric-secret"] || headers["X-Fabric-Secret"];
+  if (typeof secretHdr === "string" && secretHdr.trim() === expected) return true;
+  return false;
+}
+
+export function validateAndNormalizeSyncPayload(
+  raw: unknown
+): { ok: true; payload: SyncPayload } | { ok: false; error: string } {
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) {
+    return { ok: false, error: "Sync payload must be a JSON object" };
+  }
+  const obj = raw as Record<string, unknown>;
+
+  if (obj.mutations !== undefined && !Array.isArray(obj.mutations)) {
+    return { ok: false, error: "'mutations' must be an array" };
+  }
+
+  const normalizedMutations: SyncMutation[] = [];
+  for (let i = 0; i < ((obj.mutations as unknown[]) || []).length; i++) {
+    const m = (obj.mutations as unknown[])[i];
+    if (!m || typeof m !== "object" || Array.isArray(m)) {
+      return { ok: false, error: `mutations[${i}] must be an object` };
+    }
+    const mut = m as Record<string, unknown>;
+    if (typeof mut.type !== "string" || !mut.type.trim()) {
+      return { ok: false, error: `mutations[${i}].type must be a non-empty string` };
+    }
+    normalizedMutations.push({
+      id: typeof mut.id === "string" && mut.id.trim() ? mut.id.trim() : `mut_${i}`,
+      type: mut.type.trim() as SyncMutation["type"],
+      entityId: typeof mut.entityId === "string" ? mut.entityId : "",
+      payload: mut.payload ?? {},
+      timestamp: typeof mut.timestamp === "number" && Number.isFinite(mut.timestamp)
+        ? mut.timestamp
+        : Date.now(),
+    });
+  }
+
+  if (obj.playbackTelemetry !== undefined && !Array.isArray(obj.playbackTelemetry)) {
+    return { ok: false, error: "'playbackTelemetry' must be an array" };
+  }
+
+  let playbackTelemetry: PlaybackTelemetryEntry[] | undefined;
+  if (Array.isArray(obj.playbackTelemetry)) {
+    playbackTelemetry = [];
+    for (let i = 0; i < obj.playbackTelemetry.length; i++) {
+      const entry = obj.playbackTelemetry[i];
+      if (!entry || typeof entry !== "object" || Array.isArray(entry)) {
+        return { ok: false, error: `playbackTelemetry[${i}] must be an object` };
+      }
+      const e = entry as Record<string, unknown>;
+      if (typeof e.videoId !== "string" || !e.videoId.trim()) {
+        return { ok: false, error: `playbackTelemetry[${i}].videoId must be a non-empty string` };
+      }
+      playbackTelemetry.push({
+        videoId: e.videoId.trim(),
+        title: typeof e.title === "string" ? e.title.trim() : undefined,
+        uploader: typeof e.uploader === "string" ? e.uploader.trim() : undefined,
+        accessDate: typeof e.accessDate === "number" && Number.isFinite(e.accessDate)
+          ? e.accessDate
+          : undefined,
+        repeatCount: typeof e.repeatCount === "number" && Number.isFinite(e.repeatCount)
+          ? e.repeatCount
+          : undefined,
+        progressMillis: typeof e.progressMillis === "number" && Number.isFinite(e.progressMillis)
+          ? e.progressMillis
+          : undefined,
+      });
+    }
+  }
+
+  const deviceId =
+    typeof obj.deviceId === "string" && obj.deviceId.trim()
+      ? obj.deviceId.trim()
+      : "unknown_device";
+  const clientVersion =
+    typeof obj.clientVersion === "number" && Number.isFinite(obj.clientVersion)
+      ? obj.clientVersion
+      : Number(obj.clientVersion) || 1;
+  const lastSyncTimestamp =
+    typeof obj.lastSyncTimestamp === "number" && Number.isFinite(obj.lastSyncTimestamp)
+      ? obj.lastSyncTimestamp
+      : Number(obj.lastSyncTimestamp) || 0;
+
+  return {
+    ok: true,
+    payload: {
+      deviceId,
+      clientVersion,
+      lastSyncTimestamp,
+      mutations: normalizedMutations,
+      playbackTelemetry,
+    },
+  };
+}
+
+export function extractAmbientSignal(
+  payload: SyncPayload,
+  songs: FabricSong[]
+): FabricPipeAmbientSignal | null {
+  const telemetry = payload.playbackTelemetry || [];
+  const playbackMutations = payload.mutations.filter((m) => m.type === "LOG_PLAYBACK_EVENT");
+  if (telemetry.length === 0 && playbackMutations.length === 0) return null;
+
+  const songById = new Map<string, FabricSong>();
+  for (const s of songs) {
+    if (s?.id) songById.set(s.id, s);
+  }
+
+  const sortedTelemetry = [...telemetry].sort(
+    (a, b) => (b.accessDate || 0) - (a.accessDate || 0)
+  );
+  const topEntry = sortedTelemetry[0];
+  const topSong = topEntry
+    ? songById.get(topEntry.videoId)
+    : playbackMutations[0]?.payload?.songId
+    ? songById.get(String(playbackMutations[0].payload.songId))
+    : undefined;
+
+  const moodCounts = new Map<string, number>();
+  let energySum = 0;
+  let energyCount = 0;
+
+  for (const item of sortedTelemetry) {
+    const song = songById.get(item.videoId);
+    if (!song) continue;
+    for (const mood of song.context?.sonicTexture?.mood || []) {
+      const m = mood.trim().toLowerCase();
+      if (m) moodCounts.set(m, (moodCounts.get(m) || 0) + 1);
+    }
+    if (typeof song.context?.sonicTexture?.energyLevel === "number") {
+      energySum += song.context.sonicTexture.energyLevel;
+      energyCount++;
+    }
+  }
+
+  let dominantMood: string | null = null;
+  let bestCount = 0;
+  for (const [mood, count] of moodCounts.entries()) {
+    if (count > bestCount) {
+      dominantMood = mood;
+      bestCount = count;
+    }
+  }
+
+  if (!dominantMood && topSong?.context?.sonicTexture?.mood?.length) {
+    dominantMood = topSong.context.sonicTexture.mood[0];
+  }
+
+  const energyLevel =
+    energyCount > 0
+      ? Math.round((energySum / energyCount) * 10) / 10
+      : typeof topSong?.context?.sonicTexture?.energyLevel === "number"
+      ? topSong.context.sonicTexture.energyLevel
+      : null;
+
+  return {
+    activeTrack: topEntry?.title || topSong?.title || topEntry?.videoId || null,
+    dominantMood,
+    energyLevel,
+    recentPlayCount: telemetry.length + playbackMutations.length,
+    deviceId: payload.deviceId,
+    syncedAt: new Date().toISOString(),
+  };
+}
+
+export interface SyncHandlerOptions {
+  cloudBridgeOptions?: CloudBridgeOptions;
+}
+
+export async function syncHandler(
+  req: IncomingMessage,
+  res: ServerResponse,
+  options: SyncHandlerOptions = {}
+): Promise<void> {
   if (req.method === "OPTIONS") {
     res.writeHead(200, {
       "Access-Control-Allow-Origin": "*",
       "Access-Control-Allow-Methods": "GET, POST, OPTIONS",
-      "Access-Control-Allow-Headers": "Content-Type, Authorization, X-Client-Version, X-Device-Id",
+      "Access-Control-Allow-Headers": "Content-Type, Authorization, X-Fabric-Secret, X-Client-Version, X-Device-Id",
     });
     res.end();
     return;
@@ -62,24 +259,46 @@ export async function syncHandler(req: IncomingMessage, res: ServerResponse): Pr
     return;
   }
 
-  try {
-    const body = await parseJsonBody(req);
-    const payload: SyncPayload = {
-      deviceId: body.deviceId || "unknown_device",
-      clientVersion: Number(body.clientVersion) || 1,
-      lastSyncTimestamp: Number(body.lastSyncTimestamp) || 0,
-      mutations: Array.isArray(body.mutations) ? body.mutations : [],
-      playbackTelemetry: Array.isArray(body.playbackTelemetry) ? body.playbackTelemetry : undefined,
-    };
+  if (!isMusicSyncAuthorized(req)) {
+    sendJson(res, 401, { status: "error", message: "Unauthorized FabricPipe sync request." });
+    return;
+  }
 
-    const result = await processClientSync(payload);
+  try {
+    const rawBody = await parseJsonBody(req);
+    const validated = validateAndNormalizeSyncPayload(rawBody);
+    if (!validated.ok) {
+      sendJson(res, 400, { status: "error", message: validated.error });
+      return;
+    }
+
+    const result = await processClientSync(validated.payload);
+    const ambientSignal = extractAmbientSignal(validated.payload, result.songs);
+
+    if (ambientSignal) {
+      // Non-blocking forward into Cloud Brain sensor bus (1500ms timeout, zero throw)
+      void forwardSensorReading(
+        {
+          source: "fabric_pipe",
+          available: true,
+          stale_after_minutes: 90,
+          payload: ambientSignal as unknown as Record<string, unknown>,
+        },
+        options.cloudBridgeOptions
+      ).catch(() => {});
+    }
+
     sendJson(res, 200, {
       status: "success",
       ...result,
+      ambientSignal,
     });
   } catch (err: any) {
-    console.error("[api/music/sync] Error during sync:", err);
-    sendJson(res, 500, {
+    const status = err?.statusCode === 400 ? 400 : 500;
+    if (status === 500) {
+      console.error("[api/music/sync] Error during sync:", err);
+    }
+    sendJson(res, status, {
       status: "error",
       message: err?.message || "Internal server error during music sync",
     });

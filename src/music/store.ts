@@ -473,3 +473,18 @@ export async function processClientSync(payload: SyncPayload): Promise<SyncRespo
   };
 }
 
+export async function getRecentPlayback(limit = 10): Promise<PlaybackTelemetryEntry[]> {
+  const recentPath = path.join(getMusicDir(), "recent_playback.json");
+  if (!fs.existsSync(recentPath)) return [];
+  try {
+    const raw = await fs.promises.readFile(recentPath, "utf8");
+    const parsed = JSON.parse(raw);
+    if (!Array.isArray(parsed)) return [];
+    return parsed
+      .filter((item) => item && typeof item.videoId === "string" && item.videoId.trim())
+      .slice(0, Math.max(1, limit));
+  } catch {
+    return [];
+  }
+}
+

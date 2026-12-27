@@ -1,0 +1,37 @@
+name: Verify Production Deployment
+
+on:
+  deployment_status:
+  workflow_dispatch:
+
+jobs:
+  verify-live:
+    name: Fabric OS Live Verification
+    runs-on: ubuntu-latest
+    if: >-
+      github.event_name == 'workflow_dispatch' ||
+      (github.event.deployment_status.state == 'success' &&
+       github.event.deployment_status.environment == 'Production')
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Bun
+        uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: latest
+
+      - name: Run post-deploy verification suite
+        env:
+          FABRIC_VERCEL_URL: ${{ secrets.FABRIC_VERCEL_URL || 'https://fabric-one-sage.vercel.app' }}
+          FABRIC_CLOUD_BRAIN_URL: ${{ secrets.FABRIC_CLOUD_BRAIN_URL }}
+          FABRIC_API_SECRET: ${{ secrets.FABRIC_API_SECRET }}
+        run: |
+          if [ -n "$FABRIC_API_SECRET" ] && [ -n "$FABRIC_CLOUD_BRAIN_URL" ]; then
+            echo "Running full authenticated post-deploy verification..."
+            bun run scripts/verify_deploy.ts --wait-ready
+          else
+            echo "Running public-only verification (set FABRIC_API_SECRET & FABRIC_CLOUD_BRAIN_URL in repo secrets for full suite)..."
+            bun run scripts/verify_deploy.ts --wait-ready --public-only
+          fi

@@ -114,6 +114,15 @@ export interface SyncPayload {
   playbackTelemetry?: PlaybackTelemetryEntry[];
 }
 
+export interface FabricPipeAmbientSignal {
+  activeTrack: string | null;
+  dominantMood: string | null;
+  energyLevel: number | null;
+  recentPlayCount: number;
+  deviceId: string;
+  syncedAt: string;
+}
+
 export interface SyncResponse {
   serverTimestamp: number;
   appliedCount: number;
@@ -121,6 +130,7 @@ export interface SyncResponse {
   songs: FabricSong[];
   conflictsResolved: number;
   telemetryIngested?: number;
+  ambientSignal?: FabricPipeAmbientSignal | null;
 }
 
 export interface MixGenerationOptions {

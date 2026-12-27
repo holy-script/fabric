@@ -43,8 +43,12 @@ export function isApiTokenValid(token?: string, options: { allowCronSecret?: boo
   // 1. Direct master client secret / admin token
   if (clean === EXPECTED_CLIENT_SECRET) return true;
 
-  // 2. Optional Vercel CRON_SECRET
-  if (options.allowCronSecret && process.env.CRON_SECRET && clean === process.env.CRON_SECRET) {
+  // 2. Optional Vercel CRON_SECRET or Cloud Brain FABRIC_API_SECRET
+  if (
+    options.allowCronSecret &&
+    ((process.env.CRON_SECRET && clean === process.env.CRON_SECRET) ||
+      (process.env.FABRIC_API_SECRET && clean === process.env.FABRIC_API_SECRET))
+  ) {
     return true;
   }
 

@@ -52,12 +52,16 @@ describe("Phase 2 — Mission Control SPA & Telegram Mini App", () => {
     expect(html).toContain("tg.ready()");
     expect(html).toContain("tg.expand()");
 
-    // All 5 Mission Control Bento panels
+    // All 6 Mission Control Bento panels (including Sonic Mind / FabricPipe)
     expect(html).toContain('id="panelCortex"');
     expect(html).toContain('id="panelQuests"');
     expect(html).toContain('id="panelApprovals"');
     expect(html).toContain('id="panelGraphSkills"');
     expect(html).toContain('id="panelGateway"');
+    expect(html).toContain('id="panelSonicMind"');
+    expect(html).toContain('id="kpiSongs"');
+    expect(html).toContain('id="kpiPlaylists"');
+    expect(html).toContain('id="kpiMood"');
 
     // Inline script parses cleanly
     const scriptMatches = [...html.matchAll(/<script\b[^>]*>([\s\S]*?)<\/script>/gi)];
@@ -135,6 +139,10 @@ describe("Phase 2 — Mission Control SPA & Telegram Mini App", () => {
     expect((snap.cloud.health as any)?.quotaBurnPct).toBe(37);
     expect(snap.cloud.graphNodes.length).toBe(1);
     expect(snap.gateway.studyDecks.length).toBeGreaterThanOrEqual(0);
+    expect(typeof snap.gateway.sonicMind.songsCount).toBe("number");
+    expect(typeof snap.gateway.sonicMind.playlistsCount).toBe("number");
+    expect(Array.isArray(snap.gateway.sonicMind.recentTracks)).toBe(true);
+    expect(Array.isArray(snap.gateway.sonicMind.topPlaylists)).toBe(true);
   });
 
   test("gates POST mutations with FABRIC_API_SECRET and proxies actions", async () => {

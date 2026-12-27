@@ -84,19 +84,22 @@
 - [ ] Explore **MCP Apps (`ui://` resources via `@modelcontextprotocol/ext-apps`)**
 
 ### Phase 3: FabricPipe (NewPipe Bi-Directional Cloud Engine)
-- [ ] Plug FabricPipe cleanly in as a hot-swappable domain cartridge
-- [ ] Set up Android CI/CD signed APK builds
-- [ ] Harden `/api/music/sync` contract and Sonic Mind UI panel
-- [ ] Feed ambient mood / listening signals into the Cloud Brain sensor bus
+- [x] Plug FabricPipe cleanly in as a hot-swappable domain cartridge (`newpipe_sync` + `fabric_pipe` sensor source)
+- [x] Harden `/api/music/sync` contract (schema validation, `400` on malformed JSON/mutations, optional `FABRIC_MUSIC_REQUIRE_AUTH`) and live Sonic Mind / FabricPipe panel in Mission Control SPA (`#panelSonicMind`)
+- [x] Feed ambient mood / listening signals into the Cloud Brain sensor bus (`POST /sensors` with `source: "fabric_pipe"`, non-blocking `1500ms` timeout)
+- [ ] Set up Android CI/CD signed APK builds in `fabric-newpipe`
 
 ---
 
-## 4. Phase 0 & Phase 1 Verification Snapshot
+## 4. Live Verification Snapshot (Multi-Provider + Watchdog + Quest + Phase 3 Server)
 - **Date:** December 27, 2026
-- **Live Cloud Brain URL:** `https://fabric-cloud-brain.palashjohricool.workers.dev`
-- **Phase 0 Live Probe:** `GET /health` → `ok: true`; `seed.ts --apply` → `constitutionSynced: true`, `nodesUpserted: 10`, `edgesLinked: 7`; `POST /ooda/tick?dryRun=true` → `decision: noop` (quiet hours `04:27 IST`), `calendar.available: true` (`438` events); watchdog returned `401` pending Vercel production redeploy with reconciled `FABRIC_API_SECRET`.
-- **Root Test Suite:** `465 pass, 0 fail` across `41` files (`5,625 expect() calls`), `npm run build` (`tsc`) passed
-- **Cloud Test Suite:** `25 pass, 0 fail` across `3` files (`206 expect() calls`), `npm run typecheck` (`tsc --noEmit`) passed
+- **Live Cloud Brain URL:** `https://fabric-cloud-brain.palashjohricool.workers.dev` (Version `62dcbea0-b79f-4e8d-8457-e3827414e67b`)
+- **Multi-Provider Secrets & Model Refresh:** All 5 providers (`gemini_flash`, `gemini_flash_lite`, `groq`, `openrouter`, `mistral`) report `configured: true` on Cloudflare Workers. Updated deprecated 2025 model slugs in `cloud/src/llm_router.ts` to live late-2026 models (`gemini-3.5-flash-lite`, `gemini-3.1-flash-lite`, `qwen/qwen3.8-27b`, `nvidia/nemotron-3.5-lightning:free`). Note: Mistral returns HTTP `402` (account billing unconfigured).
+- **Watchdog Auth Parity Fix:** Updated `src/auth/api-auth.ts` so `allowCronSecret` accepts `FABRIC_API_SECRET` alongside `CRON_SECRET`, eliminating the `/api/cron?job=dispatch` `401` watchdog error.
+- **First Real Autonomous Quest Run:** Executed `POST /quests/run` (`dryRun: false`) → `ok: true`, quest `iitm-endterm-pyq-sprint` (`runs_count: 1`), provider `gemini_flash` (`gemini-3.5-flash-lite`), `tokensUsed: 720`, Markdown artifact verified at `/quests/iitm-endterm-pyq-sprint.md`, quota incremented (`requestsUsed: 1`, `tokensUsed: 720`).
+- **Automated Post-Deploy Verification:** Added `scripts/verify_deploy.ts` (`npm run verify:live`), `tests/verify_deploy.test.ts`, and `.github/workflows/verify-deploy.yml`.
+- **Root Test Suite:** `469 pass, 0 fail` across `44` files (`5,656 expect() calls`), `npm run build` (`tsc`) passed
+- **Cloud Test Suite:** `30 pass, 0 fail` across `4` files (`240 expect() calls`), `npm run typecheck` (`tsc --noEmit`) passed
 - **Entitlements / Dependency Notes:**
   - `worker_loaders`: Cloudflare API returned code `10195` (requires Workers Paid plan); `cloud/src/codemode.ts` remains wired and returns `501 not_configured` cleanly.
   - `@cloudflare/think@0.26.1`: Requires `agents >= 0.38.0`, `ai ^7.0.0`, `react ^19.0.0`; replaced by zero-bloat Gemini planning harness in `cloud/src/think.ts`.

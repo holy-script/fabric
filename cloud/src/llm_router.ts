@@ -114,7 +114,7 @@ export function estimateTokenCount(text: string): number {
 
 export function buildProviderConfigs(env: ProviderQuotaEnv): ProviderConfig[] {
   const geminiKey = env.GEMINI_API_KEY?.trim() || undefined;
-  const geminiModel = env.FABRIC_GEMINI_MODEL?.trim() || "gemini-2.5-flash";
+  const geminiModel = env.FABRIC_GEMINI_MODEL?.trim() || "gemini-3.5-flash-lite";
   const groqKey = env.GROQ_API_KEY?.trim() || undefined;
   const openrouterKey = env.OPENROUTER_API_KEY?.trim() || undefined;
   const mistralKey = env.MISTRAL_API_KEY?.trim() || undefined;
@@ -122,7 +122,7 @@ export function buildProviderConfigs(env: ProviderQuotaEnv): ProviderConfig[] {
   return [
     {
       id: "gemini_flash",
-      label: "Gemini 2.5 Flash",
+      label: "Gemini 3.5 Flash-Lite",
       kind: "gemini",
       model: geminiModel,
       endpoint: `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(
@@ -135,11 +135,11 @@ export function buildProviderConfigs(env: ProviderQuotaEnv): ProviderConfig[] {
     },
     {
       id: "gemini_flash_lite",
-      label: "Gemini 2.5 Flash-Lite",
+      label: "Gemini 3.1 Flash-Lite",
       kind: "gemini",
-      model: "gemini-2.5-flash-lite",
+      model: "gemini-3.1-flash-lite",
       endpoint:
-        "https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash-lite:generateContent",
+        "https://generativelanguage.googleapis.com/v1beta/models/gemini-3.1-flash-lite:generateContent",
       dailyRequestLimit: 1000,
       dailyTokenLimit: 500_000,
       resetUtcHour: 8,
@@ -147,9 +147,9 @@ export function buildProviderConfigs(env: ProviderQuotaEnv): ProviderConfig[] {
     },
     {
       id: "groq",
-      label: "Groq Llama 3.3 70B",
+      label: "Groq Qwen 3.8 27B",
       kind: "openai_compatible",
-      model: "llama-3.3-70b-versatile",
+      model: "qwen/qwen3.8-27b",
       endpoint: "https://api.groq.com/openai/v1/chat/completions",
       dailyRequestLimit: 500,
       dailyTokenLimit: 200_000,
@@ -158,9 +158,9 @@ export function buildProviderConfigs(env: ProviderQuotaEnv): ProviderConfig[] {
     },
     {
       id: "openrouter",
-      label: "OpenRouter Llama 3.3 (Free)",
+      label: "OpenRouter Nemotron 3.5 (Free)",
       kind: "openai_compatible",
-      model: "meta-llama/llama-3.3-70b-instruct:free",
+      model: "nvidia/nemotron-3.5-lightning:free",
       endpoint: "https://openrouter.ai/api/v1/chat/completions",
       dailyRequestLimit: 50,
       dailyTokenLimit: 100_000,

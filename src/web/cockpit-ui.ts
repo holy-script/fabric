@@ -513,6 +513,37 @@ export function renderMissionControlHtml(): string {
           <div class="empty">Loading memory…</div>
         </div>
       </section>
+
+      <!-- 6. Sonic Mind / FabricPipe -->
+      <section class="card span-12" id="panelSonicMind">
+        <div class="card-head">
+          <div class="card-title">
+            Sonic Mind & FabricPipe
+            <span class="badge badge-ok" id="sonicSyncBadge">Sync Ready</span>
+          </div>
+          <span class="card-meta mono" id="sonicMeta">/api/music/sync · Sensor Bus: fabric_pipe</span>
+        </div>
+        <div class="kpi-row" style="margin-bottom:12px;">
+          <div class="kpi"><div class="kpi-label">Indexed Songs</div><div class="kpi-val mono" id="kpiSongs">—</div><div class="kpi-sub">Personal memory vault</div></div>
+          <div class="kpi"><div class="kpi-label">Playlists</div><div class="kpi-val mono" id="kpiPlaylists">—</div><div class="kpi-sub">Smart mixes & collections</div></div>
+          <div class="kpi"><div class="kpi-label">Ambient Mood</div><div class="kpi-val mono" id="kpiMood" style="font-size:15px;">—</div><div class="kpi-sub">Cloud Brain signal</div></div>
+          <div class="kpi"><div class="kpi-label">Last Sync</div><div class="kpi-val mono" id="kpiSonicSync" style="font-size:14px;">—</div><div class="kpi-sub">Bi-directional NewPipe</div></div>
+        </div>
+        <div class="grid" style="gap:10px;">
+          <div class="span-7">
+            <div class="card-meta" style="margin-bottom:6px;font-weight:600;color:var(--text);">Recent Listening Stream</div>
+            <div class="list" id="sonicTracksList">
+              <div class="empty">No playback telemetry synced yet.</div>
+            </div>
+          </div>
+          <div class="span-5">
+            <div class="card-meta" style="margin-bottom:6px;font-weight:600;color:var(--text);">Top Playlists</div>
+            <div class="list" id="sonicPlaylistsList">
+              <div class="empty">No playlists synced yet.</div>
+            </div>
+          </div>
+        </div>
+      </section>
     </main>
   </div>
 
@@ -784,6 +815,46 @@ export function renderMissionControlHtml(): string {
         }
       }
 
+      function renderSonicMind(snapshot) {
+        const sonic = (snapshot.gateway && snapshot.gateway.sonicMind) || {};
+        document.getElementById("kpiSongs").textContent = String(sonic.songsCount ?? 0);
+        document.getElementById("kpiPlaylists").textContent = String(sonic.playlistsCount ?? 0);
+        document.getElementById("kpiMood").textContent = sonic.ambientMood ? String(sonic.ambientMood) : "neutral";
+        document.getElementById("kpiSonicSync").textContent = sonic.lastSyncedAt
+          ? new Date(sonic.lastSyncedAt).toLocaleDateString()
+          : "Standby";
+
+        const tList = document.getElementById("sonicTracksList");
+        const tracks = Array.isArray(sonic.recentTracks) ? sonic.recentTracks : [];
+        if (!tracks.length) {
+          tList.innerHTML = '<div class="empty">No playback telemetry synced yet.</div>';
+        } else {
+          tList.innerHTML = tracks.map((t) => (
+            '<div class="item">' +
+              '<div class="item-head">' +
+                '<div class="item-title">' + escapeHtml(t.title || t.videoId) + '</div>' +
+                '<span class="badge mono">' + escapeHtml(t.artist || "track") + '</span>' +
+              '</div>' +
+            '</div>'
+          )).join("");
+        }
+
+        const pList = document.getElementById("sonicPlaylistsList");
+        const playlists = Array.isArray(sonic.topPlaylists) ? sonic.topPlaylists : [];
+        if (!playlists.length) {
+          pList.innerHTML = '<div class="empty">No playlists synced yet.</div>';
+        } else {
+          pList.innerHTML = playlists.map((p) => (
+            '<div class="item">' +
+              '<div class="item-head">' +
+                '<div class="item-title">' + escapeHtml(p.name) + '</div>' +
+                '<span class="badge ' + (p.isSmartMix ? "badge-accent" : "") + '">' + escapeHtml(p.count) + ' tracks</span>' +
+              '</div>' +
+            '</div>'
+          )).join("");
+        }
+      }
+
       function renderSnapshot(snapshot) {
         const h = snapshot.cloud && snapshot.cloud.health;
         const badge = document.getElementById("cloudHealthBadge");
@@ -823,6 +894,7 @@ export function renderMissionControlHtml(): string {
         renderApprovals(snapshot);
         renderGraphAndSkills(snapshot);
         renderGateway(snapshot);
+        renderSonicMind(snapshot);
       }
 
       async function loadCockpit() {
