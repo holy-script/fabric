@@ -849,6 +849,27 @@ export async function handleCallbackQuery(ctx: Context) {
       ? `❌ *Rejected* (\`${approvalId}\`)`
       : `⚠️ *Rejection forward failed* (\`${approvalId}\`): ${res.error ?? res.reason ?? "unknown"}`;
     await ctx.reply(statusText, { parse_mode: "Markdown" });
+  } else if (
+    data.startsWith("cp:quest:push:") ||
+    data.startsWith("cp:quest:next:") ||
+    data.startsWith("cp:quest:pause:")
+  ) {
+    const parts = data.split(":");
+    const action = parts[2] as "push" | "next" | "pause";
+    const slug = parts.slice(3).join(":").trim();
+    const { steerCloudQuest } = await import("../../services/cloud-bridge.js");
+    const res = await steerCloudQuest(action, slug);
+    await recordHumanSignal(userId, `cp:quest:${action}:${slug}`).catch(() => {});
+    const label =
+      action === "push"
+        ? `🚀 *Quest Boosted:* \`${slug}\` priority raised & set active.`
+        : action === "next"
+          ? `🔀 *Rotated Quest:* moved on from \`${slug}\` to next queued quest.`
+          : `⏸️ *Quest Paused:* \`${slug}\` held until resumed.`;
+    const statusText = res.sent
+      ? label
+      : `⚠️ *Quest steering failed* (\`${slug}\`): ${res.error ?? res.reason ?? "unknown"}`;
+    await ctx.reply(statusText, { parse_mode: "Markdown" });
   } else if (data.startsWith("cp:done:")) {
     const key = data.slice("cp:done:".length);
     const { getCronJob, updateCronJob } = await import("../../db/crons.js");

@@ -32,6 +32,7 @@ import { handleBriefing } from "./commands/briefing.js";
 import { handleCronCommand } from "./commands/cron.js";
 import { handleHeartbeat } from "./commands/heartbeat.js";
 import { handleDashboard } from "./commands/dashboard.js";
+import { handleCockpit } from "./commands/cockpit.js";
 import { handleSentinel } from "./commands/sentinel.js";
 import { handleSimulate } from "./commands/simulate.js";
 import { handleNotion } from "./commands/notion.js";
@@ -113,6 +114,7 @@ export function createBot() {
       { command: "playlists", description: "View Fabric Sonic Mind playlists and track counts" },
       { command: "consolidate", description: "Nightly Dream Loop: 4F delta, axioms & morning memo" },
       { command: "spin", description: "Spin a new Antigravity project workspace" },
+      { command: "cockpit", description: "Open Mission Control Mini App" },
       { command: "start", description: "Overview & instructions" },
     ])
     .catch((err) => console.error("Could not set bot commands:", err));
@@ -122,6 +124,7 @@ export function createBot() {
   bot.command("heartbeat", handleHeartbeat);
   bot.command("pulse", handleHeartbeat);
   bot.command("dashboard", handleDashboard);
+  bot.command("cockpit", handleCockpit);
   bot.command("sentinel", handleSentinel);
   bot.command("briefing", handleBriefing);
   bot.command(["cron", "crons", "remind"], handleCronCommand);

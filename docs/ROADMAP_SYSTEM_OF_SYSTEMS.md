@@ -3,8 +3,8 @@
 > **Quick Resume Header (For New Chats & Agents)**
 > - **Date:** December 27, 2026
 > - **Repository:** `/Users/holyscript/Desktop/projects/fabric` (branch `main`)
-> - **Active Phase:** `Phase 1` (complete) → Next: `Phase 2` (Revamp the Fabric Website)
-> - **Phase Tracker:** `[x] Phase 0` · `[x] Phase 1` · `[ ] Phase 2` · `[ ] Phase 3`
+> - **Active Phase:** `Phase 1.5` & `Phase 2` (complete) → Next: `Phase 3` (FabricPipe / NewPipe Bi-Directional Cloud Engine)
+> - **Phase Tracker:** `[x] Phase 0` · `[x] Phase 1` · `[x] Phase 1.5` · `[x] Phase 2` · `[ ] Phase 3`
 > - **Mirrored Working Memory Keys:** `research/fabric_system_of_systems_roadmap`, `core/fabric_constitution`
 > - **Hard Invariants:**
 >   - **Upstash QStash Only:** Never add `"crons"` to `vercel.json`.
@@ -70,11 +70,17 @@
 - [x] Implement Hermes-style `/skills/*.md` procedural `SkillStore` & 7-day Curator loop (`cloud/src/skills.ts`, starter skills seeded, `/skills/_curator_log.md`)
 - [ ] Optional: Local MacBook M3 Pro outbound WebSocket worker bridge & persistent CDP Cloud Browser (`agents/browser/ai-sdk`)
 
+### Phase 1.5: Autonomous Digital Twin & Multi-Provider Quota-Burn Engine
+- [x] SQLite-backed multi-provider LLM router (`cloud/src/llm_router.ts`: Gemini Flash, Flash-Lite, Groq, OpenRouter, Mistral) with 80/20 autonomous headroom policy, daily reset rollover, and 429/5xx cooldown failover
+- [x] Persistent autonomous quest backlog & overnight runner (`cloud/src/quests.ts`: starter quests seeded idempotently, `/quests/<slug>.md` artifacts, self-critique score parsing, 45m spacing gate)
+- [x] 24/7 quiet-hours quest execution + Morning Executive Twin Report (08:00–09:30 IST) with Telegram steering (`cp:quest:push:*`, `cp:quest:next:*`, `cp:quest:pause:*`)
+- [x] Cloud Brain endpoints: `GET /quotas`, `GET /quests`, `POST /quests`, `POST /quests/run`, `GET /quests/artifact`, plus `questsCount`/`questRunsToday`/`quotaBurnPct` on `GET /health`
+
 ### Phase 2: Revamp the Fabric Website
-- [ ] Replace 4,546-line `api/dashboard.ts` monolith with clean static-asset SPA + compact JSON aggregator (staying within Vercel Hobby 12-function cap)
-- [ ] Warm dark amber-wood / mellow cream palette with Space Grotesk typography
-- [ ] Live panels: Cloud Brain status, QStash crons, Working Memory, Study Decks, Sonic Mind
-- [ ] Wire Web Cockpit as a **Telegram Mini App** WebApp button
+- [x] Replace 4,546-line `api/dashboard.ts` monolith with clean `< 120`-line gateway delegating to `src/web/cockpit-api.ts` and `src/web/cockpit-ui.ts` (staying within Vercel Hobby 12-function cap)
+- [x] Warm dark amber-wood default palette (`#120E0B`/`#1C1611`/`#D98A3C`) + mellow cream light mode toggle (`#F7F3EB`/`#B86A20`) with Space Grotesk & JetBrains Mono typography
+- [x] Live Bento panels: Cortex & Daily Quota Burn, Autonomous Digital Twin Quest Board, HITL Approval Queue, Knowledge Graph & Hermes Skills, Gateway & Schedules (QStash crons + Working Memory)
+- [x] Wire Mission Control SPA as a **Telegram Mini App** (`Telegram.WebApp.ready()`/`expand()`) + `/cockpit` launcher command (`src/bot/commands/cockpit.ts`)
 - [ ] Explore **MCP Apps (`ui://` resources via `@modelcontextprotocol/ext-apps`)**
 
 ### Phase 3: FabricPipe (NewPipe Bi-Directional Cloud Engine)

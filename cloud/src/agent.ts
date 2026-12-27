@@ -36,6 +36,13 @@ import { ApprovalQueue } from "./approvals.js";
 import { runDreamConsolidation } from "./dream.js";
 import { SkillStore, type SkillStatus } from "./skills.js";
 import { planWithApprovalHarness } from "./think.js";
+import { LlmRouter } from "./llm_router.js";
+import {
+  buildMorningTwinReportCard,
+  QuestEngine,
+  type QuestKind,
+  type QuestStatus,
+} from "./quests.js";
 
 export interface FabricBrainEnv extends Cloudflare.Env {
   FABRIC_BRAIN: DurableObjectNamespace<FabricBrainAgent>;
@@ -48,6 +55,9 @@ export interface FabricBrainEnv extends Cloudflare.Env {
   FABRIC_API_SECRET?: string;
   GEMINI_API_KEY?: string;
   FABRIC_GEMINI_MODEL?: string;
+  GROQ_API_KEY?: string;
+  OPENROUTER_API_KEY?: string;
+  MISTRAL_API_KEY?: string;
   GOOGLE_CALENDAR_ICS_URL?: string;
   FABRIC_VERCEL_URL?: string;
   ENABLE_CRON_WATCHDOG?: string;
@@ -60,6 +70,8 @@ export interface FabricBrainState {
   lastOodaAt: string | null;
   lastDreamAt?: string | null;
   lastCuratedAt?: string | null;
+  lastQuestRunAt?: string | null;
+  lastMorningReportAt?: string | null;
 }
 
 export interface OodaExecutionResult {
@@ -108,6 +120,8 @@ export class FabricBrainAgent extends Agent<FabricBrainEnv, FabricBrainState> {
     lastOodaAt: null,
     lastDreamAt: null,
     lastCuratedAt: null,
+    lastQuestRunAt: null,
+    lastMorningReportAt: null,
   };
 
   private _graph?: PropertyGraph;
@@ -115,6 +129,8 @@ export class FabricBrainAgent extends Agent<FabricBrainEnv, FabricBrainState> {
   private _workspaceAdapter?: WorkspaceAdapter;
   private _approvals?: ApprovalQueue;
   private _skills?: SkillStore;
+  private _llmRouter?: LlmRouter;
+  private _quests?: QuestEngine;
 
   private createSqlExecutor(): SqlExecutor {
     return {
@@ -162,6 +178,32 @@ export class FabricBrainAgent extends Agent<FabricBrainEnv, FabricBrainState> {
       this._skills = new SkillStore(this.workspaceAdapter);
     }
     return this._skills;
+  }
+
+  protected get llmRouter(): LlmRouter {
+    if (!this._llmRouter) {
+      this._llmRouter = new LlmRouter(this.createSqlExecutor(), {
+        GEMINI_API_KEY: this.env.GEMINI_API_KEY,
+        FABRIC_GEMINI_MODEL: this.env.FABRIC_GEMINI_MODEL,
+        GROQ_API_KEY: this.env.GROQ_API_KEY,
+        OPENROUTER_API_KEY: this.env.OPENROUTER_API_KEY,
+        MISTRAL_API_KEY: this.env.MISTRAL_API_KEY,
+      });
+      this._llmRouter.initSchema();
+    }
+    return this._llmRouter;
+  }
+
+  protected get quests(): QuestEngine {
+    if (!this._quests) {
+      this._quests = new QuestEngine(
+        this.createSqlExecutor(),
+        this.workspaceAdapter,
+        this.llmRouter
+      );
+      this._quests.initSchema();
+    }
+    return this._quests;
   }
 
   protected get approvals(): ApprovalQueue {
@@ -223,6 +265,9 @@ export class FabricBrainAgent extends Agent<FabricBrainEnv, FabricBrainState> {
   async onStart(): Promise<void> {
     this.graph.initSchema();
     this.approvals.initSchema();
+    this.llmRouter.initSchema();
+    this.quests.initSchema();
+    this.quests.ensureStarterQuests();
     await this.ensureWorkspaceSeeded();
     // 15-minute OODA loop alarm (900 seconds, idempotent across DO restarts)
     await this.scheduleEvery(900, "runOodaAlarm");
@@ -265,7 +310,70 @@ export class FabricBrainAgent extends Agent<FabricBrainEnv, FabricBrainState> {
   async runOodaAlarm(): Promise<void> {
     const now = new Date();
     await this.executeOodaTick({ dryRun: false, now });
+    await this.runAutonomousQuestIfDue(now);
+    await this.sendMorningTwinReportIfDue(now);
     await this.runNightlyMaintenanceIfDue(now);
+  }
+
+  private async runAutonomousQuestIfDue(now: Date): Promise<void> {
+    const lastMs = this.state.lastQuestRunAt ? Date.parse(this.state.lastQuestRunAt) : NaN;
+    const elapsedMs = Number.isFinite(lastMs) ? now.getTime() - lastMs : Infinity;
+    if (elapsedMs < 45 * 60_000) return;
+
+    const snapshot = this.llmRouter.getQuotaSnapshot(now);
+    const hasHeadroom = snapshot.providers.some((p) => p.backgroundHeadroomOpen);
+    if (!hasHeadroom) return;
+
+    try {
+      const res = await this.quests.runNextQuestStep({ dryRun: false, now });
+      if (res.ok && !res.skipped) {
+        this.setState({ ...this.state, lastQuestRunAt: now.toISOString() });
+      }
+    } catch {
+      // Non-fatal background quest error
+    }
+  }
+
+  private async sendMorningTwinReportIfDue(now: Date): Promise<void> {
+    if (!this.env.TELEGRAM_BOT_TOKEN || !this.env.TELEGRAM_USER_ID) return;
+    const timezone = this.env.TIMEZONE ?? "Asia/Kolkata";
+    const { hour, minute } = getLocalTimeParts(now, timezone);
+    const localMinutes = hour * 60 + minute;
+    // 08:00 - 09:30 local time window
+    if (localMinutes < 8 * 60 || localMinutes > 9 * 60 + 30) return;
+
+    const lastReportMs = this.state.lastMorningReportAt
+      ? Date.parse(this.state.lastMorningReportAt)
+      : NaN;
+    const hoursSinceLast = Number.isFinite(lastReportMs)
+      ? (now.getTime() - lastReportMs) / 3_600_000
+      : Infinity;
+    if (hoursSinceLast < 16) return;
+
+    const recentRuns = this.quests.listRunsSince(this.state.lastMorningReportAt ?? null, 10);
+    if (recentRuns.length === 0) return;
+
+    try {
+      const allQuests = this.quests.listQuests(100);
+      const questsById = new Map(allQuests.map((q) => [q.id, q]));
+      const quotaSnapshot = this.llmRouter.getQuotaSnapshot(now);
+      const card = buildMorningTwinReportCard({
+        runs: recentRuns,
+        questsById,
+        quotaSnapshot,
+      });
+      const sendRes = await sendTelegramHtmlCard({
+        botToken: this.env.TELEGRAM_BOT_TOKEN,
+        chatId: this.env.TELEGRAM_USER_ID,
+        html: card.html,
+        inlineKeyboard: card.inlineKeyboard,
+      });
+      if (sendRes.sent) {
+        this.setState({ ...this.state, lastMorningReportAt: now.toISOString() });
+      }
+    } catch {
+      // Non-fatal morning report error
+    }
   }
 
   private async runNightlyMaintenanceIfDue(now: Date): Promise<void> {
@@ -438,6 +546,8 @@ export class FabricBrainAgent extends Agent<FabricBrainEnv, FabricBrainState> {
       } catch {
         skillsCount = 0;
       }
+      this.quests.ensureStarterQuests(now);
+      const quotaSnapshot = this.llmRouter.getQuotaSnapshot(now);
       return jsonResponse({
         ok: true,
         service: "fabric-cloud-brain",
@@ -452,6 +562,11 @@ export class FabricBrainAgent extends Agent<FabricBrainEnv, FabricBrainState> {
         pendingApprovals: this.approvals.countPending(),
         lastDreamAt: this.state.lastDreamAt ?? null,
         lastCuratedAt: this.state.lastCuratedAt ?? null,
+        questsCount: this.quests.listQuests(100).length,
+        questRunsToday: this.quests.countRunsToday(now),
+        quotaBurnPct: quotaSnapshot.aggregateBurnPct,
+        lastQuestRunAt: this.state.lastQuestRunAt ?? null,
+        lastMorningReportAt: this.state.lastMorningReportAt ?? null,
         codeModeEnabled: Boolean(this.env.LOADER),
         r2SpilloverEnabled: Boolean(this.env.FABRIC_ARTIFACTS),
       });
@@ -684,6 +799,30 @@ export class FabricBrainAgent extends Agent<FabricBrainEnv, FabricBrainState> {
             decidedBy: "telegram",
           });
           return jsonResponse({ ok: true, interaction: entry, approval });
+        }
+
+        const questPushMatch = detail
+          ? detail.match(/^cp:quest:push:([a-zA-Z0-9_-]+)$/)
+          : null;
+        if (questPushMatch) {
+          const quest = this.quests.boostQuestPriority(questPushMatch[1]);
+          return jsonResponse({ ok: true, interaction: entry, action: "push", quest });
+        }
+
+        const questNextMatch = detail
+          ? detail.match(/^cp:quest:next:([a-zA-Z0-9_-]+)$/)
+          : null;
+        if (questNextMatch) {
+          const quest = this.quests.rotateToNextQuest(questNextMatch[1]);
+          return jsonResponse({ ok: true, interaction: entry, action: "next", quest });
+        }
+
+        const questPauseMatch = detail
+          ? detail.match(/^cp:quest:pause:([a-zA-Z0-9_-]+)$/)
+          : null;
+        if (questPauseMatch) {
+          const quest = this.quests.setQuestStatus(questPauseMatch[1], "paused");
+          return jsonResponse({ ok: true, interaction: entry, action: "pause", quest });
         }
 
         const doneMatch = detail ? detail.match(/^cp:done:([a-zA-Z0-9_-]+)$/) : null;
@@ -938,6 +1077,99 @@ export class FabricBrainAgent extends Agent<FabricBrainEnv, FabricBrainState> {
           this.setState({ ...this.state, lastCuratedAt: report.ranAt });
         }
         return jsonResponse({ ok: true, ...report });
+      }
+
+      if (method === "GET" && path === "/quotas") {
+        return jsonResponse({ ok: true, ...this.llmRouter.getQuotaSnapshot() });
+      }
+
+      if (method === "GET" && path === "/quests") {
+        this.quests.ensureStarterQuests();
+        return jsonResponse({
+          ok: true,
+          quests: this.quests.listQuests(50),
+          recentRuns: this.quests.listRecentRuns(20),
+          lastQuestRunAt: this.state.lastQuestRunAt ?? null,
+          lastMorningReportAt: this.state.lastMorningReportAt ?? null,
+        });
+      }
+
+      if (method === "POST" && path === "/quests") {
+        const body = (await request.json()) as {
+          slug?: string;
+          title?: string;
+          kind?: QuestKind;
+          goal?: string;
+          status?: QuestStatus;
+          priority?: number;
+          target_node_id?: string | null;
+        };
+        if (!body?.slug) {
+          return jsonResponse({ error: "Field 'slug' is required" }, 400);
+        }
+        if (body.status && !body.title && !body.goal) {
+          const updated = this.quests.setQuestStatus(body.slug, body.status);
+          if (!updated) {
+            return jsonResponse({ ok: false, error: `Quest '${body.slug}' not found` }, 404);
+          }
+          return jsonResponse({ ok: true, quest: updated });
+        }
+        if (!body.title || !body.goal || !body.kind) {
+          return jsonResponse(
+            { error: "Fields 'slug', 'title', 'kind', and 'goal' are required" },
+            400
+          );
+        }
+        const quest = this.quests.upsertQuest({
+          slug: body.slug,
+          title: body.title,
+          kind: body.kind,
+          goal: body.goal,
+          status: body.status,
+          priority: body.priority,
+          target_node_id: body.target_node_id,
+        });
+        return jsonResponse({ ok: true, quest }, 201);
+      }
+
+      if (method === "POST" && path === "/quests/run") {
+        const queryDryRun =
+          url.searchParams.get("dryRun") === "1" ||
+          url.searchParams.get("dryRun") === "true";
+        let body: { questId?: string; dryRun?: boolean; force?: boolean } = {};
+        if (request.headers.get("Content-Type")?.includes("application/json")) {
+          body = (await request.json().catch(() => ({}))) as {
+            questId?: string;
+            dryRun?: boolean;
+            force?: boolean;
+          };
+        }
+        const dryRun = queryDryRun || body.dryRun === true;
+        const result = await this.quests.runNextQuestStep({
+          questId: body.questId,
+          dryRun,
+          force: body.force ?? true,
+        });
+        if (!dryRun && result.ok && !result.skipped) {
+          this.setState({ ...this.state, lastQuestRunAt: new Date().toISOString() });
+        }
+        return jsonResponse(result, result.ok ? 200 : 503);
+      }
+
+      if (method === "GET" && path === "/quests/artifact") {
+        const slug = url.searchParams.get("slug") ?? "";
+        if (!slug) {
+          return jsonResponse({ error: "Missing 'slug' query parameter" }, 400);
+        }
+        try {
+          const content = await this.quests.readArtifact(slug);
+          return jsonResponse({ ok: true, slug, path: `/quests/${slug}.md`, content });
+        } catch {
+          return jsonResponse(
+            { ok: false, error: `Artifact for quest '${slug}' not found` },
+            404
+          );
+        }
       }
 
       if (method === "POST" && path === "/think/plan") {

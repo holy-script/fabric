@@ -6,6 +6,7 @@ import {
   decideCloudApproval,
   forwardHumanSignal,
   forwardSensorReading,
+  steerCloudQuest,
   syncConstitutionToCloudBrain,
   syncWorkspaceFileToCloudBrain,
   type CloudBridgeOptions,
@@ -297,6 +298,28 @@ describe("Fabric OS — Bidirectional Vercel ↔ Cloudflare Bridge", () => {
       decision: "reject",
       reason: "not now",
       decidedBy: "tg_user_1",
+    });
+  });
+
+  it("forwards cp:quest:* steering signals via steerCloudQuest", async () => {
+    const captured: Array<{ url: string; body?: string }> = [];
+    const fetcher: typeof fetch = (async (input: string | URL | Request, init?: RequestInit) => {
+      captured.push({
+        url: String(input),
+        body: typeof init?.body === "string" ? init.body : undefined,
+      });
+      return new Response(JSON.stringify({ ok: true }), { status: 200 });
+    }) as typeof fetch;
+
+    process.env.FABRIC_CLOUD_BRAIN_URL = "https://fabric-cloud-brain.example.workers.dev";
+    process.env.FABRIC_API_SECRET = "test-secret";
+
+    const res = await steerCloudQuest("push", "iitm-endterm-pyq-sprint", { fetcher });
+    expect(res).toEqual({ sent: true, status: 200, reason: "ok" });
+    expect(captured[0].url).toBe("https://fabric-cloud-brain.example.workers.dev/signal");
+    expect(JSON.parse(captured[0].body || "{}")).toEqual({
+      kind: "quest_push",
+      detail: "cp:quest:push:iitm-endterm-pyq-sprint",
     });
   });
 });

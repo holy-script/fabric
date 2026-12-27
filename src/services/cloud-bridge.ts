@@ -165,3 +165,18 @@ export async function decideCloudApproval(
     "POST"
   );
 }
+
+export async function steerCloudQuest(
+  action: "push" | "next" | "pause",
+  slug: string,
+  options: CloudBridgeOptions = {}
+): Promise<CloudBridgeResult> {
+  const safeSlug = slug.trim().replace(/[^a-zA-Z0-9_-]/g, "");
+  return forwardHumanSignal(
+    {
+      kind: `quest_${action}`,
+      detail: `cp:quest:${action}:${safeSlug}`,
+    },
+    options
+  );
+}

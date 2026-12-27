@@ -2,7 +2,7 @@
 
 > **For AI Coding Agents & Autonomous Subagents**  
 > *Last Updated: December 27, 2026*  
-> *Active Roadmap: [docs/ROADMAP_SYSTEM_OF_SYSTEMS.md](docs/ROADMAP_SYSTEM_OF_SYSTEMS.md) (Phase 0 & Phase 1 complete → Next: Phase 2)*  
+> *Active Roadmap: [docs/ROADMAP_SYSTEM_OF_SYSTEMS.md](docs/ROADMAP_SYSTEM_OF_SYSTEMS.md) (Phase 0, 1, 1.5 & 2 complete → Next: Phase 3)*  
 > *Dual-Brain Runtime: Vercel/Firestore Gateway (12/12 Hobby Functions) + Cloudflare Cloud Brain (`cloud/`)*  
 > *Git Branch: `main`*  
 > *Production Deployment: https://fabric-one-sage.vercel.app*

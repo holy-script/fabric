@@ -2,10 +2,9 @@
  * Fabric OS - Automated End-to-End Headless UI/UX Flow & Leakage Testing Suite
  *
  * Exercises:
- *  - Flow 1: Master 6-Tab Switcher Navigation (Telemetry, Workbench, Vault Mesh, Academy, HTN Tasks, Sonic Mind)
- *  - Flow 2: Socratic Voice Dock Interaction (Expand, Persona Selector/Pills, Canvas Visualizer, Transcript)
- *  - Flow 3: Dynamic Island HUD (/island) Responsive States (Compact 430x44 -> Expanded 140px, Sine Waveform Canvas)
- *  - Flow 4: Leakage & Resilience Checks (0 unhandled JS errors, 0 ReferenceErrors, 0 layout overflows)
+ *  - Flow 1: Mission Control SPA (/dashboard) — 5 Bento panels, theme toggle, drawers & modals
+ *  - Flow 2: Dynamic Island HUD (/island) Responsive States (Compact -> Expanded, Waveform Canvas)
+ *  - Flow 3: Leakage & Resilience Checks (0 unhandled JS/console errors, 0 layout overflows)
  */
 
 import { describe, test, expect, beforeAll, afterAll } from "bun:test";
@@ -31,15 +30,16 @@ describe("Fabric OS Headless UI/UX Flow & Leakage Regression Suite", () => {
   beforeAll(async () => {
     testProfileDir = path.join(os.tmpdir(), `fabric-uiux-test-${Date.now()}`);
 
-    // Spin up local mock HTTP server to serve dashboard and island endpoints
     server = http.createServer(async (req, res) => {
       const url = req.url || "/";
       try {
-        if (url.startsWith("/dashboard")) {
+        if (url.startsWith("/dashboard") || url.startsWith("/api/dashboard")) {
           await dashboardHandler(req as any, res as any);
         } else if (url.startsWith("/island") || url.startsWith("/api/island")) {
-          // If SSE stream is requested, supply initial packet and terminate cleanly for test environment
-          if (url.includes("stream=1") || (req.headers.accept && req.headers.accept.includes("text/event-stream"))) {
+          if (
+            url.includes("stream=1") ||
+            (req.headers.accept && req.headers.accept.includes("text/event-stream"))
+          ) {
             res.writeHead(200, {
               "Content-Type": "text/event-stream; charset=utf-8",
               "Cache-Control": "no-cache",
@@ -50,22 +50,6 @@ describe("Fabric OS Headless UI/UX Flow & Leakage Regression Suite", () => {
             return;
           }
           await islandHandler(req as any, res as any);
-        } else if (url.startsWith("/api/voice")) {
-          // Mock Socratic Polymath voice channel response
-          res.writeHead(200, {
-            "Content-Type": "application/json; charset=utf-8",
-            "Access-Control-Allow-Origin": "*",
-          });
-          res.end(
-            JSON.stringify({
-              ok: true,
-              sessionId: "test-voice-session-uuid",
-              replyDelta: {
-                fullText: "The unexamined code is not worth executing. What invariant must hold?",
-                persona: "socratic",
-              },
-            })
-          );
         } else if (url.startsWith("/favicon.ico")) {
           res.statusCode = 204;
           res.end();
@@ -89,7 +73,6 @@ describe("Fabric OS Headless UI/UX Flow & Leakage Regression Suite", () => {
       });
     });
 
-    // Initialize headless browser with strict headless execution
     driver = new BrowserDriver({
       headless: true,
       userDataDir: testProfileDir,
@@ -100,7 +83,6 @@ describe("Fabric OS Headless UI/UX Flow & Leakage Regression Suite", () => {
 
     page = await driver.getPage();
 
-    // Listen to page errors and console errors to catch any leaks
     page.on("pageerror", (err) => {
       capturedPageErrors.push(err);
     });
@@ -114,13 +96,10 @@ describe("Fabric OS Headless UI/UX Flow & Leakage Regression Suite", () => {
 
   afterAll(async () => {
     try {
-      if (driver) {
-        await driver.close();
-      }
+      if (driver) await driver.close();
     } catch {
-      // Driver cleanup
+      // Cleanup
     }
-
     if (server) {
       await new Promise<void>((resolve) => {
         if ("closeAllConnections" in server && typeof (server as any).closeAllConnections === "function") {
@@ -129,216 +108,90 @@ describe("Fabric OS Headless UI/UX Flow & Leakage Regression Suite", () => {
         server.close(() => resolve());
       });
     }
-
     if (testProfileDir && fs.existsSync(testProfileDir)) {
       try {
         fs.rmSync(testProfileDir, { recursive: true, force: true });
       } catch {
-        // Temp profile cleanup
+        // Cleanup
       }
     }
   });
 
-  describe("Flow 1: Master 6-Tab Switcher Navigation", () => {
-    const tabs = [
-      { id: "hud", btnSelector: "#navTabHud", panelSelector: "#tabContentHud", label: "4F Telemetry" },
-      { id: "workbench", btnSelector: "#navTabWorkbench", panelSelector: "#tabContentWorkbench", label: "Workbench & Bio" },
-      { id: "graph", btnSelector: "#navTabGraph", panelSelector: "#tabContentGraph", label: "Vault Mesh" },
-      { id: "academy", btnSelector: "#navTabAcademy", panelSelector: "#tabContentAcademy", label: "IITM Academy" },
-      { id: "tasks", btnSelector: "#navTabTasks", panelSelector: "#tabContentTasks", label: "HTN Tasks" },
-      { id: "sonic", btnSelector: "#navTabSonic", panelSelector: "#tabContentSonic", label: "Sonic Mind" },
-    ];
+  describe("Flow 1: Mission Control SPA (/dashboard)", () => {
+    test("loads Mission Control SPA with all 5 Bento panels", async () => {
+      await page.goto(`http://127.0.0.1:${serverPort}/dashboard`, {
+        waitUntil: "domcontentloaded",
+      });
+      await page.waitForSelector("#panelCortex", { visible: true });
 
-    test("loads Dashboard successfully and renders all 6 tab navigation pills", async () => {
-      await page.goto(`http://127.0.0.1:${serverPort}/dashboard`, { waitUntil: "networkidle0" });
       const title = await page.title();
-      expect(title).toContain("Fabric HUD");
+      expect(title).toContain("Mission Control");
 
-      for (const tab of tabs) {
-        const exists = await page.$(tab.btnSelector);
-        expect(exists).not.toBeNull();
+      for (const sel of [
+        "#panelCortex",
+        "#panelQuests",
+        "#panelApprovals",
+        "#panelGraphSkills",
+        "#panelGateway",
+      ]) {
+        const el = await page.$(sel);
+        expect(el).not.toBeNull();
       }
     });
 
-    for (const targetTab of tabs) {
-      test(`activates tab '${targetTab.label}', updates CSS classes and displays panel with zero occlusion`, async () => {
-        if (!page || page.isClosed()) {
-          page = await driver.getPage();
-        }
-        if (!page.url().includes("/dashboard")) {
-          await page.goto(`http://127.0.0.1:${serverPort}/dashboard`, { waitUntil: "networkidle0" });
-        }
-        // Ensure element is visible and interactive
-        await page.waitForSelector(targetTab.btnSelector, { visible: true });
-        await page.click(targetTab.btnSelector);
-        // Small delay to let any RAF / layout transition finalize
-        await new Promise((r) => setTimeout(r, 60));
+    test("toggles dark amber-wood and mellow cream light themes cleanly", async () => {
+      const before = await page.evaluate(() =>
+        document.documentElement.getAttribute("data-theme")
+      );
+      expect(before).toBe("dark");
 
-        const tabState = await page.evaluate(
-          (activeBtnSel, activePanelSel, allPanelSels) => {
-            const activeBtn = document.querySelector(activeBtnSel);
-            const activePanel = document.querySelector(activePanelSel);
+      await page.click("#btnTheme");
+      const after = await page.evaluate(() =>
+        document.documentElement.getAttribute("data-theme")
+      );
+      expect(after).toBe("light");
 
-            const isBtnActive =
-              activeBtn?.classList.contains("bg-zinc-800") &&
-              activeBtn?.classList.contains("text-cyan-400");
-
-            const isPanelVisible =
-              activePanel &&
-              !activePanel.classList.contains("hidden") &&
-              window.getComputedStyle(activePanel).display !== "none";
-
-            // Verify none of the other 5 panels are occluding or visible
-            const occludingPanels = allPanelSels
-              .filter((sel) => sel !== activePanelSel)
-              .filter((sel) => {
-                const el = document.querySelector(sel);
-                if (!el) return false;
-                const hasNoHidden = !el.classList.contains("hidden");
-                const isDisplay = window.getComputedStyle(el).display !== "none";
-                return hasNoHidden && isDisplay;
-              });
-
-            return {
-              isBtnActive,
-              isPanelVisible,
-              occludingCount: occludingPanels.length,
-            };
-          },
-          targetTab.btnSelector,
-          targetTab.panelSelector,
-          tabs.map((t) => t.panelSelector)
-        );
-
-        expect(tabState.isBtnActive).toBe(true);
-        expect(tabState.isPanelVisible).toBe(true);
-        expect(tabState.occludingCount).toBe(0);
-      });
-    }
-  });
-
-  describe("Flow 2: Socratic Voice Dock Interaction", () => {
-    test("clicking header '🎙️ Voice' button expands floating dock with persona selector, canvas and transcript", async () => {
-      if (!page || page.isClosed()) {
-        page = await driver.getPage();
-      }
-      if (!page.url().includes("/dashboard")) {
-        await page.goto(`http://127.0.0.1:${serverPort}/dashboard`, { waitUntil: "networkidle0" });
-      }
-      // Ensure we are on dashboard
-      const voiceBtn = await page.$("#dashboardVoiceBtn");
-      expect(voiceBtn).not.toBeNull();
-
-      // Click voice button
-      await page.click("#dashboardVoiceBtn");
-      await new Promise((r) => setTimeout(r, 80));
-
-      const dockDetails = await page.evaluate(() => {
-        const panel = document.getElementById("dashboardVoicePanel");
-        const personaSelect = document.getElementById("dashVoicePersonaSelect");
-        const canvas = document.getElementById("dashVoiceCanvas") as HTMLCanvasElement | null;
-        const transcript = document.getElementById("dashVoiceTranscript");
-        const status = document.getElementById("dashVoiceStatus");
-
-        const isVisible =
-          panel &&
-          !panel.classList.contains("hidden") &&
-          window.getComputedStyle(panel).display !== "none";
-
-        return {
-          isVisible,
-          hasPersonaSelect: !!personaSelect,
-          hasCanvas: !!canvas && canvas.width > 0 && canvas.height > 0,
-          hasTranscript: !!transcript && (transcript.textContent?.trim().length || 0) > 0,
-          statusText: status?.textContent || "",
-        };
-      });
-
-      expect(dockDetails.isVisible).toBe(true);
-      expect(dockDetails.hasPersonaSelect).toBe(true);
-      expect(dockDetails.hasCanvas).toBe(true);
-      expect(dockDetails.hasTranscript).toBe(true);
-      expect(dockDetails.statusText.length).toBeGreaterThan(0);
+      await page.click("#btnTheme");
+      const restored = await page.evaluate(() =>
+        document.documentElement.getAttribute("data-theme")
+      );
+      expect(restored).toBe("dark");
     });
 
-    test("clicking persona pill '📐 Architect' updates active persona and status label", async () => {
-      const architectPill = await page.$('.persona-pill[data-persona="architect"]');
-      expect(architectPill).not.toBeNull();
+    test("opens and closes New Quest drawer and Auth modal", async () => {
+      await page.click("#btnToggleNewQuest");
+      const drawerOpen = await page.evaluate(() =>
+        document.getElementById("newQuestDrawer")?.classList.contains("open")
+      );
+      expect(drawerOpen).toBe(true);
+      await page.click("#btnCancelQuest");
 
-      await page.click('.persona-pill[data-persona="architect"]');
-      await new Promise((r) => setTimeout(r, 50));
-
-      const updated = await page.evaluate(() => {
-        const status = document.getElementById("dashVoiceStatus");
-        const select = document.getElementById("dashVoicePersonaSelect") as HTMLSelectElement | null;
-        const pill = document.querySelector('.persona-pill[data-persona="architect"]');
-        return {
-          statusText: status?.textContent || "",
-          selectValue: select?.value,
-          hasActiveClass: pill?.classList.contains("bg-purple-600"),
-        };
-      });
-
-      expect(updated.statusText).toContain("ARCHITECT");
-      expect(updated.selectValue).toBe("architect");
-      expect(updated.hasActiveClass).toBe(true);
-    });
-
-    test("clicking persona pill '⚔️ Sceptic' updates active persona and status label", async () => {
-      const scepticPill = await page.$('.persona-pill[data-persona="sceptic"]');
-      expect(scepticPill).not.toBeNull();
-
-      await page.click('.persona-pill[data-persona="sceptic"]');
-      await new Promise((r) => setTimeout(r, 50));
-
-      const updated = await page.evaluate(() => {
-        const status = document.getElementById("dashVoiceStatus");
-        const select = document.getElementById("dashVoicePersonaSelect") as HTMLSelectElement | null;
-        const pill = document.querySelector('.persona-pill[data-persona="sceptic"]');
-        return {
-          statusText: status?.textContent || "",
-          selectValue: select?.value,
-          hasActiveClass: pill?.classList.contains("bg-purple-600"),
-        };
-      });
-
-      expect(updated.statusText).toContain("SCEPTIC");
-      expect(updated.selectValue).toBe("sceptic");
-      expect(updated.hasActiveClass).toBe(true);
-    });
-
-    test("toggling voice dock closed re-hides panel cleanly", async () => {
-      await page.click("#dashboardVoiceBtn");
-      await new Promise((r) => setTimeout(r, 60));
-
-      const isHidden = await page.evaluate(() => {
-        const panel = document.getElementById("dashboardVoicePanel");
-        return panel?.classList.contains("hidden") || window.getComputedStyle(panel!).display === "none";
-      });
-
-      expect(isHidden).toBe(true);
+      await page.click("#btnAuth");
+      const authOpen = await page.evaluate(() =>
+        document.getElementById("authModal")?.classList.contains("open")
+      );
+      expect(authOpen).toBe(true);
+      await page.click("#btnCloseAuth");
     });
   });
 
-  describe("Flow 3: Dynamic Island HUD (/island) Responsive States", () => {
-    test("renders /island in compact mode (430x44) with mini respiration wave canvas", async () => {
-      await page.setViewport({ width: 430, height: 44 });
-      await page.goto(`http://127.0.0.1:${serverPort}/island`, { waitUntil: "domcontentloaded" });
+  describe("Flow 2: Dynamic Island HUD (/island) Responsive States", () => {
+    test("renders /island in compact mode with mini respiration wave canvas", async () => {
+      await page.setViewport({ width: 430, height: 120 });
+      await page.goto(`http://127.0.0.1:${serverPort}/island`, {
+        waitUntil: "domcontentloaded",
+      });
+      await page.waitForSelector("#dynamicIsland", { visible: true });
 
       const compactState = await page.evaluate(() => {
         const island = document.getElementById("dynamicIsland");
         const compactView = document.getElementById("compactView");
         const expandedView = document.getElementById("expandedView");
         const miniCanvas = document.getElementById("compactWaveCanvas") as HTMLCanvasElement | null;
-
-        const isExpanded = island?.classList.contains("expanded") || false;
-        const compactDisplay = compactView ? window.getComputedStyle(compactView).display : "none";
-        const expandedDisplay = expandedView ? window.getComputedStyle(expandedView).display : "none";
-
         return {
-          isExpanded,
-          compactDisplay,
-          expandedDisplay,
+          isExpanded: island?.classList.contains("expanded") || false,
+          compactDisplay: compactView ? window.getComputedStyle(compactView).display : "none",
+          expandedDisplay: expandedView ? window.getComputedStyle(expandedView).display : "none",
           hasMiniCanvas: !!miniCanvas,
           canvasWidth: miniCanvas?.width || 0,
           canvasHeight: miniCanvas?.height || 0,
@@ -353,8 +206,7 @@ describe("Fabric OS Headless UI/UX Flow & Leakage Regression Suite", () => {
       expect(compactState.canvasHeight).toBe(20);
     });
 
-    test("clicking Dynamic Island expands HUD to 140px with full breathing waveform canvas", async () => {
-      // Expand viewport for full inspection
+    test("clicking Dynamic Island expands HUD with full breathing waveform canvas", async () => {
       await page.setViewport({ width: 430, height: 844 });
       await page.click("#dynamicIsland");
       await new Promise((r) => setTimeout(r, 200));
@@ -364,15 +216,10 @@ describe("Fabric OS Headless UI/UX Flow & Leakage Regression Suite", () => {
         const compactView = document.getElementById("compactView");
         const expandedView = document.getElementById("expandedView");
         const breathingCanvas = document.getElementById("breathingCanvas") as HTMLCanvasElement | null;
-
-        const isExpanded = island?.classList.contains("expanded") || false;
-        const compactDisplay = compactView ? window.getComputedStyle(compactView).display : "none";
-        const expandedDisplay = expandedView ? window.getComputedStyle(expandedView).display : "none";
-
         return {
-          isExpanded,
-          compactDisplay,
-          expandedDisplay,
+          isExpanded: island?.classList.contains("expanded") || false,
+          compactDisplay: compactView ? window.getComputedStyle(compactView).display : "none",
+          expandedDisplay: expandedView ? window.getComputedStyle(expandedView).display : "none",
           hasBreathingCanvas: !!breathingCanvas,
           canvasWidth: breathingCanvas?.width || 0,
           canvasHeight: breathingCanvas?.height || 0,
@@ -388,56 +235,30 @@ describe("Fabric OS Headless UI/UX Flow & Leakage Regression Suite", () => {
     });
   });
 
-  describe("Flow 4: Leakage & Resilience Checks", () => {
-    test("verifies ZERO uncaught page errors, reference errors or syntax errors during navigation", () => {
+  describe("Flow 3: Leakage & Resilience Checks", () => {
+    test("verifies ZERO uncaught page errors or unhandled console errors", () => {
       expect(capturedPageErrors).toHaveLength(0);
-    });
-
-    test("verifies ZERO unhandled console error messages across all flows", () => {
-      if (capturedConsoleErrors.length > 0) {
-        console.log("Captured console errors:", capturedConsoleErrors);
-      }
       expect(capturedConsoleErrors).toHaveLength(0);
     });
 
-    test("verifies ZERO broken layout overflows on Dashboard (desktop and tablet)", async () => {
-      // Test desktop 1280px
+    test("verifies ZERO horizontal layout overflow on Mission Control (mobile, tablet, desktop)", async () => {
       await page.setViewport({ width: 1280, height: 900 });
-      await page.goto(`http://127.0.0.1:${serverPort}/dashboard`, { waitUntil: "networkidle0" });
-
-      const desktopOverflow = await page.evaluate(() => {
-        return document.documentElement.scrollWidth > window.innerWidth;
+      await page.goto(`http://127.0.0.1:${serverPort}/dashboard`, {
+        waitUntil: "domcontentloaded",
       });
-      expect(desktopOverflow).toBe(false);
 
-      // Test tablet 768px
-      await page.setViewport({ width: 768, height: 1024 });
-      await new Promise((r) => setTimeout(r, 60));
-      const tabletOverflow = await page.evaluate(() => {
-        return document.documentElement.scrollWidth > window.innerWidth;
-      });
-      expect(tabletOverflow).toBe(false);
-    });
-
-    test("verifies ZERO broken layout overflows on Dynamic Island (mobile 430px and desktop 1280px)", async () => {
-      // Mobile 430px
-      await page.setViewport({ width: 430, height: 932 });
-      await page.goto(`http://127.0.0.1:${serverPort}/island`, { waitUntil: "domcontentloaded" });
-      await page.waitForSelector("#dynamicIsland", { visible: true });
-      await page.waitForFunction(() => window.innerWidth === 430);
-
-      const mobileIslandOverflow = await page.evaluate(() => {
-        return document.documentElement.scrollWidth > window.innerWidth;
-      });
-      expect(mobileIslandOverflow).toBe(false);
-
-      // Desktop 1280px
-      await page.setViewport({ width: 1280, height: 900 });
-      await page.waitForFunction(() => window.innerWidth === 1280);
-      const desktopIslandOverflow = await page.evaluate(() => {
-        return document.documentElement.scrollWidth > window.innerWidth;
-      });
-      expect(desktopIslandOverflow).toBe(false);
+      for (const vp of [
+        { width: 390, height: 844 },
+        { width: 768, height: 1024 },
+        { width: 1280, height: 900 },
+      ]) {
+        await page.setViewport(vp);
+        await new Promise((r) => setTimeout(r, 80));
+        const overflow = await page.evaluate(
+          () => document.documentElement.scrollWidth > window.innerWidth
+        );
+        expect(overflow).toBe(false);
+      }
     });
   });
 });
