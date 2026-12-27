@@ -249,7 +249,7 @@ export async function runOptionalCronWatchdog(params: {
 
   const fetcher = params.fetcher ?? globalThis.fetch;
   const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), params.timeoutMs ?? 4000);
+  const timer = setTimeout(() => controller.abort(), params.timeoutMs ?? 9000);
   const query = params.dryRun ? "?job=dispatch&dryRun=true" : "?job=dispatch";
 
   try {
