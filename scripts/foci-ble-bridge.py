@@ -139,7 +139,7 @@ class FabricFociAdapter:
                     "sync_to_notion": sync_to_notion
                 }).encode("utf-8")
                 
-                urls = ["http://localhost:3000/api/foci", "https://fabric-one-sage.vercel.app/api/foci"]
+                urls = ["http://localhost:3000/api/foci", "https://fabric-hq.vercel.app/api/foci"]
                 for u in urls:
                     try:
                         req = urllib.request.Request(

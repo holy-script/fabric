@@ -113,7 +113,7 @@ export function formatBiometricCard(snapshot: BiometricSnapshot): string {
  * Returns the setup guide when no data has been received yet.
  */
 export function formatSetupGuide(userId: string): string {
-  const webhookUrl = `https://fabric-one-sage.vercel.app/api/webhooks/health?userId=${userId}`;
+  const webhookUrl = `https://fabric-hq.vercel.app/api/webhooks/health?userId=${userId}`;
 
   return (
     `🧬 *FABRIC BIOMETRIC INGRESS: WEARABLES SETUP*\n\n` +

@@ -113,26 +113,17 @@ async function runCheck(
 }
 
 function hasMissionControlMarkers(html: string): { ok: boolean; missing: string[] } {
-  const required = [
-    "Space Grotesk",
-    "#120E0B",
-    "telegram-web-app.js",
-    'id="panelCortex"',
-    'id="panelQuests"',
-    'id="panelApprovals"',
-    'id="panelGraphSkills"',
-    'id="panelGateway"',
-    'id="panelSonicMind"',
-  ];
-  const forbidden = ["switchTab(", "legacy-monolith-cockpit"];
-  const missing: string[] = [];
-  for (const token of required) {
-    if (!html.includes(token)) missing.push(`missing:${token}`);
+  const isSignIn = html.includes("Fabric HQ — Sign-In Lounge") && html.includes("btnTelegramLogin");
+  const isConsole =
+    html.includes("Bricolage Grotesque") &&
+    html.includes("#14151F") &&
+    html.includes('id="ws-overview"') &&
+    html.includes('id="ws-twin"') &&
+    html.includes('id="ws-knowledge"');
+  if (isSignIn || isConsole) {
+    return { ok: true, missing: [] };
   }
-  for (const token of forbidden) {
-    if (html.includes(token)) missing.push(`legacy:${token}`);
-  }
-  return { ok: missing.length === 0, missing };
+  return { ok: false, missing: ["missing:sunday-studio-shell"] };
 }
 
 async function waitForDashboardReady(
@@ -496,7 +487,7 @@ async function main(): Promise<void> {
   const waitReady = args.has("--wait-ready");
 
   const vercelUrl =
-    process.env.FABRIC_VERCEL_URL || "https://fabric-one-sage.vercel.app";
+    process.env.FABRIC_VERCEL_URL || "https://fabric-hq.vercel.app";
   const cloudBrainUrl = process.env.FABRIC_CLOUD_BRAIN_URL || "";
   const apiSecret = process.env.FABRIC_API_SECRET || "";
 

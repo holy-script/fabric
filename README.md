@@ -14,9 +14,9 @@
 > **Autonomous Aristotelian Operating Mesh • Personal Telemetry, Agent Mesh & Force-Directed Knowledge Vault**
 
 <p align="left">
-  <a href="https://fabric-one-sage.vercel.app" target="_blank"><strong>Live Cockpit</strong></a> &bull;
-  <a href="https://fabric-one-sage.vercel.app/island" target="_blank"><strong>Dynamic Island HUD</strong></a> &bull;
-  <a href="https://fabric-one-sage.vercel.app/docs" target="_blank"><strong>Documentation Hub</strong></a> &bull;
+  <a href="https://fabric-hq.vercel.app" target="_blank"><strong>Live Cockpit</strong></a> &bull;
+  <a href="https://fabric-hq.vercel.app/island" target="_blank"><strong>Dynamic Island HUD</strong></a> &bull;
+  <a href="https://fabric-hq.vercel.app/docs" target="_blank"><strong>Documentation Hub</strong></a> &bull;
   <a href="https://t.me/fabric_meta_os_bot" target="_blank"><strong>Telegram Bot (@fabric_meta_os_bot)</strong></a>
 </p>
 

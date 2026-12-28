@@ -7,7 +7,7 @@ export async function handleStart(ctx: Context) {
   await getUserState(userId);
 
   const keyboard = new InlineKeyboard()
-    .webApp("📊 Open Visual HUD", `https://fabric-one-sage.vercel.app/api/dashboard?userId=${userId}`)
+    .webApp("📊 Open Visual HUD", `https://fabric-hq.vercel.app/api/dashboard?userId=${userId}`)
     .text("🌅 Morning Flight Plan", "action:briefing")
     .row()
     .text("⚡ Spark Session", "action:spark_prompt")

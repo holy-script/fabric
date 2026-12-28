@@ -3,8 +3,8 @@
 > **Quick Resume Header (For New Chats & Agents)**
 > - **Date:** December 27, 2026
 > - **Repository:** `/Users/holyscript/Desktop/projects/fabric` (branch `main`)
-> - **Active Phase:** `Phase 1.5` & `Phase 2` (complete) → Next: `Phase 3` (FabricPipe / NewPipe Bi-Directional Cloud Engine)
-> - **Phase Tracker:** `[x] Phase 0` · `[x] Phase 1` · `[x] Phase 1.5` · `[x] Phase 2` · `[ ] Phase 3`
+> - **Active Phase:** `Phase 4` (Fabric HQ Unified Command Console — `fabric-hq.vercel.app`)
+> - **Phase Tracker:** `[x] Phase 0` · `[x] Phase 1` · `[x] Phase 1.5` · `[x] Phase 2` · `[x] Phase 3` · `[ ] Phase 4`
 > - **Mirrored Working Memory Keys:** `research/fabric_system_of_systems_roadmap`, `core/fabric_constitution`
 > - **Hard Invariants:**
 >   - **Upstash QStash Only:** Never add `"crons"` to `vercel.json`.
@@ -90,6 +90,13 @@
 - [x] Swap Mistral (HTTP 402) → **Cloudflare Workers AI** (`env.AI` binding, `@cf/meta/llama-3.1-8b-instruct-fast`) & sweep deprecated `gemini-2.5-flash` defaults to `gemini-3.5-flash-lite`
 - [x] Continuous cloud-only **Instagram Saved Reels Pipeline** (canonical URL normalization, Firestore dedup, serverless `skipVault`, live TTL-cached Firestore overlay in `fabric_search_knowledge`, `instagram_sync` cron job with auto-pause on expiry, Instagram Lite zero-cookie direct-share dedup)
 - [x] **Active Memory Pre-Turn Retrieval** in `cloud/src/quests.ts` (injects live `PropertyGraph` nodes + `/memory/dream-latest.md` excerpt into every autonomous quest step)
+
+### Phase 4: Fabric HQ (`fabric-hq.vercel.app`) — Auth, Domain Cutover & Playful Cozy Command Console
+- [x] Domain cutover from `fabric-one-sage.vercel.app` to `fabric-hq.vercel.app` across runtime, Cloud Brain, scripts, CI, tests, and docs
+- [ ] Frictionless `HttpOnly` 30-day JWT session cookie auth (`fabric_session`): Telegram 1-Tap Login, Telegram Mini App `initData` HMAC auto-auth, Operator Passphrase fallback
+- [ ] Cozy "Sunday Studio" design system (Lo-Fi Vinyl Twilight dark / Sunlit Sunday Paper light, `Bricolage Grotesque` + `Plus Jakarta Sans` + `Fira Code`) + moodboard (`docs/COCKPIT_MOODBOARD.md`) + Nano Banana UI assets (`data/cockpit-assets/`)
+- [ ] Full 6-workspace Command Console (Lounge, Digital Twin, Knowledge Vault, Memory & Journey, Ops & Logs, Settings & Access) + global `Cmd+K` palette
+- [ ] Cloud Brain console endpoints (`/workspace/files`, `/workspace/file` GET/POST path-jailed, `/logs/recent`, `/dream/run`, `/graph/explore`)
 
 ---
 

@@ -3,6 +3,38 @@ import type { Workspace } from "@cloudflare/computer";
 export const R2_SPILLOVER_THRESHOLD_BYTES = 64 * 1024;
 export const R2_SPILLOVER_PREFIX = "/artifacts/";
 
+const ALLOWED_WORKSPACE_READ_PREFIXES = [
+  "/constitution.md",
+  "/sops/",
+  "/memory/",
+  "/skills/",
+  "/quests/",
+];
+
+const ALLOWED_WORKSPACE_WRITE_PREFIXES = [
+  "/constitution.md",
+  "/sops/",
+  "/memory/",
+  "/skills/",
+];
+
+export function isAllowedWorkspacePath(
+  rawPath: string,
+  mode: "read" | "write" = "write"
+): boolean {
+  const p = String(rawPath || "").trim();
+  if (!p.startsWith("/") || p.includes("..") || p.includes("\\") || p.includes("\0")) {
+    return false;
+  }
+  const prefixes =
+    mode === "read"
+      ? ALLOWED_WORKSPACE_READ_PREFIXES
+      : ALLOWED_WORKSPACE_WRITE_PREFIXES;
+  return prefixes.some((prefix) =>
+    prefix.endsWith("/") ? p.startsWith(prefix) : p === prefix
+  );
+}
+
 export interface R2Pointer {
   __r2_ref: string;
   bytes: number;

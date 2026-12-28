@@ -443,7 +443,7 @@ describe("OODA & Silence-Decay Engine", () => {
   test("optional self-healing cron watchdog respects ENABLE_CRON_WATCHDOG and dryRun", async () => {
     let disabledFetched = false;
     const disabled = await runOptionalCronWatchdog({
-      vercelUrl: "https://fabric-one-sage.vercel.app",
+      vercelUrl: "https://fabric-hq.vercel.app",
       enabled: false,
       dryRun: true,
       fetcher: (async () => {
@@ -456,7 +456,7 @@ describe("OODA & Silence-Decay Engine", () => {
 
     const liveCalls: Array<{ url: string; auth?: string; method?: string }> = [];
     const liveRes = await runOptionalCronWatchdog({
-      vercelUrl: "https://fabric-one-sage.vercel.app",
+      vercelUrl: "https://fabric-hq.vercel.app",
       apiSecret: "sec-123",
       enabled: true,
       fetcher: (async (url: RequestInfo | URL, init?: RequestInit) => {
@@ -472,7 +472,7 @@ describe("OODA & Silence-Decay Engine", () => {
     expect(liveRes).toEqual({ called: true, ok: true, status: 200 });
     expect(liveCalls).toEqual([
       {
-        url: "https://fabric-one-sage.vercel.app/api/cron?job=dispatch",
+        url: "https://fabric-hq.vercel.app/api/cron?job=dispatch",
         auth: "Bearer sec-123",
         method: "GET",
       },
@@ -480,7 +480,7 @@ describe("OODA & Silence-Decay Engine", () => {
 
     const calls: string[] = [];
     const dryRes = await runOptionalCronWatchdog({
-      vercelUrl: "https://fabric-one-sage.vercel.app/",
+      vercelUrl: "https://fabric-hq.vercel.app/",
       apiSecret: "sec-123",
       enabled: true,
       dryRun: true,
@@ -491,11 +491,11 @@ describe("OODA & Silence-Decay Engine", () => {
     });
     expect(dryRes).toEqual({ called: true, ok: true, status: 200 });
     expect(calls[0]).toBe(
-      "https://fabric-one-sage.vercel.app/api/cron?job=dispatch&dryRun=true"
+      "https://fabric-hq.vercel.app/api/cron?job=dispatch&dryRun=true"
     );
 
     const errRes = await runOptionalCronWatchdog({
-      vercelUrl: "https://fabric-one-sage.vercel.app",
+      vercelUrl: "https://fabric-hq.vercel.app",
       apiSecret: "sec-123",
       enabled: true,
       fetcher: (async () => {
@@ -509,7 +509,7 @@ describe("OODA & Silence-Decay Engine", () => {
     });
 
     const timeoutRes = await runOptionalCronWatchdog({
-      vercelUrl: "https://fabric-one-sage.vercel.app",
+      vercelUrl: "https://fabric-hq.vercel.app",
       apiSecret: "sec-123",
       enabled: true,
       timeoutMs: 10,

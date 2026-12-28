@@ -5,17 +5,17 @@ const VALID_SPA_HTML = `
 <!DOCTYPE html>
 <html>
 <head>
-  <link href="https://fonts.googleapis.com/css2?family=Space+Grotesk" rel="stylesheet" />
+  <link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque" rel="stylesheet" />
   <script src="https://telegram.org/js/telegram-web-app.js"></script>
-  <style>:root { --bg: #120E0B; font-family: "Space Grotesk", sans-serif; }</style>
+  <style>:root { --bg: #14151F; font-family: "Bricolage Grotesque", sans-serif; }</style>
 </head>
 <body>
-  <section id="panelCortex"></section>
-  <section id="panelQuests"></section>
-  <section id="panelApprovals"></section>
-  <section id="panelGraphSkills"></section>
-  <section id="panelGateway"></section>
-  <section id="panelSonicMind"></section>
+  <section id="ws-overview"></section>
+  <section id="ws-twin"></section>
+  <section id="ws-knowledge"></section>
+  <section id="ws-memory"></section>
+  <section id="ws-ops"></section>
+  <section id="ws-settings"></section>
 </body>
 </html>
 `;

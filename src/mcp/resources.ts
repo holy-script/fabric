@@ -60,7 +60,7 @@ export function escapeHtml(raw: unknown): string {
 }
 
 function renderShell(title: string, subtitle: string, bodyHtml: string): string {
-  const baseUrl = (process.env.FABRIC_PUBLIC_URL || "https://fabric-one-sage.vercel.app").replace(/\/+$/, "");
+  const baseUrl = (process.env.FABRIC_PUBLIC_URL || "https://fabric-hq.vercel.app").replace(/\/+$/, "");
   return `<!DOCTYPE html>
 <html lang="en">
 <head>

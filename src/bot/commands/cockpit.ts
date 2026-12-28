@@ -3,7 +3,7 @@ import { InlineKeyboard } from "grammy";
 
 export async function handleCockpit(ctx: Context): Promise<void> {
   const baseUrl = (
-    process.env.FABRIC_VERCEL_URL || "https://fabric-one-sage.vercel.app"
+    process.env.FABRIC_VERCEL_URL || "https://fabric-hq.vercel.app"
   )
     .trim()
     .replace(/\/+$/, "");

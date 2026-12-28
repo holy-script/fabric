@@ -27,6 +27,7 @@ import {
 import { synthesizeSpeechCloud } from "./voice.js";
 import {
   CloudflareWorkspaceAdapter,
+  isAllowedWorkspacePath,
   type R2BucketLike,
   type WorkspaceAdapter,
 } from "./workspace.js";
@@ -1022,7 +1023,23 @@ export class FabricBrainAgent extends Agent<FabricBrainEnv, FabricBrainState> {
 
       if (method === "GET" && path === "/workspace/files") {
         const prefix = url.searchParams.get("prefix") ?? "/";
-        const files = await this.listWorkspaceFiles(prefix);
+        const listed = await this.listWorkspaceFiles(prefix);
+        const set = new Set<string>(listed);
+        // Ensure canonical core brain files are surfaced clearly
+        for (const corePath of [
+          "/constitution.md",
+          "/sops/ooda.md",
+          "/memory/dream-latest.md",
+        ]) {
+          try {
+            if (await this.workspaceAdapter.fileExists(corePath)) {
+              set.add(corePath);
+            }
+          } catch {}
+        }
+        const files = Array.from(set)
+          .filter((p) => isAllowedWorkspacePath(p, "read"))
+          .sort();
         return jsonResponse({ ok: true, files });
       }
 
@@ -1031,11 +1048,19 @@ export class FabricBrainAgent extends Agent<FabricBrainEnv, FabricBrainState> {
         if (!filePath) {
           return jsonResponse({ error: "Missing 'path' query parameter" }, 400);
         }
+        if (!isAllowedWorkspacePath(filePath, "read")) {
+          return jsonResponse({ ok: false, error: "Forbidden workspace path" }, 403);
+        }
         const content = await this.readWorkspaceFile(filePath);
-        return jsonResponse({ ok: true, path: filePath, content });
+        return jsonResponse({
+          ok: true,
+          path: filePath,
+          writable: isAllowedWorkspacePath(filePath, "write"),
+          content,
+        });
       }
 
-      if (method === "PUT" && path === "/workspace/file") {
+      if ((method === "PUT" || method === "POST") && path === "/workspace/file") {
         const body = (await request.json()) as {
           path?: string;
           content?: string;
@@ -1046,8 +1071,45 @@ export class FabricBrainAgent extends Agent<FabricBrainEnv, FabricBrainState> {
             400
           );
         }
+        if (!isAllowedWorkspacePath(body.path, "write")) {
+          return jsonResponse({ ok: false, error: "Forbidden workspace path" }, 403);
+        }
         await this.writeWorkspaceFile(body.path, body.content);
         return jsonResponse({ ok: true, path: body.path });
+      }
+
+      if (method === "GET" && path === "/logs/recent") {
+        const limit = Number(url.searchParams.get("limit") ?? "40");
+        const now = new Date();
+        const logs = this.graph.listRecentInteractions(
+          Number.isFinite(limit) && limit > 0 ? limit : 40
+        );
+        const sensors = this.graph.getAllSensors(now);
+        return jsonResponse({
+          ok: true,
+          logs,
+          sensors,
+          hoursSinceHumanSignal: this.graph.getHoursSinceLastHumanSignal(now),
+          lastOodaAt: this.state.lastOodaAt,
+          lastOodaAction: this.state.lastOodaAction,
+        });
+      }
+
+      if (method === "GET" && path === "/graph/explore") {
+        const q = url.searchParams.get("q") ?? "";
+        const includeSuperseded = url.searchParams.get("includeSuperseded") !== "false";
+        const limit = Number(url.searchParams.get("limit") ?? "60");
+        const explored = this.graph.exploreGraph({
+          q,
+          includeSuperseded,
+          limit: Number.isFinite(limit) && limit > 0 ? limit : 60,
+        });
+        return jsonResponse({
+          ok: true,
+          nodesCount: explored.nodes.length,
+          edgesCount: explored.edges.length,
+          ...explored,
+        });
       }
 
       if (method === "POST" && path === "/code/exec") {
@@ -1164,7 +1226,7 @@ export class FabricBrainAgent extends Agent<FabricBrainEnv, FabricBrainState> {
         return jsonResponse({ ok: true, approval });
       }
 
-      if (method === "POST" && path === "/dream/consolidate") {
+      if (method === "POST" && (path === "/dream/consolidate" || path === "/dream/run")) {
         const queryDryRun =
           url.searchParams.get("dryRun") === "1" ||
           url.searchParams.get("dryRun") === "true";

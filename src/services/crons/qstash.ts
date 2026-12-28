@@ -71,7 +71,7 @@ export function getQStashConfig(override: Partial<QStashConfig> = {}): QStashCon
     process.env.FABRIC_PUBLIC_URL ||
     (process.env.VERCEL_PROJECT_PRODUCTION_URL
       ? `https://${process.env.VERCEL_PROJECT_PRODUCTION_URL}`
-      : "https://fabric-one-sage.vercel.app");
+      : "https://fabric-hq.vercel.app");
 
   const defaultCallback = `${defaultPublicBase.replace(/\/+$/, "")}/api/cron?job=dispatch`;
 

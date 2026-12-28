@@ -785,20 +785,20 @@ public final class TelemetryStore: ObservableObject {
     public func openCockpit() {
         // Production dashboard URL with fallback to local development server:
         // http://localhost:3000/dashboard
-        let target = URL(string: "https://fabric-one-sage.vercel.app/dashboard") ?? URL(string: "http://localhost:3000/dashboard")!
+        let target = URL(string: "https://fabric-hq.vercel.app/dashboard") ?? URL(string: "http://localhost:3000/dashboard")!
         NSWorkspace.shared.open(target)
         showBanner("🌐 Opening Dashboard Cockpit")
     }
     
     public func openDeploy() {
-        if let url = URL(string: "https://fabric-one-sage.vercel.app") {
+        if let url = URL(string: "https://fabric-hq.vercel.app") {
             NSWorkspace.shared.open(url)
             showBanner("🚀 Opening Vercel Production")
         }
     }
     
     public func openVault() {
-        if let url = URL(string: "https://fabric-one-sage.vercel.app/dashboard#vault") {
+        if let url = URL(string: "https://fabric-hq.vercel.app/dashboard#vault") {
             NSWorkspace.shared.open(url)
             showBanner("🕸️ Opening Knowledge Vault")
         }
@@ -845,7 +845,7 @@ public final class TelemetryStore: ObservableObject {
     private func sendQuickAction(action: String, payload: [String: Any], completion: @escaping (String) -> Void) {
         // Primary production dispatcher with seamless local development fallback:
         // http://localhost:3000/api/quick
-        let prodUrl = URL(string: "https://fabric-one-sage.vercel.app/api/quick")
+        let prodUrl = URL(string: "https://fabric-hq.vercel.app/api/quick")
         let localUrl = URL(string: "http://localhost:3000/api/quick")
         guard let url = prodUrl ?? localUrl else {
             completion("Invalid URL")

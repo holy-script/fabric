@@ -22,7 +22,7 @@
 set -e
 
 # Default Webhook URL
-DEFAULT_WEBHOOK_URL="https://fabric-one-sage.vercel.app/api/webhooks/github"
+DEFAULT_WEBHOOK_URL="https://fabric-hq.vercel.app/api/webhooks/github"
 
 # Text Styling
 BOLD='\033[1m'
@@ -99,7 +99,7 @@ set +e
   # 4. Resolve Webhook URL and User ID
   WEBHOOK_URL=$(git config --get fabric.webhook-url 2>/dev/null)
   if [ -z "$WEBHOOK_URL" ]; then
-    WEBHOOK_URL="${FABRIC_WEBHOOK_URL:-https://fabric-one-sage.vercel.app/api/webhooks/github}"
+    WEBHOOK_URL="${FABRIC_WEBHOOK_URL:-https://fabric-hq.vercel.app/api/webhooks/github}"
   fi
 
   USER_ID=$(git config --get fabric.user-id 2>/dev/null)

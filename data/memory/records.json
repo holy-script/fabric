@@ -66,5 +66,32 @@
     "syncToNotion": false,
     "createdAt": "2026-11-21T23:22:21.608Z",
     "updatedAt": "2026-11-21T23:22:21.608Z"
+  },
+  {
+    "id": "mem_ops_daily_bet_log_active_v1_1798422828943",
+    "domain": "ops",
+    "key": "daily_bet_log_active",
+    "title": "Active Daily Bet & Check-in Log",
+    "content": "[2026-12-28 01:53Z] B1 F1 J15",
+    "type": "fact",
+    "version": 1,
+    "isSuperseded": true,
+    "syncToNotion": false,
+    "createdAt": "2026-12-28T01:53:48.768Z",
+    "updatedAt": "2026-12-28T01:54:13.491Z",
+    "supersededAt": "2026-12-28T01:54:13.491Z"
+  },
+  {
+    "id": "mem_ops_daily_bet_log_active_v2_1798422853743",
+    "domain": "ops",
+    "key": "daily_bet_log_active",
+    "title": "Active Daily Bet & Check-in Log",
+    "content": "[2026-12-28 01:53Z] B1 F1 J15\n[2026-12-28 01:54Z] B1 F1 J15",
+    "type": "fact",
+    "version": 2,
+    "isSuperseded": false,
+    "syncToNotion": false,
+    "createdAt": "2026-12-28T01:54:13.491Z",
+    "updatedAt": "2026-12-28T01:54:13.491Z"
   }
 ]

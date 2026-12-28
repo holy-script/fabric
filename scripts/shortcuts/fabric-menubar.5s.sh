@@ -5,7 +5,7 @@
 # <xbar.desc>Live 4F Vitality & Cognitive State in macOS Menu Bar</xbar.desc>
 # <xbar.dependencies>curl,jq</xbar.dependencies>
 
-FABRIC_HOST="${FABRIC_HOST:-https://fabric-one-sage.vercel.app}"
+FABRIC_HOST="${FABRIC_HOST:-https://fabric-hq.vercel.app}"
 USER_ID="${TELEGRAM_USER_ID:-1131646846}"
 
 STATUS_JSON=$(curl -s --max-time 3 "${FABRIC_HOST}/api/quick?action=status&userId=${USER_ID}" 2>/dev/null)

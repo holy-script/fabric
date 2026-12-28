@@ -1,15 +1,58 @@
-import { listCronJobs } from "../db/crons.js";
-import { readMemoryRecords } from "../db/memory.js";
+import fs from "fs";
+import path from "path";
+import {
+  listCronJobs,
+  createCronJob,
+  updateCronJob,
+  deleteCronJob,
+  snoozeCronJob,
+  getCronJob,
+} from "../db/crons.js";
+import { triggerCronJobNow } from "../services/crons/scheduler.js";
+import {
+  readMemoryRecords,
+  writeMemoryRecord,
+  deleteMemoryRecord,
+} from "../db/memory.js";
+import {
+  db,
+  getUserState,
+  getRecentTrades,
+  getActiveSession,
+  createTrade,
+} from "../db/firestore.js";
 import { listSongs, listPlaylists, getRecentPlayback } from "../music/store.js";
 import { defaultStudyDeckRegistry } from "../modules/study-decks/registry.js";
+import { searchGraph, getOrLoadGraph } from "../graph/query.js";
+import {
+  getStoredInstagramSession,
+  getInstagramPauseStatus,
+  validateInstagramCookieSafety,
+  resumeInstagramPoller,
+} from "../integrations/instagram/saved-poller.js";
+import { readCalendarSensor } from "../services/sensors.js";
+import { setBusyUntil, appendDailyBetLog, parseShorthandOrOverride, recordHumanSignal } from "../services/copilot.js";
+import { buildTradeFromCheckin } from "../bot/handlers/message.js";
+import { generateSpokenBriefingAudio } from "../services/tts.js";
+import { isQStashConfigured } from "../services/crons/qstash.js";
 
 export const UPSTREAM_TIMEOUT_MS = 2500;
+export const DEFAULT_PUBLIC_BASE_URL = "https://fabric-hq.vercel.app";
+
+export const COCKPIT_ASSET_ALLOWLIST = new Set([
+  "companion",
+  "lounge-banner",
+  "vault-emblem",
+  "nightshift-moon",
+]);
 
 export interface CockpitApiOptions {
   cloudBaseUrl?: string;
   apiSecret?: string;
+  operatorUserId?: string;
   timeoutMs?: number;
   fetcher?: typeof fetch;
+  skipFirestore?: boolean;
 }
 
 export interface CockpitSnapshot {
@@ -59,9 +102,32 @@ export interface CockpitSnapshot {
   };
 }
 
+export function loadCockpitAsset(
+  slug: string
+): { ok: boolean; bytes?: Buffer; contentType?: string } {
+  const clean = String(slug || "").trim().toLowerCase();
+  if (!COCKPIT_ASSET_ALLOWLIST.has(clean)) {
+    return { ok: false };
+  }
+  const assetsDir = path.resolve(process.cwd(), "data/cockpit-assets");
+  const candidates: Array<{ file: string; mime: string }> = [
+    { file: `${clean}.jpg`, mime: "image/jpeg" },
+    { file: `${clean}.png`, mime: "image/png" },
+    { file: `${clean}.webp`, mime: "image/webp" },
+  ];
+  for (const c of candidates) {
+    const full = path.join(assetsDir, c.file);
+    if (fs.existsSync(full)) {
+      return { ok: true, bytes: fs.readFileSync(full), contentType: c.mime };
+    }
+  }
+  return { ok: false };
+}
+
 function resolveCloudConfig(options: CockpitApiOptions = {}): {
   baseUrl: string;
   apiSecret: string;
+  userId: string;
 } {
   const baseUrl = (
     options.cloudBaseUrl ??
@@ -75,7 +141,12 @@ function resolveCloudConfig(options: CockpitApiOptions = {}): {
     process.env.FABRIC_API_SECRET ??
     ""
   ).trim();
-  return { baseUrl, apiSecret };
+  const userId = (
+    options.operatorUserId ??
+    process.env.TELEGRAM_USER_ID ??
+    "1131646846"
+  ).trim();
+  return { baseUrl, apiSecret, userId };
 }
 
 async function withTimeout<T>(
@@ -101,9 +172,9 @@ async function withTimeout<T>(
 async function fetchCloudJson<T = Record<string, unknown>>(
   baseUrl: string,
   apiSecret: string,
-  path: string,
+  reqPath: string,
   options: {
-    method?: "GET" | "POST";
+    method?: "GET" | "POST" | "PUT";
     body?: Record<string, unknown>;
     timeoutMs?: number;
     fetcher?: typeof fetch;
@@ -122,7 +193,7 @@ async function fetchCloudJson<T = Record<string, unknown>>(
     if (options.body) {
       headers["Content-Type"] = "application/json";
     }
-    const resp = await fetcher(`${baseUrl}${path}`, {
+    const resp = await fetcher(`${baseUrl}${reqPath}`, {
       method: options.method ?? "GET",
       headers,
       body: options.body ? JSON.stringify(options.body) : undefined,
@@ -156,6 +227,56 @@ async function fetchCloudJson<T = Record<string, unknown>>(
   }
 }
 
+function summarizeSonicMind(songs: any[], playlists: any[], recentPlayback: any[]) {
+  const songList = Array.isArray(songs) ? songs : [];
+  const playlistList = Array.isArray(playlists) ? playlists : [];
+  const recentList = Array.isArray(recentPlayback) ? recentPlayback : [];
+  const moodCounts = new Map<string, number>();
+  for (const s of songList) {
+    for (const m of s.context?.sonicTexture?.mood || []) {
+      const key = String(m).trim().toLowerCase();
+      if (key) moodCounts.set(key, (moodCounts.get(key) || 0) + 1);
+    }
+  }
+  let ambientMood: string | null = null;
+  let topCount = 0;
+  for (const [m, c] of moodCounts.entries()) {
+    if (c > topCount) {
+      ambientMood = m;
+      topCount = c;
+    }
+  }
+  const recentTracks =
+    recentList.length > 0
+      ? recentList.slice(0, 8).map((r: any) => ({
+          videoId: String(r.videoId),
+          title: String(r.title || r.videoId),
+          artist: r.uploader ? String(r.uploader) : undefined,
+          accessDate: typeof r.accessDate === "number" ? r.accessDate : undefined,
+        }))
+      : songList.slice(0, 8).map((s) => ({
+          videoId: s.id,
+          title: s.title,
+          artist: s.artist,
+          accessDate: s.telemetry?.lastPlayedAt,
+        }));
+  const topPlaylists = playlistList.slice(0, 6).map((p) => ({
+    id: p.id,
+    name: p.name,
+    count: Array.isArray(p.songIds) ? p.songIds.length : 0,
+    isSmartMix: Boolean(p.isSmartMix),
+  }));
+  const lastTs = recentList[0]?.accessDate ?? songList[0]?.telemetry?.updatedAt ?? null;
+  return {
+    songsCount: songList.length,
+    playlistsCount: playlistList.length,
+    recentTracks,
+    topPlaylists,
+    ambientMood,
+    lastSyncedAt: lastTs ? new Date(lastTs).toISOString() : null,
+  };
+}
+
 export async function aggregateCockpitSnapshot(
   options: CockpitApiOptions = {}
 ): Promise<CockpitSnapshot> {
@@ -165,7 +286,6 @@ export async function aggregateCockpitSnapshot(
   const errors: string[] = [];
 
   const cloudConfigured = Boolean(baseUrl);
-
   const emptyRes: { ok: boolean; status: number; data: Record<string, unknown> | null; error?: string } = {
     ok: false,
     status: 0,
@@ -265,56 +385,412 @@ export async function aggregateCockpitSnapshot(
         updatedAt: m.updatedAt ? String(m.updatedAt) : undefined,
       })),
       studyDecks,
-      sonicMind: (() => {
-        const songList = Array.isArray(songs) ? songs : [];
-        const playlistList = Array.isArray(playlists) ? playlists : [];
-        const recentList = Array.isArray(recentPlayback) ? recentPlayback : [];
-        const moodCounts = new Map<string, number>();
-        for (const s of songList) {
-          for (const m of s.context?.sonicTexture?.mood || []) {
-            const key = String(m).trim().toLowerCase();
-            if (key) moodCounts.set(key, (moodCounts.get(key) || 0) + 1);
-          }
-        }
-        let ambientMood: string | null = null;
-        let topCount = 0;
-        for (const [m, c] of moodCounts.entries()) {
-          if (c > topCount) {
-            ambientMood = m;
-            topCount = c;
-          }
-        }
-        const recentTracks = recentList.length > 0
-          ? recentList.slice(0, 5).map((r: any) => ({
-              videoId: String(r.videoId),
-              title: String(r.title || r.videoId),
-              artist: r.uploader ? String(r.uploader) : undefined,
-              accessDate: typeof r.accessDate === "number" ? r.accessDate : undefined,
-            }))
-          : songList.slice(0, 5).map((s) => ({
-              videoId: s.id,
-              title: s.title,
-              artist: s.artist,
-              accessDate: s.telemetry?.lastPlayedAt,
-            }));
-        const topPlaylists = playlistList.slice(0, 4).map((p) => ({
-          id: p.id,
-          name: p.name,
-          count: Array.isArray(p.songIds) ? p.songIds.length : 0,
-          isSmartMix: Boolean(p.isSmartMix),
-        }));
-        const lastTs = recentList[0]?.accessDate ?? songList[0]?.telemetry?.updatedAt ?? null;
-        return {
-          songsCount: songList.length,
-          playlistsCount: playlistList.length,
-          recentTracks,
-          topPlaylists,
-          ambientMood,
-          lastSyncedAt: lastTs ? new Date(lastTs).toISOString() : null,
-        };
-      })(),
+      sonicMind: summarizeSonicMind(songs, playlists, recentPlayback),
     },
   };
+}
+
+function summarizeTrades(trades: any[]) {
+  const nowMs = Date.now();
+  const startOfDay = new Date();
+  startOfDay.setHours(0, 0, 0, 0);
+  const dayStartMs = startOfDay.getTime();
+  const weekAgoMs = nowMs - 7 * 86_400_000;
+
+  let todayFocus = 0;
+  let todayTrades = 0;
+  let todayEnergySum = 0;
+  let weekFocus = 0;
+  let weekTrades = 0;
+  let weekFacts = 0;
+
+  for (const t of trades) {
+    const ts = t.timestamp ? new Date(t.timestamp).getTime() : 0;
+    const focus = Number(t.focusActualHours || 0);
+    const energy = Number(t.energyDelta || 0);
+    if (ts >= dayStartMs) {
+      todayFocus += focus;
+      todayTrades++;
+      todayEnergySum += energy;
+    }
+    if (ts >= weekAgoMs) {
+      weekFocus += focus;
+      weekTrades++;
+      if (t.factsYield) weekFacts++;
+    }
+  }
+
+  return {
+    today: {
+      focusHours: Math.round(todayFocus * 100) / 100,
+      tradesCount: todayTrades,
+      avgEnergyDelta: todayTrades ? Math.round((todayEnergySum / todayTrades) * 10) / 10 : 0,
+    },
+    week: {
+      focusHours: Math.round(weekFocus * 100) / 100,
+      tradesCount: weekTrades,
+      factsCount: weekFacts,
+    },
+  };
+}
+
+export async function getCockpitViewData(
+  view: string,
+  params: Record<string, string> = {},
+  options: CockpitApiOptions = {}
+): Promise<{ status: number; body: Record<string, unknown> }> {
+  const { baseUrl, apiSecret, userId } = resolveCloudConfig(options);
+  const timeoutMs = options.timeoutMs ?? UPSTREAM_TIMEOUT_MS;
+  const fetcher = options.fetcher ?? globalThis.fetch;
+  const skipFs = Boolean(options.skipFirestore) || process.env.FABRIC_SKIP_FIRESTORE === "1";
+
+  switch (view) {
+    case "overview": {
+      const [
+        healthRes,
+        logsRes,
+        questsRes,
+        approvalsRes,
+        userState,
+        activeSession,
+        recentTrades,
+        crons,
+        songs,
+        playlists,
+        recentPlayback,
+        calendar,
+      ] = await Promise.all([
+        baseUrl ? fetchCloudJson(baseUrl, apiSecret, "/health", { timeoutMs, fetcher }) : Promise.resolve({ ok: false, status: 0, data: null }),
+        baseUrl ? fetchCloudJson(baseUrl, apiSecret, "/logs/recent?limit=15", { timeoutMs, fetcher }) : Promise.resolve({ ok: false, status: 0, data: null }),
+        baseUrl ? fetchCloudJson(baseUrl, apiSecret, "/quests", { timeoutMs, fetcher }) : Promise.resolve({ ok: false, status: 0, data: null }),
+        baseUrl ? fetchCloudJson(baseUrl, apiSecret, "/approvals?status=pending", { timeoutMs, fetcher }) : Promise.resolve({ ok: false, status: 0, data: null }),
+        skipFs ? Promise.resolve(null) : withTimeout(getUserState(userId), timeoutMs, null),
+        skipFs ? Promise.resolve(null) : withTimeout(getActiveSession(userId), timeoutMs, null),
+        skipFs ? Promise.resolve([]) : withTimeout(getRecentTrades(userId, 25), timeoutMs, []),
+        withTimeout(listCronJobs({ limit: 15 }), timeoutMs, []),
+        withTimeout(listSongs(), timeoutMs, []),
+        withTimeout(listPlaylists(), timeoutMs, []),
+        withTimeout(getRecentPlayback(5), timeoutMs, []),
+        withTimeout(readCalendarSensor({ fetcher }), timeoutMs, { available: false, payload: [] } as any),
+      ]);
+
+      const tradesList = Array.isArray(recentTrades) ? recentTrades : [];
+      const tradeSummary = summarizeTrades(tradesList);
+      const sonic = summarizeSonicMind(songs, playlists, recentPlayback);
+
+      // Build unified chronological activity stream
+      const stream: Array<{
+        kind: string;
+        at: string;
+        title: string;
+        detail: string;
+      }> = [];
+
+      for (const t of tradesList.slice(0, 8)) {
+        stream.push({
+          kind: "trade",
+          at: t.timestamp ? new Date(t.timestamp).toISOString() : new Date().toISOString(),
+          title: `${t.moduleName} (+${t.focusActualHours}h)`,
+          detail: String(t.factsYield || t.notes || t.tradeType),
+        });
+      }
+      const cloudLogs = ((logsRes.data as any)?.logs || []) as Array<any>;
+      for (const l of cloudLogs.slice(0, 8)) {
+        stream.push({
+          kind: "cloud",
+          at: String(l.created_at || new Date().toISOString()),
+          title: String(l.kind || "cloud_event"),
+          detail: String(l.detail || ""),
+        });
+      }
+      for (const c of (Array.isArray(crons) ? crons : []).slice(0, 8)) {
+        if (c.lastRunAt) {
+          stream.push({
+            kind: "cron",
+            at: String(c.lastRunAt),
+            title: `Cron: ${c.title}`,
+            detail: `${c.lastStatus || "ok"} · next ${c.nextRunAt ? new Date(c.nextRunAt).toLocaleString() : "none"}`,
+          });
+        }
+      }
+      for (const tr of sonic.recentTracks.slice(0, 4)) {
+        if (tr.accessDate) {
+          stream.push({
+            kind: "music",
+            at: new Date(tr.accessDate).toISOString(),
+            title: `Played: ${tr.title}`,
+            detail: tr.artist || "FabricPipe",
+          });
+        }
+      }
+      stream.sort((a, b) => Date.parse(b.at) - Date.parse(a.at));
+
+      return {
+        status: 200,
+        body: {
+          ok: true,
+          view: "overview",
+          generatedAt: new Date().toISOString(),
+          cloud: {
+            configured: Boolean(baseUrl),
+            reachable: Boolean(healthRes.ok),
+            health: healthRes.ok ? healthRes.data : null,
+            pendingApprovalsCount: Array.isArray((approvalsRes.data as any)?.approvals)
+              ? (approvalsRes.data as any).approvals.length
+              : 0,
+            questsCount: Array.isArray((questsRes.data as any)?.quests)
+              ? (questsRes.data as any).quests.length
+              : 0,
+          },
+          operator: {
+            userId,
+            activeSession: activeSession
+              ? {
+                  taskDescription: activeSession.taskDescription,
+                  startedAt: activeSession.startedAt,
+                  focusExpectedHours: activeSession.focusExpectedHours,
+                }
+              : null,
+            lastHumanSignalAt: (userState as any)?.lastHumanSignalAt ?? null,
+            busyUntil: (userState as any)?.busyUntil ?? null,
+            voiceBriefings: (userState as any)?.voiceBriefings !== false,
+            totalFocusHours: userState?.totalFocusHours ?? 0,
+            totalFactsAcquired: userState?.totalFactsAcquired ?? 0,
+            averageEnergyDelta: userState?.averageEnergyDelta ?? 0,
+          },
+          trades: {
+            summary: tradeSummary,
+            recent: tradesList.slice(0, 10),
+          },
+          calendar: {
+            available: Boolean(calendar?.available),
+            events: Array.isArray(calendar?.payload) ? calendar.payload.slice(0, 6) : [],
+          },
+          sonicMind: sonic,
+          stream: stream.slice(0, 20),
+        },
+      };
+    }
+
+    case "twin": {
+      const [questsRes, quotasRes, approvalsRes, skillsRes, filesRes, logsRes, healthRes] =
+        await Promise.all([
+          baseUrl ? fetchCloudJson(baseUrl, apiSecret, "/quests", { timeoutMs, fetcher }) : Promise.resolve({ ok: false, status: 0, data: null }),
+          baseUrl ? fetchCloudJson(baseUrl, apiSecret, "/quotas", { timeoutMs, fetcher }) : Promise.resolve({ ok: false, status: 0, data: null }),
+          baseUrl ? fetchCloudJson(baseUrl, apiSecret, "/approvals", { timeoutMs, fetcher }) : Promise.resolve({ ok: false, status: 0, data: null }),
+          baseUrl ? fetchCloudJson(baseUrl, apiSecret, "/skills", { timeoutMs, fetcher }) : Promise.resolve({ ok: false, status: 0, data: null }),
+          baseUrl ? fetchCloudJson(baseUrl, apiSecret, "/workspace/files", { timeoutMs, fetcher }) : Promise.resolve({ ok: false, status: 0, data: null }),
+          baseUrl ? fetchCloudJson(baseUrl, apiSecret, "/logs/recent?limit=30", { timeoutMs, fetcher }) : Promise.resolve({ ok: false, status: 0, data: null }),
+          baseUrl ? fetchCloudJson(baseUrl, apiSecret, "/health", { timeoutMs, fetcher }) : Promise.resolve({ ok: false, status: 0, data: null }),
+        ]);
+
+      return {
+        status: 200,
+        body: {
+          ok: true,
+          view: "twin",
+          cloudReachable: Boolean(healthRes.ok),
+          health: healthRes.ok ? healthRes.data : null,
+          quests: (questsRes.data as any)?.quests ?? [],
+          recentRuns: (questsRes.data as any)?.recentRuns ?? [],
+          quotas: quotasRes.data ?? null,
+          approvals: (approvalsRes.data as any)?.approvals ?? [],
+          skills: (skillsRes.data as any)?.skills ?? [],
+          workspaceFiles: (filesRes.data as any)?.files ?? [],
+          logs: (logsRes.data as any)?.logs ?? [],
+          sensors: (logsRes.data as any)?.sensors ?? [],
+        },
+      };
+    }
+
+    case "knowledge": {
+      const q = (params.q ?? "").trim();
+      const quadrant = (params.quadrant ?? "").trim().toLowerCase();
+      const category = (params.category ?? "").trim().toLowerCase();
+      const tag = (params.tag ?? "").trim().toLowerCase();
+      const limit = Math.max(1, Math.min(100, Number(params.limit || "24")));
+      const offset = Math.max(0, Number(params.offset || "0"));
+      const includeSuperseded = params.includeSuperseded !== "false";
+
+      const [searchRes, fullGraph, exploreRes] = await Promise.all([
+        withTimeout(searchGraph(q || "focus flow systems", 120), timeoutMs, {
+          nodes: [],
+          edges: [],
+        } as any),
+        withTimeout(getOrLoadGraph(), timeoutMs, {
+          nodes: [],
+          edges: [],
+          clusters: [],
+          metadata: {},
+        } as any),
+        baseUrl
+          ? fetchCloudJson(
+              baseUrl,
+              apiSecret,
+              `/graph/explore?q=${encodeURIComponent(q)}&includeSuperseded=${includeSuperseded}&limit=60`,
+              { timeoutMs, fetcher }
+            )
+          : Promise.resolve({ ok: false, status: 0, data: null }),
+      ]);
+
+      let items: Array<Record<string, any>> = (q ? searchRes.nodes : fullGraph.nodes || []).map((n: any) => ({
+        id: n.id,
+        title: n.label || n.title || n.id,
+        type: n.type || "concept",
+        description: n.description || "",
+        quadrant: String(n.properties?.quadrant || ""),
+        category: String(n.properties?.category || n.type || ""),
+        tags: Array.isArray(n.properties?.tags) ? n.properties.tags : [],
+        takeaway: String(n.properties?.actionableTakeaway || ""),
+        sourceUrl: String(n.properties?.sourceUrl || ""),
+        notionUrl: String(n.properties?.notionUrl || ""),
+        telegramUrl: String(n.properties?.telegramUrl || n.properties?.streamUrl || ""),
+        author: String(n.properties?.author || ""),
+      }));
+
+      if (quadrant) {
+        items = items.filter((it) => it.quadrant.toLowerCase() === quadrant);
+      }
+      if (category) {
+        items = items.filter(
+          (it) => it.category.toLowerCase() === category || it.type.toLowerCase() === category
+        );
+      }
+      if (tag) {
+        items = items.filter((it) =>
+          it.tags.some((t: string) => String(t).toLowerCase().includes(tag))
+        );
+      }
+
+      const total = items.length;
+      const paged = items.slice(offset, offset + limit);
+
+      return {
+        status: 200,
+        body: {
+          ok: true,
+          view: "knowledge",
+          q,
+          total,
+          offset,
+          limit,
+          items: paged,
+          clusters: (fullGraph.clusters || []).slice(0, 24),
+          biTemporalGraph: exploreRes.ok
+            ? exploreRes.data
+            : { nodes: [], edges: [] },
+        },
+      };
+    }
+
+    case "memory": {
+      const domain = (params.domain ?? "").trim() || undefined;
+      const [records, betLog] = await Promise.all([
+        withTimeout(readMemoryRecords({ domain, limit: 100 }), timeoutMs, []),
+        withTimeout(
+          readMemoryRecords({ domain: "ops", key: "daily_bet_log_active", limit: 1 }),
+          timeoutMs,
+          []
+        ),
+      ]);
+
+      const studyDecks = (() => {
+        try {
+          return defaultStudyDeckRegistry.listDecks();
+        } catch {
+          return [];
+        }
+      })();
+
+      return {
+        status: 200,
+        body: {
+          ok: true,
+          view: "memory",
+          records,
+          studyDecks,
+          dailyBetLog: betLog[0] ?? null,
+        },
+      };
+    }
+
+    case "ops": {
+      const [crons, logsRes, igSession, igPause, songs, playlists, recentPlayback, calendar] =
+        await Promise.all([
+          withTimeout(listCronJobs({ limit: 50 }), timeoutMs, []),
+          baseUrl ? fetchCloudJson(baseUrl, apiSecret, "/logs/recent?limit=30", { timeoutMs, fetcher }) : Promise.resolve({ ok: false, status: 0, data: null }),
+          skipFs ? Promise.resolve(null) : withTimeout(getStoredInstagramSession(), timeoutMs, null),
+          skipFs ? Promise.resolve({ paused: false, pausedUntil: null, pausedReason: null }) : withTimeout(getInstagramPauseStatus(), timeoutMs, { paused: false, pausedUntil: null, pausedReason: null }),
+          withTimeout(listSongs(), timeoutMs, []),
+          withTimeout(listPlaylists(), timeoutMs, []),
+          withTimeout(getRecentPlayback(10), timeoutMs, []),
+          withTimeout(readCalendarSensor({ fetcher }), timeoutMs, { available: false, payload: [] } as any),
+        ]);
+
+      const igSafety = validateInstagramCookieSafety(igSession);
+
+      return {
+        status: 200,
+        body: {
+          ok: true,
+          view: "ops",
+          crons,
+          logs: (logsRes.data as any)?.logs ?? [],
+          sensors: (logsRes.data as any)?.sensors ?? [],
+          lastOodaAt: (logsRes.data as any)?.lastOodaAt ?? null,
+          lastOodaAction: (logsRes.data as any)?.lastOodaAction ?? null,
+          hoursSinceHumanSignal: (logsRes.data as any)?.hoursSinceHumanSignal ?? null,
+          instagram: {
+            configured: Boolean(igSession?.sessionId),
+            safe: igSafety.safe,
+            missing: igSafety.missing,
+            paused: igPause.paused,
+            pausedUntil: igPause.pausedUntil ?? null,
+            pausedReason: igPause.pausedReason ?? null,
+          },
+          sonicMind: summarizeSonicMind(songs, playlists, recentPlayback),
+          calendar: {
+            available: Boolean(calendar?.available),
+            events: Array.isArray(calendar?.payload) ? calendar.payload : [],
+          },
+        },
+      };
+    }
+
+    case "settings": {
+      const [healthRes, userState] = await Promise.all([
+        baseUrl ? fetchCloudJson(baseUrl, apiSecret, "/health", { timeoutMs, fetcher }) : Promise.resolve({ ok: false, status: 0, data: null }),
+        skipFs ? Promise.resolve(null) : withTimeout(getUserState(userId), timeoutMs, null),
+      ]);
+      const publicUrl = (
+        process.env.FABRIC_PUBLIC_URL ||
+        process.env.FABRIC_VERCEL_URL ||
+        DEFAULT_PUBLIC_BASE_URL
+      )
+        .trim()
+        .replace(/\/+$/, "");
+
+      return {
+        status: 200,
+        body: {
+          ok: true,
+          view: "settings",
+          publicUrl,
+          cloudConfigured: Boolean(baseUrl),
+          cloudReachable: Boolean(healthRes.ok),
+          qstashConfigured: isQStashConfigured(),
+          telegramConfigured: Boolean(process.env.TELEGRAM_BOT_TOKEN && process.env.TELEGRAM_USER_ID),
+          voiceBriefings: (userState as any)?.voiceBriefings !== false,
+          voiceMode: Boolean((userState as any)?.voiceMode),
+          voiceName: (userState as any)?.voiceName || "en-US-ChristopherNeural",
+          cloudVoiceBriefings: (healthRes.data as any)?.voiceBriefingsEnabled !== false,
+        },
+      };
+    }
+
+    default:
+      return { status: 400, body: { ok: false, error: `Unknown view: ${view}` } };
+  }
 }
 
 export function isAuthorizedCockpitMutation(
@@ -342,20 +818,116 @@ export async function executeCockpitAction(
   payload: Record<string, unknown>,
   options: CockpitApiOptions = {}
 ): Promise<{ status: number; body: Record<string, unknown> }> {
-  const { baseUrl, apiSecret } = resolveCloudConfig(options);
-  if (!baseUrl) {
-    return {
-      status: 503,
-      body: { ok: false, error: "FABRIC_CLOUD_BRAIN_URL is not configured" },
-    };
-  }
-
-  const timeoutMs = Math.max(options.timeoutMs ?? UPSTREAM_TIMEOUT_MS, 8000);
+  const { baseUrl, apiSecret, userId } = resolveCloudConfig(options);
+  const timeoutMs = Math.max(options.timeoutMs ?? UPSTREAM_TIMEOUT_MS, 10_000);
   const fetcher = options.fetcher ?? globalThis.fetch;
 
+  const requireCloud = () => {
+    if (!baseUrl) {
+      return {
+        status: 503,
+        body: { ok: false, error: "FABRIC_CLOUD_BRAIN_URL is not configured" },
+      };
+    }
+    return null;
+  };
+
   switch (action) {
+    // ── 4F & Quick Controls ──
+    case "log_trade": {
+      const text = String(payload.text ?? payload.summary ?? "").trim();
+      if (!text) {
+        return { status: 400, body: { ok: false, error: "Field 'text' is required" } };
+      }
+      const parsed = parseShorthandOrOverride(text);
+      await recordHumanSignal(userId, "console_quick_log").catch(() => {});
+      await appendDailyBetLog(text).catch(() => {});
+      const tradeInput =
+        parsed && parsed.kind === "checkin"
+          ? buildTradeFromCheckin(userId, parsed.summary, parsed.tokens)
+          : {
+              userId,
+              timestamp: new Date(),
+              moduleName: String(payload.moduleName || "Console Log"),
+              tradeType: (payload.tradeType as any) || "builder",
+              focusActualHours: Number(payload.focusActualHours || 0.5),
+              factsYield: text.slice(0, 180),
+              fundsCost: 0,
+              fundsYield: 0,
+              energyDelta: Number(payload.energyDelta ?? 1),
+              tags: ["console", "quick-log"],
+              notes: text,
+            };
+      if (options.skipFirestore || process.env.FABRIC_SKIP_FIRESTORE === "1") {
+        return { status: 200, body: { ok: true, trade: tradeInput, dryRun: true } };
+      }
+      try {
+        const tradeId = await createTrade(tradeInput);
+        return { status: 200, body: { ok: true, tradeId, trade: tradeInput } };
+      } catch (err) {
+        return {
+          status: 500,
+          body: { ok: false, error: err instanceof Error ? err.message : String(err) },
+        };
+      }
+    }
+
+    case "silence_set": {
+      const mins = Math.max(5, Math.min(720, Number(payload.minutes ?? 60)));
+      const untilIso = await setBusyUntil(userId, mins);
+      return { status: 200, body: { ok: true, minutes: mins, busyUntil: untilIso } };
+    }
+
+    case "voice_toggle": {
+      const enabled = payload.enabled !== false;
+      if (!options.skipFirestore && process.env.FABRIC_SKIP_FIRESTORE !== "1" && db) {
+        await db.collection("userState").doc(userId).set({ voiceBriefings: enabled }, { merge: true }).catch(() => {});
+      }
+      let cloudSynced = false;
+      if (baseUrl) {
+        const cRes = await fetchCloudJson(baseUrl, apiSecret, "/twin/voice-settings", {
+          method: "POST",
+          body: { enabled },
+          timeoutMs,
+          fetcher,
+        });
+        cloudSynced = cRes.ok;
+      }
+      return { status: 200, body: { ok: true, enabled, cloudSynced } };
+    }
+
+    case "voice_preview": {
+      const text =
+        String(payload.text ?? "").trim() ||
+        "Fabric HQ audio check complete. Your cozy command console and Deepgram Aura spoken briefings are live.";
+      try {
+        const audio = await generateSpokenBriefingAudio(text, {
+          cloudBridgeOptions: { baseUrl, apiSecret },
+          fetcher,
+        });
+        return {
+          status: 200,
+          body: {
+            ok: true,
+            provider: audio.provider,
+            mimeType: audio.mimeType,
+            filename: audio.filename,
+            audioBase64: audio.buffer.toString("base64"),
+          },
+        };
+      } catch (err) {
+        return {
+          status: 502,
+          body: { ok: false, error: err instanceof Error ? err.message : String(err) },
+        };
+      }
+    }
+
+    // ── Cloud Brain & Digital Twin ──
     case "approve":
     case "reject": {
+      const missing = requireCloud();
+      if (missing) return missing;
       const id = String(payload.id ?? "").trim();
       if (!id) return { status: 400, body: { ok: false, error: "Missing approval 'id'" } };
       const res = await fetchCloudJson(baseUrl, apiSecret, "/approvals/decide", {
@@ -376,6 +948,8 @@ export async function executeCockpitAction(
     }
 
     case "quest_create": {
+      const missing = requireCloud();
+      if (missing) return missing;
       const res = await fetchCloudJson(baseUrl, apiSecret, "/quests", {
         method: "POST",
         body: payload,
@@ -389,12 +963,11 @@ export async function executeCockpitAction(
     }
 
     case "quest_status": {
+      const missing = requireCloud();
+      if (missing) return missing;
       const res = await fetchCloudJson(baseUrl, apiSecret, "/quests", {
         method: "POST",
-        body: {
-          slug: payload.slug,
-          status: payload.status,
-        },
+        body: { slug: payload.slug, status: payload.status },
         timeoutMs,
         fetcher,
       });
@@ -405,6 +978,8 @@ export async function executeCockpitAction(
     }
 
     case "quest_run": {
+      const missing = requireCloud();
+      if (missing) return missing;
       const dryRun = payload.dryRun === true;
       const res = await fetchCloudJson(
         baseUrl,
@@ -428,6 +1003,8 @@ export async function executeCockpitAction(
     }
 
     case "quest_artifact": {
+      const missing = requireCloud();
+      if (missing) return missing;
       const slug = String(payload.slug ?? "").trim();
       if (!slug) return { status: 400, body: { ok: false, error: "Missing quest 'slug'" } };
       const res = await fetchCloudJson(
@@ -442,7 +1019,146 @@ export async function executeCockpitAction(
       };
     }
 
+    case "twin_night_shift": {
+      const missing = requireCloud();
+      if (missing) return missing;
+      const res = await fetchCloudJson(baseUrl, apiSecret, "/twin/night-shift", {
+        method: "POST",
+        body: payload,
+        timeoutMs,
+        fetcher,
+      });
+      return {
+        status: res.ok ? 200 : res.status || 502,
+        body: (res.data as Record<string, unknown>) ?? { ok: false, error: res.error },
+      };
+    }
+
+    case "twin_feedback": {
+      const missing = requireCloud();
+      if (missing) return missing;
+      const res = await fetchCloudJson(baseUrl, apiSecret, "/twin/feedback", {
+        method: "POST",
+        body: payload,
+        timeoutMs,
+        fetcher,
+      });
+      return {
+        status: res.ok ? 200 : res.status || 502,
+        body: (res.data as Record<string, unknown>) ?? { ok: false, error: res.error },
+      };
+    }
+
+    case "twin_trigger_night_shift": {
+      const missing = requireCloud();
+      if (missing) return missing;
+      const res = await fetchCloudJson(baseUrl, apiSecret, "/twin/night-shift/trigger", {
+        method: "POST",
+        body: { dryRun: payload.dryRun === true },
+        timeoutMs,
+        fetcher,
+      });
+      return {
+        status: res.ok ? 200 : res.status || 502,
+        body: (res.data as Record<string, unknown>) ?? { ok: false, error: res.error },
+      };
+    }
+
+    case "twin_trigger_morning": {
+      const missing = requireCloud();
+      if (missing) return missing;
+      const res = await fetchCloudJson(baseUrl, apiSecret, "/twin/morning-report/trigger", {
+        method: "POST",
+        body: { dryRun: payload.dryRun === true },
+        timeoutMs,
+        fetcher,
+      });
+      return {
+        status: res.ok ? 200 : res.status || 502,
+        body: (res.data as Record<string, unknown>) ?? { ok: false, error: res.error },
+      };
+    }
+
+    case "workspace_read": {
+      const missing = requireCloud();
+      if (missing) return missing;
+      const filePath = String(payload.path ?? "").trim();
+      if (!filePath) return { status: 400, body: { ok: false, error: "Missing 'path'" } };
+      const res = await fetchCloudJson(
+        baseUrl,
+        apiSecret,
+        `/workspace/file?path=${encodeURIComponent(filePath)}`,
+        { method: "GET", timeoutMs, fetcher }
+      );
+      return {
+        status: res.ok ? 200 : res.status || 404,
+        body: (res.data as Record<string, unknown>) ?? { ok: false, error: res.error },
+      };
+    }
+
+    case "workspace_write": {
+      const missing = requireCloud();
+      if (missing) return missing;
+      const res = await fetchCloudJson(baseUrl, apiSecret, "/workspace/file", {
+        method: "POST",
+        body: { path: payload.path, content: payload.content },
+        timeoutMs,
+        fetcher,
+      });
+      return {
+        status: res.ok ? 200 : res.status || 502,
+        body: (res.data as Record<string, unknown>) ?? { ok: false, error: res.error },
+      };
+    }
+
+    case "dream_run": {
+      const missing = requireCloud();
+      if (missing) return missing;
+      const res = await fetchCloudJson(baseUrl, apiSecret, "/dream/run", {
+        method: "POST",
+        body: { dryRun: payload.dryRun === true },
+        timeoutMs,
+        fetcher,
+      });
+      return {
+        status: res.ok ? 200 : res.status || 502,
+        body: (res.data as Record<string, unknown>) ?? { ok: false, error: res.error },
+      };
+    }
+
+    case "graph_link": {
+      const missing = requireCloud();
+      if (missing) return missing;
+      const res = await fetchCloudJson(baseUrl, apiSecret, "/graph/edge", {
+        method: "POST",
+        body: payload,
+        timeoutMs,
+        fetcher,
+      });
+      return {
+        status: res.ok ? 201 : res.status || 502,
+        body: (res.data as Record<string, unknown>) ?? { ok: false, error: res.error },
+      };
+    }
+
+    case "graph_supersede": {
+      const missing = requireCloud();
+      if (missing) return missing;
+      const res = await fetchCloudJson(baseUrl, apiSecret, "/graph/edge/supersede", {
+        method: "POST",
+        body: payload,
+        timeoutMs,
+        fetcher,
+      });
+      return {
+        status: res.ok ? 200 : res.status || 502,
+        body: (res.data as Record<string, unknown>) ?? { ok: false, error: res.error },
+      };
+    }
+
     case "ooda_dry_run": {
+      const missing = requireCloud();
+      if (missing) return missing;
       const res = await fetchCloudJson(baseUrl, apiSecret, "/ooda/tick?dryRun=true", {
         method: "POST",
         body: { dryRun: true },
@@ -453,6 +1169,119 @@ export async function executeCockpitAction(
         status: res.ok ? 200 : res.status || 502,
         body: (res.data as Record<string, unknown>) ?? { ok: false, error: res.error },
       };
+    }
+
+    // ── Knowledge & Memory ──
+    case "kb_to_quest": {
+      const missing = requireCloud();
+      if (missing) return missing;
+      const title = String(payload.title || "Vault Quest").trim().slice(0, 80);
+      const slug = `kb-${title.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "").slice(0, 40)}`;
+      const goal = String(
+        payload.goal || payload.takeaway || payload.description || `Explore and operationalize: ${title}`
+      ).trim();
+      const res = await fetchCloudJson(baseUrl, apiSecret, "/quests", {
+        method: "POST",
+        body: {
+          slug,
+          title,
+          kind: "deep_research",
+          goal,
+          status: "queued",
+          priority: 8,
+        },
+        timeoutMs,
+        fetcher,
+      });
+      return {
+        status: res.ok ? 201 : res.status || 502,
+        body: (res.data as Record<string, unknown>) ?? { ok: false, error: res.error },
+      };
+    }
+
+    case "kb_to_memory":
+    case "memory_write": {
+      const domain = String(payload.domain || "research").trim();
+      const key = String(payload.key || `note_${Date.now().toString(36)}`).trim();
+      const title = String(payload.title || key).trim();
+      const content = String(payload.content || payload.takeaway || payload.description || "").trim();
+      if (!content) {
+        return { status: 400, body: { ok: false, error: "Field 'content' is required" } };
+      }
+      const res = await writeMemoryRecord({
+        domain,
+        key,
+        title,
+        content,
+        type: String(payload.type || "fact"),
+        sync_to_notion: Boolean(payload.syncToNotion ?? payload.sync_to_notion),
+        source_urls: Array.isArray(payload.sourceUrls) ? (payload.sourceUrls as string[]) : undefined,
+      });
+      return { status: 200, body: { ok: true, ...res } };
+    }
+
+    case "memory_delete": {
+      const domain = String(payload.domain || "").trim();
+      const key = String(payload.key || "").trim();
+      if (!domain || !key) {
+        return { status: 400, body: { ok: false, error: "Fields 'domain' and 'key' are required" } };
+      }
+      const deleted = await deleteMemoryRecord({ domain, key });
+      return { status: 200, body: { ok: true, deleted } };
+    }
+
+    // ── Ops & Pipelines ──
+    case "cron_create": {
+      const res = await createCronJob(payload as any);
+      return { status: 201, body: { ok: true, ...res } };
+    }
+
+    case "cron_update": {
+      const id = String(payload.id || payload.key || "").trim();
+      if (!id) return { status: 400, body: { ok: false, error: "Missing cron 'id'" } };
+      const updated = await updateCronJob(id, payload as any);
+      return { status: 200, body: { ok: true, job: updated } };
+    }
+
+    case "cron_toggle": {
+      const id = String(payload.id || payload.key || "").trim();
+      if (!id) return { status: 400, body: { ok: false, error: "Missing cron 'id'" } };
+      const existing = await getCronJob(id);
+      if (!existing) return { status: 404, body: { ok: false, error: "Cron not found" } };
+      const updated = await updateCronJob(existing.id, { enabled: !existing.enabled });
+      return { status: 200, body: { ok: true, job: updated } };
+    }
+
+    case "cron_snooze": {
+      const id = String(payload.id || payload.key || "").trim();
+      const duration = String(payload.duration || "+30m");
+      if (!id) return { status: 400, body: { ok: false, error: "Missing cron 'id'" } };
+      const res = await snoozeCronJob(id, duration);
+      return { status: 200, body: { ok: true, ...res } };
+    }
+
+    case "cron_trigger": {
+      const id = String(payload.id || payload.key || "").trim();
+      if (!id) return { status: 400, body: { ok: false, error: "Missing cron 'id'" } };
+      const res = await triggerCronJobNow(id, { dryRun: payload.dryRun === true });
+      return { status: 200, body: { ok: true, result: res } };
+    }
+
+    case "cron_delete": {
+      const id = String(payload.id || payload.key || "").trim();
+      if (!id) return { status: 400, body: { ok: false, error: "Missing cron 'id'" } };
+      const res = await deleteCronJob(id);
+      return { status: 200, body: { ok: true, ...res } };
+    }
+
+    case "ig_sync_now": {
+      const res = await triggerCronJobNow("ig_auto_sync", { dryRun: payload.dryRun === true });
+      return { status: 200, body: { ok: true, result: res } };
+    }
+
+    case "ig_resume": {
+      await resumeInstagramPoller();
+      return { status: 200, body: { ok: true, resumed: true } };
     }
 
     default:

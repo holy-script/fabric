@@ -969,6 +969,25 @@ export async function handleCallbackQuery(ctx: Context) {
     } catch (err: any) {
       await ctx.reply(`❌ Snooze failed: ${err?.message || String(err)}`);
     }
+  } else if (data.startsWith("console:auth:approve:") || data.startsWith("console:auth:deny:")) {
+    const isApprove = data.startsWith("console:auth:approve:");
+    const challengeId = data.slice(isApprove ? "console:auth:approve:".length : "console:auth:deny:".length).trim();
+    const { decideTelegramAuthChallenge } = await import("../../web/cockpit-auth.js");
+    const res = await decideTelegramAuthChallenge(
+      challengeId,
+      isApprove ? "approved" : "denied",
+      userId
+    );
+    if (!res.ok) {
+      await ctx.reply(`⚠️ Console login ${isApprove ? "approval" : "denial"} failed: ${res.error ?? "unknown"}`);
+      return;
+    }
+    await ctx.reply(
+      isApprove
+        ? `✅ *Fabric HQ Login Approved* (\`${challengeId}\`)\nYour browser tab will sign in automatically.`
+        : `🚫 *Fabric HQ Login Denied* (\`${challengeId}\`).`,
+      { parse_mode: "Markdown" }
+    );
   } else if (data === "twin:night:approve" || data === "twin:night:swap" || data === "twin:night:rest" || data === "twin:night:custom") {
     const action = data.split(":")[2] as "approve" | "swap" | "rest" | "custom";
     if (action === "custom") {

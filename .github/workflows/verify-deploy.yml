@@ -24,7 +24,7 @@ jobs:
 
       - name: Run post-deploy verification suite
         env:
-          FABRIC_VERCEL_URL: ${{ secrets.FABRIC_VERCEL_URL || 'https://fabric-one-sage.vercel.app' }}
+          FABRIC_VERCEL_URL: ${{ secrets.FABRIC_VERCEL_URL || 'https://fabric-hq.vercel.app' }}
           FABRIC_CLOUD_BRAIN_URL: ${{ secrets.FABRIC_CLOUD_BRAIN_URL }}
           FABRIC_API_SECRET: ${{ secrets.FABRIC_API_SECRET }}
         run: |

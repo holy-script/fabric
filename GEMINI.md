@@ -15,10 +15,10 @@ Fabric OS includes an official Model Context Protocol server exposing the Knowle
 ### Remote MCP Server (Gemini Web App / Cloud)
 Fabric OS exposes a production HTTPS Streamable HTTP & SSE MCP server ready to connect directly in the Google Gemini web application (Connected Apps / Custom MCP Server):
 
-- **MCP Server URL**: `https://fabric-one-sage.vercel.app/mcp`
+- **MCP Server URL**: `https://fabric-hq.vercel.app/mcp`
 - **OAuth Client ID**: `fabric-gemini`
 - **OAuth Client Secret**: `fabric_mcp_sec_99a8b7c6`
-- **Direct Auth URL (Without OAuth)**: `https://fabric-one-sage.vercel.app/mcp?key=fabric_mcp_sec_99a8b7c6`
+- **Direct Auth URL (Without OAuth)**: `https://fabric-hq.vercel.app/mcp?key=fabric_mcp_sec_99a8b7c6`
 
 ### Local MCP Server (Gemini CLI / Stdio)
 To connect Gemini CLI or any MCP-compatible client to Fabric OS, add the following to your MCP settings (e.g. `~/.gemini/mcp.json` or `.gemini/settings.json`):

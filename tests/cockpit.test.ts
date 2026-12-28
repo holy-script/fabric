@@ -5,6 +5,7 @@ import {
   executeCockpitAction,
   isAuthorizedCockpitMutation,
 } from "../src/web/cockpit-api.js";
+import { mintCockpitSessionToken, SESSION_COOKIE_NAME } from "../src/web/cockpit-auth.js";
 
 function createMockRes() {
   const headers: Record<string, string> = {};
@@ -23,52 +24,59 @@ function createMockRes() {
   return res;
 }
 
-describe("Phase 2 — Mission Control SPA & Telegram Mini App", () => {
-  test("serves warm amber-wood Mission Control HTML with Space Grotesk and Telegram WebApp SDK", async () => {
-    const req = {
-      method: "GET",
-      url: "/api/dashboard",
-      headers: { host: "fabric-one-sage.vercel.app" },
-    };
-    const res = createMockRes();
-    await handler(req as any, res as any);
+describe("Phase 4 — Fabric HQ Sunday Studio SPA & Telegram Mini App", () => {
+  test("serves Sunday Studio HTML with Bricolage Grotesque, Telegram WebApp SDK, and 6 workspaces when authenticated", async () => {
+    const prev = process.env.FABRIC_API_SECRET;
+    process.env.FABRIC_API_SECRET = "cockpit-test-secret";
+    try {
+      const { token } = mintCockpitSessionToken("1131646846", "passphrase");
+      const req = {
+        method: "GET",
+        url: "/api/dashboard",
+        headers: {
+          host: "fabric-hq.vercel.app",
+          cookie: `${SESSION_COOKIE_NAME}=${encodeURIComponent(token)}`,
+        },
+      };
+      const res = createMockRes();
+      await handler(req as any, res as any);
 
-    const html = res.getBody();
-    expect(res.statusCode).toBe(200);
-    expect(res.getHeaders()["content-type"]).toContain("text/html");
+      const html = res.getBody();
+      expect(res.statusCode).toBe(200);
+      expect(res.getHeaders()["content-type"]).toContain("text/html");
 
-    // Warm dark amber-wood default palette & mellow cream light mode
-    expect(html).toContain("#120E0B");
-    expect(html).toContain("#1C1611");
-    expect(html).toContain("#D98A3C");
-    expect(html).toContain("#F7F3EB");
-    expect(html).toContain("#B86A20");
+      // Sunday Studio dark default & Sunlit Paper light mode
+      expect(html).toContain("#14151F");
+      expect(html).toContain("#1C1E2C");
+      expect(html).toContain("#FF9F7A");
+      expect(html).toContain("#FAF7F0");
 
-    // Fonts & Telegram Mini App SDK
-    expect(html).toContain("Space Grotesk");
-    expect(html).toContain("JetBrains Mono");
-    expect(html).toContain("https://telegram.org/js/telegram-web-app.js");
-    expect(html).toContain("window.Telegram.WebApp");
-    expect(html).toContain("tg.ready()");
-    expect(html).toContain("tg.expand()");
+      // Fonts & Telegram Mini App SDK
+      expect(html).toContain("Bricolage Grotesque");
+      expect(html).toContain("Fira Code");
+      expect(html).toContain("https://telegram.org/js/telegram-web-app.js");
+      expect(html).toContain("window.Telegram.WebApp");
+      expect(html).toContain("tg.ready()");
+      expect(html).toContain("tg.expand()");
 
-    // All 6 Mission Control Bento panels (including Sonic Mind / FabricPipe)
-    expect(html).toContain('id="panelCortex"');
-    expect(html).toContain('id="panelQuests"');
-    expect(html).toContain('id="panelApprovals"');
-    expect(html).toContain('id="panelGraphSkills"');
-    expect(html).toContain('id="panelGateway"');
-    expect(html).toContain('id="panelSonicMind"');
-    expect(html).toContain('id="kpiSongs"');
-    expect(html).toContain('id="kpiPlaylists"');
-    expect(html).toContain('id="kpiMood"');
+      // All 6 workspaces
+      expect(html).toContain('id="ws-overview"');
+      expect(html).toContain('id="ws-twin"');
+      expect(html).toContain('id="ws-knowledge"');
+      expect(html).toContain('id="ws-memory"');
+      expect(html).toContain('id="ws-ops"');
+      expect(html).toContain('id="ws-settings"');
 
-    // Inline script parses cleanly
-    const scriptMatches = [...html.matchAll(/<script\b[^>]*>([\s\S]*?)<\/script>/gi)];
-    for (const m of scriptMatches) {
-      const code = m[1].trim();
-      if (!code) continue;
-      expect(() => new Function(code)).not.toThrow();
+      // Inline script parses cleanly
+      const scriptMatches = [...html.matchAll(/<script\b[^>]*>([\s\S]*?)<\/script>/gi)];
+      for (const m of scriptMatches) {
+        const code = m[1].trim();
+        if (!code) continue;
+        expect(() => new Function(code)).not.toThrow();
+      }
+    } finally {
+      if (prev === undefined) delete process.env.FABRIC_API_SECRET;
+      else process.env.FABRIC_API_SECRET = prev;
     }
   });
 
@@ -141,8 +149,6 @@ describe("Phase 2 — Mission Control SPA & Telegram Mini App", () => {
     expect(snap.gateway.studyDecks.length).toBeGreaterThanOrEqual(0);
     expect(typeof snap.gateway.sonicMind.songsCount).toBe("number");
     expect(typeof snap.gateway.sonicMind.playlistsCount).toBe("number");
-    expect(Array.isArray(snap.gateway.sonicMind.recentTracks)).toBe(true);
-    expect(Array.isArray(snap.gateway.sonicMind.topPlaylists)).toBe(true);
   });
 
   test("gates POST mutations with FABRIC_API_SECRET and proxies actions", async () => {

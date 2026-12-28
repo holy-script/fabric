@@ -770,7 +770,7 @@ describe("Fabric OS — Dynamic Cron & Reminder Manager Suite", () => {
   it("14. Verifies Upstash-Signature JWTs (current & next key rotation) and rejects forged signatures", async () => {
     const currentKey = "sig_test_current_key";
     const nextKey = "sig_test_next_key";
-    const callbackUrl = "https://fabric-one-sage.vercel.app/api/cron?job=dispatch";
+    const callbackUrl = "https://fabric-hq.vercel.app/api/cron?job=dispatch";
     const rawBody = JSON.stringify({ source: "qstash", trigger: "next_run_wakeup" });
     const nowSec = Math.floor(Date.now() / 1000);
 
@@ -895,7 +895,7 @@ describe("Fabric OS — Dynamic Cron & Reminder Manager Suite", () => {
       configOverride: {
         url: "https://qstash-us-east-1.upstash.io",
         token: "test_token",
-        callbackUrl: "https://fabric-one-sage.vercel.app/api/cron?job=dispatch",
+        callbackUrl: "https://fabric-hq.vercel.app/api/cron?job=dispatch",
       },
     });
     expect(r1.action).toBe("scheduled");
@@ -1083,7 +1083,7 @@ describe("Fabric OS — Dynamic Cron & Reminder Manager Suite", () => {
       method: "POST",
       url: "/api/cron?job=dispatch",
       headers: {
-        host: "fabric-one-sage.vercel.app",
+        host: "fabric-hq.vercel.app",
         "x-forwarded-proto": "https",
         "upstash-signature": badToken,
         "content-type": "application/json",

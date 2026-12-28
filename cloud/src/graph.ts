@@ -863,6 +863,52 @@ export class PropertyGraph {
     return rows[0]?.created_at ?? null;
   }
 
+  listRecentInteractions(limit = 40): InteractionRecord[] {
+    const safeLimit = Math.max(1, Math.min(200, Math.floor(limit)));
+    return this.sql.exec<RawInteractionRow>(
+      `SELECT id, kind, detail, created_at
+       FROM interaction_log
+       ORDER BY created_at DESC, id DESC
+       LIMIT ?`,
+      safeLimit
+    );
+  }
+
+  exploreGraph(options: {
+    q?: string;
+    includeSuperseded?: boolean;
+    limit?: number;
+  } = {}): { nodes: GraphNode[]; edges: GraphEdge[] } {
+    const limit = Math.max(1, Math.min(200, Math.floor(options.limit ?? 60)));
+    const q = (options.q ?? "").trim();
+    const nodes = q
+      ? this.searchNodes(q, limit)
+      : this.hydrateNodes(
+          this.sql.exec<RawNodeRow>(
+            `SELECT * FROM nodes ORDER BY COALESCE(last_touched_at, updated_at) DESC LIMIT ?`,
+            limit
+          )
+        );
+    const includeSuperseded = options.includeSuperseded !== false;
+    const edges = includeSuperseded
+      ? this.sql.exec<RawEdgeRow>(
+          `SELECT source_id, target_id, relation, weight, created_at, valid_from, valid_until, superseded_at
+           FROM edges
+           ORDER BY created_at DESC
+           LIMIT ?`,
+          limit * 3
+        )
+      : this.sql.exec<RawEdgeRow>(
+          `SELECT source_id, target_id, relation, weight, created_at, valid_from, valid_until, superseded_at
+           FROM edges
+           WHERE superseded_at IS NULL AND valid_until IS NULL
+           ORDER BY created_at DESC
+           LIMIT ?`,
+          limit * 3
+        );
+    return { nodes, edges };
+  }
+
   getHoursSinceLastHumanSignal(now = new Date()): number | null {
     const kinds = Array.from(HUMAN_SIGNAL_KINDS);
     const lastIso = this.getLastInteractionAt(kinds);

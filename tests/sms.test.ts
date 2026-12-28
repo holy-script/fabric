@@ -436,7 +436,7 @@ describe("Fabric OS — SMS Gateway & Android Umbilical Subsystem QC Suite", () 
 
       const req: any = {
         method: "GET",
-        headers: { host: "fabric-one-sage.vercel.app" },
+        headers: { host: "fabric-hq.vercel.app" },
         url: "/api/sms/webhook",
       };
 
@@ -459,7 +459,7 @@ describe("Fabric OS — SMS Gateway & Android Umbilical Subsystem QC Suite", () 
       let outputBody = "";
       const req: any = {
         method: "GET",
-        headers: { host: "fabric-one-sage.vercel.app" },
+        headers: { host: "fabric-hq.vercel.app" },
         url: "/api/sms/webhook?content=status",
       };
 
@@ -491,7 +491,7 @@ describe("Fabric OS — SMS Gateway & Android Umbilical Subsystem QC Suite", () 
 
       const req: any = {
         method: "POST",
-        headers: { host: "fabric-one-sage.vercel.app" },
+        headers: { host: "fabric-hq.vercel.app" },
         url: "/api/sms/webhook",
         body: JSON.stringify(webhookPayload),
       };

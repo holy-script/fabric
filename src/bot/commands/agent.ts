@@ -120,7 +120,7 @@ export async function handleAgentCommand(ctx: Context): Promise<void> {
   }
 
   // 4. Default: Display Setup Guide & Client Configuration
-  const appUrl = "https://fabric-one-sage.vercel.app";
+  const appUrl = "https://fabric-hq.vercel.app";
   const mcpScriptPath = path.resolve(process.cwd(), "src/mcp/server.ts");
 
   let guide = `🌐 *The Fabric: Agent-to-Agent (A2A) & MCP Gateway*\n\n`;

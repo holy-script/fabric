@@ -60,7 +60,7 @@ export async function handleGithub(ctx: Context) {
       `🌐 *GitHub Cloud Webhook Setup (For Remote Pushes/PRs):*\n` +
       `1️⃣ In GitHub repo: *Settings* ➔ *Webhooks* ➔ *Add webhook*\n` +
       `2️⃣ *Payload URL:*\n` +
-      `   \`https://fabric-one-sage.vercel.app/api/webhooks/github\`\n` +
+      `   \`https://fabric-hq.vercel.app/api/webhooks/github\`\n` +
       `3️⃣ *Content type:* \`application/json\`\n` +
       `4️⃣ *Events:* Select *Pushes* and *Pull requests*\n\n` +
       `━━━━━━━━━━━━━━━━━━━━\n` +

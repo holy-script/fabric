@@ -55,7 +55,7 @@ async function runFeatureSuite() {
   console.log("🔹 [4/6] Universal A2A / MCP External Agent Protocol");
   const searchMatches = await searchGraph("dopamine", 3);
   console.log(`   ✓ External Tool Query "dopamine" -> ${searchMatches.nodes.length} nodes returned`);
-  console.log(`   ✓ Schema Endpoint: https://fabric-one-sage.vercel.app/api/a2a (GET/POST supported)\n`);
+  console.log(`   ✓ Schema Endpoint: https://fabric-hq.vercel.app/api/a2a (GET/POST supported)\n`);
 
   // 5. HARDWARE & BIOMETRICS (FOCI / WEARABLES)
   console.log("🔹 [5/6] Hardware Telemetry & Recovery Processing");
@@ -69,7 +69,7 @@ async function runFeatureSuite() {
 
   // 6. DASHBOARD & PRODUCTION
   console.log("🔹 [6/6] WebApp Cockpit & Production Deployment");
-  console.log(`   ✓ Production URL: https://fabric-one-sage.vercel.app/dashboard`);
+  console.log(`   ✓ Production URL: https://fabric-hq.vercel.app/dashboard`);
   console.log(`   ✓ All 3 Tabs: HUD (Cockpit), Workbench (Virtues), Graph (Constellation)\n`);
 
   console.log("==========================================================");

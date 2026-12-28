@@ -28,6 +28,6 @@
     "TIMEZONE": "Asia/Kolkata",
     "QUIET_HOURS": "23:00-08:00",
     "ENABLE_CRON_WATCHDOG": "true",
-    "FABRIC_VERCEL_URL": "https://fabric-one-sage.vercel.app"
+    "FABRIC_VERCEL_URL": "https://fabric-hq.vercel.app"
   }
 }

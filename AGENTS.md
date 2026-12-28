@@ -5,7 +5,7 @@
 > *Active Roadmap: [docs/ROADMAP_SYSTEM_OF_SYSTEMS.md](docs/ROADMAP_SYSTEM_OF_SYSTEMS.md) (Phase 0, 1, 1.5 & 2 complete → Next: Phase 3)*  
 > *Dual-Brain Runtime: Vercel/Firestore Gateway (12/12 Hobby Functions) + Cloudflare Cloud Brain (`cloud/`)*  
 > *Git Branch: `main`*  
-> *Production Deployment: https://fabric-one-sage.vercel.app*
+> *Production Deployment: https://fabric-hq.vercel.app*
 
 > [!IMPORTANT]
 > **Active Roadmap & Resume Guide:** Before starting any major change, read [docs/ROADMAP_SYSTEM_OF_SYSTEMS.md](docs/ROADMAP_SYSTEM_OF_SYSTEMS.md) (mirrored in working memory under `research/fabric_system_of_systems_roadmap` and `core/fabric_constitution`). Key invariants:
@@ -212,21 +212,21 @@ graph TD
 
 ## ⚡ 5. Production Endpoints & URLs
 
-- **Live Production App**: `https://fabric-one-sage.vercel.app`
-- **Cockpit Dashboard (6 Tabs)**: `https://fabric-one-sage.vercel.app/dashboard`
+- **Live Production App**: `https://fabric-hq.vercel.app`
+- **Cockpit Dashboard (6 Tabs)**: `https://fabric-hq.vercel.app/dashboard`
   - Tab 1: `📊 4F Telemetry` (Real-time vitals, golden means, trade history)
   - Tab 2: `🎛️ Workbench & Bio` (Mounted domains, FOCI breath wave, 10D SVG radar)
   - Tab 3: `🕸️ Vault Mesh` (Interactive force-directed graph, zero-cold-start)
   - Tab 4: `🎓 IITM Academy` (Interactive Quiz 1 active recall & KaTeX formula sheets)
   - Tab 5: `⚡ HTN Tasks` (Visual DAG canvas with step inspector & status pulses)
   - Tab 6: `🎵 Sonic Mind` (Personal song memory vault, context notes, NewPipe cloud sync)
-- **Dynamic Island HUD**: `https://fabric-one-sage.vercel.app/island` (or `/api/island?stream=1`)
-- **Music & NewPipe Sync Gateway**: `https://fabric-one-sage.vercel.app/api/music/sync` *(rewritten to `/api/music`)*
-- **Remote MCP Kernel (5 Tools)**: `https://fabric-one-sage.vercel.app/mcp` (`fabric_search_knowledge`, `fabric_memory_read`, `fabric_memory_write`, `fabric_cron_read`, `fabric_cron_write`)
+- **Dynamic Island HUD**: `https://fabric-hq.vercel.app/island` (or `/api/island?stream=1`)
+- **Music & NewPipe Sync Gateway**: `https://fabric-hq.vercel.app/api/music/sync` *(rewritten to `/api/music`)*
+- **Remote MCP Kernel (5 Tools)**: `https://fabric-hq.vercel.app/mcp` (`fabric_search_knowledge`, `fabric_memory_read`, `fabric_memory_write`, `fabric_cron_read`, `fabric_cron_write`)
 - **Public Endpoints** *(rewritten to `/api/webhook`)*: `/api/public/availability`, `/api/public/contact`, `/health`
 - **Cron Dispatch Gateway** *(Upstash QStash Only — rewritten to `/api/webhook?type=cron`)*: `/api/cron?job=dispatch`, `/api/crons`
-- **Smart Surface Gateway**: `https://fabric-one-sage.vercel.app/quick`
-- **Master Documentation Reader**: `https://fabric-one-sage.vercel.app/docs`
+- **Smart Surface Gateway**: `https://fabric-hq.vercel.app/quick`
+- **Master Documentation Reader**: `https://fabric-hq.vercel.app/docs`
 - **Cloudflare Cloud Brain**: `cloud/` (`fabric-cloud-brain` Worker + SQLite Durable Object)
 - **Telegram Bot**: `@fabric_meta_os_bot` (Commands: `/song`, `/mix`, `/playlists`, `/prep`, `/task`, `/spark`, `/settle`)
 
@@ -368,7 +368,7 @@ You are Antigravity, resuming pair-programming on Fabric OS (/Users/holyscript/D
 - **Philosophical Core**: 4F Vector (Focus, Facts, Funds, Feedback) and Aristotle's 10 Golden Means (loss function L(S)).
 - **Current State**: Epoch 12 deployed on branch `main` at `31e4949`.
 - **Test Status**: 316 passing tests, 0 failures across 26 test files (4,733 assertions) verified with `bun test`.
-- **Production URL**: https://fabric-one-sage.vercel.app (Cockpit: /dashboard, HUD: /island, Docs: /docs).
+- **Production URL**: https://fabric-hq.vercel.app (Cockpit: /dashboard, HUD: /island, Docs: /docs).
 
 ### Key Architectural Subsystems:
 1. **Unified macOS Application**: `dist/Fabric.app` & `dist/FabricNotch.app` (`scripts/shortcuts/FabricNotch.swift`) with camera notch bezel HUD, live worker cards, and 1-click "Force Quit All Daemons".

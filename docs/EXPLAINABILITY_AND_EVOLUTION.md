@@ -17,8 +17,8 @@
 > **Document Status:** Canon Archival Specification  
 > **Target Audience:** Collaborators, Investors, Systems Architects, and Cognitive Polymaths  
 > **Runtime Target:** Node.js / Bun, TypeScript, Google Gemini 2.5/3.5, Cloudflare R2, Google Cloud Firestore, Puppeteer Core, Telegram Bot API, Model Context Protocol (MCP)  
-> **Production WebApp Cockpit:** [`https://fabric-one-sage.vercel.app/dashboard`](https://fabric-one-sage.vercel.app/dashboard)  
-> **Decentralized A2A Endpoint:** [`https://fabric-one-sage.vercel.app/api/a2a`](https://fabric-one-sage.vercel.app/api/a2a)
+> **Production WebApp Cockpit:** [`https://fabric-hq.vercel.app/dashboard`](https://fabric-hq.vercel.app/dashboard)  
+> **Decentralized A2A Endpoint:** [`https://fabric-hq.vercel.app/api/a2a`](https://fabric-hq.vercel.app/api/a2a)
 
 ---
 
@@ -523,4 +523,4 @@ Fabric OS reached **System-of-Systems V1 Closure** with a fully cloud-native, ze
 
 *Compiled by the Fabric OS System Chronicler & Architecture Working Group.*  
 *Canonical Repository: `/Users/holyscript/Desktop/projects/fabric`*  
-*Production Cockpit: [`https://fabric-one-sage.vercel.app/dashboard`](https://fabric-one-sage.vercel.app/dashboard)*
+*Production Cockpit: [`https://fabric-hq.vercel.app/dashboard`](https://fabric-hq.vercel.app/dashboard)*

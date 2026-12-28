@@ -30,7 +30,7 @@ import { homedir } from "node:os";
 import { execSync } from "node:child_process";
 import * as readline from "node:readline";
 
-const DEFAULT_WEBHOOK_URL = "https://fabric-one-sage.vercel.app/api/webhooks/github";
+const DEFAULT_WEBHOOK_URL = "https://fabric-hq.vercel.app/api/webhooks/github";
 
 const POST_COMMIT_HOOK_CONTENT = `#!/bin/sh
 # ==============================================================================

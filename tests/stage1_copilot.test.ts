@@ -431,7 +431,7 @@ describe("Fabric OS — Stage 1 Co-Pilot Context, Sensors, Calendar & Isolation"
     const rawMd = [
       "### Focus & Energy <Check>",
       "- **Protein**: 2 eggs + `chana_dal`",
-      "- *Movement*: 10m walk [Dashboard](https://fabric-one-sage.vercel.app/dashboard)",
+      "- *Movement*: 10m walk [Dashboard](https://fabric-hq.vercel.app/dashboard)",
       "- Local note [scheduler.ts](file:///tmp/scheduler.ts)",
       "---",
       "> Stay *steady* & protect sleep.",
@@ -441,7 +441,7 @@ describe("Fabric OS — Stage 1 Co-Pilot Context, Sensors, Calendar & Isolation"
     expect(htmlBody).toContain("<b>Focus &amp; Energy &lt;Check&gt;</b>");
     expect(htmlBody).toContain("▸ <b>Protein</b>: 2 eggs + <code>chana_dal</code>");
     expect(htmlBody).toContain(
-      '▸ <i>Movement</i>: 10m walk <a href="https://fabric-one-sage.vercel.app/dashboard">Dashboard</a>'
+      '▸ <i>Movement</i>: 10m walk <a href="https://fabric-hq.vercel.app/dashboard">Dashboard</a>'
     );
     expect(htmlBody).toContain("<code>scheduler.ts</code>");
     expect(htmlBody).not.toContain("file://");
