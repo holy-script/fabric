@@ -625,6 +625,8 @@ describe("Fabric OS — Dynamic Cron & Reminder Manager Suite", () => {
     const defaultCronsFile = path.resolve(process.cwd(), "data/crons/jobs.json");
     const hadDefaultFile = fs.existsSync(defaultCronsFile);
     const prevContent = hadDefaultFile ? fs.readFileSync(defaultCronsFile, "utf-8") : null;
+    const prevSkipFs = process.env.FABRIC_SKIP_FIRESTORE;
+    process.env.FABRIC_SKIP_FIRESTORE = "1";
 
     try {
       const mcpWrite = createMockHttpReqRes({
@@ -700,6 +702,11 @@ describe("Fabric OS — Dynamic Cron & Reminder Manager Suite", () => {
       expect(mcpDel.res.statusCode).toBe(200);
       expect(JSON.parse(mcpDel.res.body).result.isError).toBeFalsy();
     } finally {
+      if (prevSkipFs === undefined) {
+        delete process.env.FABRIC_SKIP_FIRESTORE;
+      } else {
+        process.env.FABRIC_SKIP_FIRESTORE = prevSkipFs;
+      }
       if (hadDefaultFile && prevContent !== null) {
         fs.writeFileSync(defaultCronsFile, prevContent, "utf-8");
       } else if (!hadDefaultFile && fs.existsSync(defaultCronsFile)) {

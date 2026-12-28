@@ -1,7 +1,7 @@
 import type { PropertyGraph, SqlExecutor } from "./graph.js";
 import type { WorkspaceAdapter } from "./workspace.js";
 import type { LlmRouter, QuotaSnapshot } from "./llm_router.js";
-import { escapeHtml, type TelegramInlineKeyboard } from "./telegram.js";
+import { escapeHtml, markdownToTelegramHtml, type TelegramInlineKeyboard } from "./telegram.js";
 
 export type QuestKind =
   | "deep_research"
@@ -617,6 +617,7 @@ export function buildNightShiftPromptCard(params: {
   quests: QuestRecord[];
   freshSensors: Array<{ source: string; payload?: unknown }>;
   quotaSnapshot: QuotaSnapshot;
+  publicBaseUrl?: string;
 }): { html: string; inlineKeyboard: TelegramInlineKeyboard; spokenText: string } {
   const top = params.quests
     .filter((q) => q.status === "active" || q.status === "queued")
@@ -632,27 +633,27 @@ export function buildNightShiftPromptCard(params: {
     top.length > 0
       ? top.map(
           (q, idx) =>
-            `${idx + 1}. <b>${escapeHtml(q.title)}</b> (P${q.priority})\n   <i>${escapeHtml(
-              q.goal.slice(0, 110)
-            )}</i>`
+            `${idx + 1}. <b>${escapeHtml(q.title)}</b> (P${q.priority})\n   ${markdownToTelegramHtml(
+              q.goal
+            )}`
         )
-      : ["<i>No active/queued quests found. Tap Custom Task to assign one.</i>"];
+      : ["<i>No active/queued quests found yet.</i>"];
 
   const html = [
     `<b>Night-Shift Handoff</b> · <code>${params.quotaSnapshot.aggregateBurnPct}% quota used</code>`,
     `<blockquote>${sensorLine} — Ready for tonight's autonomous runs before 08:00 IST.</blockquote>`,
     ...questLines,
-  ].join("\n");
+  ].join("\n\n");
 
   const spokenQuests =
     top.length > 0
       ? top.map((q) => q.title).join(", and ")
       : "no active quests queued yet";
   const spokenText =
-    `Night-shift check-in. You have ${params.quotaSnapshot.aggregateBurnPct} percent daily quota used. ` +
-    `Tonight I propose working on ${spokenQuests}. ` +
-    `Tap Approve Night Shift, Swap Quest, Custom Task, or Rest Tonight.`;
+    `Good evening, Palash. For tonight's autonomous run, ${params.quotaSnapshot.aggregateBurnPct} percent of daily quota is used. ` +
+    `I am ready to work on ${spokenQuests}.`;
 
+  const baseUrl = (params.publicBaseUrl || "https://fabric-hq.vercel.app").replace(/\/+$/, "");
   const inlineKeyboard: TelegramInlineKeyboard = {
     inline_keyboard: [
       [
@@ -677,6 +678,12 @@ export function buildNightShiftPromptCard(params: {
           callback_data: "twin:night:rest",
         },
       ],
+      [
+        {
+          text: "📖 Open in Fabric HQ",
+          url: `${baseUrl}/dashboard#twin`,
+        },
+      ],
     ],
   };
 
@@ -688,23 +695,23 @@ export function buildMorningTwinReportCard(params: {
   questsById: Map<string, QuestRecord>;
   quotaSnapshot: QuotaSnapshot;
   idleReason?: string;
+  publicBaseUrl?: string;
 }): {
   html: string;
   inlineKeyboard: TelegramInlineKeyboard;
   primarySlug: string;
   spokenText: string;
 } {
+  const baseUrl = (params.publicBaseUrl || "https://fabric-hq.vercel.app").replace(/\/+$/, "");
   if (params.runs.length === 0) {
     const reasonText =
       params.idleReason || "No eligible quest ran overnight (quota cap, rest mode, or spacing gate).";
     const html = [
       `<b>Overnight Digital Twin Report</b>`,
       `<blockquote>0 overnight runs · Daily Quota Burn: <b>${params.quotaSnapshot.aggregateBurnPct}%</b></blockquote>`,
-      `<i>${escapeHtml(reasonText)}</i>`,
-    ].join("\n");
-    const spokenText =
-      `Good morning. Your Digital Twin recorded zero overnight runs. ${reasonText} ` +
-      `Tap Run 1 Step Now whenever you want me to kick off an autonomous step.`;
+      markdownToTelegramHtml(reasonText),
+    ].join("\n\n");
+    const spokenText = `Good morning, Palash. Overnight your Digital Twin recorded zero runs. ${reasonText}`;
     const inlineKeyboard: TelegramInlineKeyboard = {
       inline_keyboard: [
         [
@@ -712,6 +719,12 @@ export function buildMorningTwinReportCard(params: {
             text: "⚡ Run 1 Step Now",
             callback_data: "twin:run:now",
             style: "primary",
+          },
+        ],
+        [
+          {
+            text: "📖 Open in Fabric HQ",
+            url: `${baseUrl}/dashboard#twin`,
           },
         ],
       ],
@@ -723,8 +736,8 @@ export function buildMorningTwinReportCard(params: {
     const q = params.questsById.get(r.quest_id);
     const title = escapeHtml(q?.title ?? r.quest_id);
     const score = r.critique_score ? ` (${r.critique_score}/10)` : "";
-    const sum = escapeHtml((r.summary ?? "Updated artifact").slice(0, 120));
-    return `• <b>${title}</b>${score}\n  <i>${sum}</i>`;
+    const sum = markdownToTelegramHtml(r.summary ?? "Updated artifact");
+    return `• <b>${title}</b>${score}\n${sum}`;
   });
 
   const primaryQuest = params.questsById.get(params.runs[0].quest_id);
@@ -734,14 +747,13 @@ export function buildMorningTwinReportCard(params: {
     `<b>Overnight Digital Twin Report</b>`,
     `<blockquote>Completed ${params.runs.length} autonomous step(s) · Daily Quota Burn: <b>${params.quotaSnapshot.aggregateBurnPct}%</b> (target ${params.quotaSnapshot.targetBurnPct}%)</blockquote>`,
     ...lines,
-  ].join("\n");
+  ].join("\n\n");
 
-  const firstSummary = (params.runs[0].summary ?? "artifact updated").slice(0, 160);
+  const firstSummary = params.runs[0].summary ?? "artifact updated";
   const spokenText =
-    `Good morning. Overnight your Digital Twin completed ${params.runs.length} autonomous step${
+    `Good morning, Palash. Overnight your Digital Twin completed ${params.runs.length} autonomous step${
       params.runs.length === 1 ? "" : "s"
-    }. Top highlight: ${primaryQuest?.title ?? "your active quest"} — ${firstSummary}. ` +
-    `Use the buttons to mark it Useful, Go Deeper, or Pivot.`;
+    }. Top highlight: ${primaryQuest?.title ?? "your active quest"}. ${firstSummary}`;
 
   const inlineKeyboard: TelegramInlineKeyboard = {
     inline_keyboard: [
@@ -769,6 +781,12 @@ export function buildMorningTwinReportCard(params: {
         {
           text: "⏸️ Pause",
           callback_data: `cp:quest:pause:${primarySlug}`,
+        },
+      ],
+      [
+        {
+          text: "📖 Open in Fabric HQ",
+          url: `${baseUrl}/dashboard#twin`,
         },
       ],
     ],

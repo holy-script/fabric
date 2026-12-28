@@ -61,6 +61,7 @@ import {
 import type { QStashSyncResult } from "./qstash.js";
 import {
   generateSpokenBriefingAudio,
+  synthesizeIntelligentSpokenScript,
   type SpokenBriefingAudioResult,
 } from "../tts.js";
 
@@ -244,7 +245,9 @@ function formatInlineMarkdownToHtml(line: string): string {
 
   let escaped = escapeHtml(working);
   escaped = escaped.replace(/\*\*([^\*\n]+?)\*\*/g, "<b>$1</b>");
+  escaped = escaped.replace(/__([^_\n]+?)__/g, "<b>$1</b>");
   escaped = escaped.replace(/(?<!\w)\*(?=\S)([^\*\n]+?)(?<=\S)\*(?!\w)/g, "<i>$1</i>");
+  escaped = escaped.replace(/(?<!\w)_(?=\S)([^_\n]+?)(?<=\S)_(?!\w)/g, "<i>$1</i>");
 
   for (let i = 0; i < tokens.length; i++) {
     escaped = escaped.replace(`\x00TOK${i}\x00`, tokens[i]);
@@ -374,8 +377,110 @@ function isHttp400Error(err: any): boolean {
   return /\b400\b|bad request/i.test(msg);
 }
 
+const TG_BALANCEABLE_TAGS = new Set(["b", "i", "u", "s", "code", "pre", "blockquote", "a"]);
+
+function updateTgOpenTagStack(chunk: string, stack: Array<{ name: string; open: string }>): void {
+  const tagRegex = /<\/?([a-z]+)(?:\s+[^>]*)?>/gi;
+  let match: RegExpExecArray | null;
+  while ((match = tagRegex.exec(chunk)) !== null) {
+    const raw = match[0];
+    const name = match[1].toLowerCase();
+    if (!TG_BALANCEABLE_TAGS.has(name)) continue;
+    if (raw.startsWith("</")) {
+      for (let i = stack.length - 1; i >= 0; i--) {
+        if (stack[i].name === name) {
+          stack.splice(i, 1);
+          break;
+        }
+      }
+    } else if (!raw.endsWith("/>")) {
+      stack.push({ name, open: raw });
+    }
+  }
+}
+
+function splitSingleTgPart(part: string, limit: number): string[] {
+  if (part.length <= limit) return [part];
+  const out: string[] = [];
+  let remaining = part;
+  while (remaining.length > limit) {
+    const win = remaining.slice(0, limit);
+    let cut = win.lastIndexOf("\n\n");
+    if (cut < Math.floor(limit * 0.4)) cut = win.lastIndexOf("\n");
+    if (cut < Math.floor(limit * 0.4)) cut = win.lastIndexOf(" ");
+    if (cut <= 0) cut = limit;
+    out.push(remaining.slice(0, cut).trimEnd());
+    remaining = remaining.slice(cut).trimStart();
+  }
+  if (remaining.length > 0) out.push(remaining);
+  return out;
+}
+
 /**
- * Sends a message to Telegram with Bot API 9.4 `style` 400-fallback and HTML/Markdown-to-plain-text fallback.
+ * Splits long Telegram HTML into <= maxChars chunks without dropping text,
+ * breaking mid-word, or leaving unclosed Telegram HTML tags across chunks.
+ */
+export function splitTelegramHtmlChunks(html: string, maxChars = 3800): string[] {
+  const source = String(html ?? "").trim();
+  if (!source) return [];
+  if (source.length <= maxChars) return [source];
+
+  const bodyLimit = Math.max(120, Math.max(200, maxChars) - 120);
+  const paragraphs = source.split(/\n{2,}/);
+  const rawChunks: string[] = [];
+  let current = "";
+
+  for (const para of paragraphs) {
+    const candidate = current ? `${current}\n\n${para}` : para;
+    if (candidate.length <= bodyLimit) {
+      current = candidate;
+      continue;
+    }
+    if (current) {
+      rawChunks.push(current);
+      current = "";
+    }
+    if (para.length <= bodyLimit) {
+      current = para;
+      continue;
+    }
+    for (const line of para.split("\n")) {
+      const lineCandidate = current ? `${current}\n${line}` : line;
+      if (lineCandidate.length <= bodyLimit) {
+        current = lineCandidate;
+        continue;
+      }
+      if (current) {
+        rawChunks.push(current);
+        current = "";
+      }
+      if (line.length <= bodyLimit) {
+        current = line;
+      } else {
+        const subParts = splitSingleTgPart(line, bodyLimit);
+        for (let i = 0; i < subParts.length - 1; i++) rawChunks.push(subParts[i]);
+        current = subParts[subParts.length - 1] ?? "";
+      }
+    }
+  }
+  if (current) rawChunks.push(current);
+
+  const balanced: string[] = [];
+  const openStack: Array<{ name: string; open: string }> = [];
+  for (const raw of rawChunks) {
+    const prefix = openStack.map((t) => t.open).join("");
+    updateTgOpenTagStack(raw, openStack);
+    const suffix = [...openStack].reverse().map((t) => `</${t.name}>`).join("");
+    const chunk = `${prefix}${raw}${suffix}`.trim();
+    if (chunk) balanced.push(chunk);
+  }
+  return balanced;
+}
+
+/**
+ * Sends a message to Telegram with clean Markdown-to-HTML conversion, automatic chunking
+ * (<=3800 chars, replyMarkup on final chunk only), Bot API 9.4 `style` 400-fallback,
+ * and plain-text fallback.
  */
 export async function safeSendTelegram(
   bot: Bot | { api: Bot["api"] },
@@ -384,46 +489,55 @@ export async function safeSendTelegram(
   replyMarkup?: InlineKeyboard,
   parseMode: "Markdown" | "HTML" = "Markdown"
 ): Promise<void> {
-  const plain =
-    parseMode === "HTML" ? stripHtmlTags(text) : text.replace(/[*_`\[\]()]/g, "");
+  const effectiveParseMode = "HTML" as const;
+  const htmlBody = parseMode === "HTML" ? text : markdownToTelegramHtml(text);
+  const chunks = splitTelegramHtmlChunks(htmlBody, 3800);
+  if (chunks.length === 0) return;
 
-  try {
-    await bot.api.sendMessage(userId, text, {
-      parse_mode: parseMode,
-      reply_markup: replyMarkup,
-      link_preview_options: { is_disabled: true },
-    });
-  } catch (err: any) {
-    let activeMarkup = replyMarkup;
-    if (isHttp400Error(err) && hasKeyboardButtonStyles(replyMarkup)) {
-      activeMarkup = stripKeyboardButtonStyles(replyMarkup);
-      console.warn(
-        `[CronScheduler] HTTP 400 with styled keyboard for ${userId}; retrying with style stripped.`
-      );
-      try {
-        await bot.api.sendMessage(userId, text, {
-          parse_mode: parseMode,
-          reply_markup: activeMarkup,
-          link_preview_options: { is_disabled: true },
-        });
-        return;
-      } catch (retryErr: any) {
+  for (let i = 0; i < chunks.length; i++) {
+    const chunk = chunks[i];
+    const isLast = i === chunks.length - 1;
+    const kb = isLast ? replyMarkup : undefined;
+    const plain = stripHtmlTags(chunk);
+
+    try {
+      await bot.api.sendMessage(userId, chunk, {
+        parse_mode: effectiveParseMode,
+        reply_markup: kb,
+        link_preview_options: { is_disabled: true },
+      });
+    } catch (err: any) {
+      let activeMarkup = kb;
+      if (isHttp400Error(err) && hasKeyboardButtonStyles(kb)) {
+        activeMarkup = stripKeyboardButtonStyles(kb);
         console.warn(
-          `[CronScheduler] Styled-stripped ${parseMode} send failed for ${userId}, falling back to plain text:`,
-          retryErr?.message
+          `[CronScheduler] HTTP 400 with styled keyboard for ${userId}; retrying with style stripped.`
+        );
+        try {
+          await bot.api.sendMessage(userId, chunk, {
+            parse_mode: effectiveParseMode,
+            reply_markup: activeMarkup,
+            link_preview_options: { is_disabled: true },
+          });
+          continue;
+        } catch (retryErr: any) {
+          console.warn(
+            `[CronScheduler] Styled-stripped ${effectiveParseMode} send failed for ${userId}, falling back to plain text:`,
+            retryErr?.message
+          );
+        }
+      } else {
+        console.warn(
+          `[CronScheduler] ${effectiveParseMode} send failed for ${userId}, falling back to plain text:`,
+          err?.message
         );
       }
-    } else {
-      console.warn(
-        `[CronScheduler] ${parseMode} send failed for ${userId}, falling back to plain text:`,
-        err?.message
-      );
-    }
 
-    await bot.api.sendMessage(userId, plain, {
-      reply_markup: activeMarkup,
-      link_preview_options: { is_disabled: true },
-    });
+      await bot.api.sendMessage(userId, plain, {
+        reply_markup: activeMarkup,
+        link_preview_options: { is_disabled: true },
+      });
+    }
   }
 }
 
@@ -1343,8 +1457,9 @@ export async function executeCronJob(
 
         if (voiceEnabled) {
           try {
+            const refined = await synthesizeIntelligentSpokenScript(telegramText);
             const synth = options.voiceSynthesizer ?? ((t: string) => generateSpokenBriefingAudio(t));
-            const audio = await synth(telegramText);
+            const audio = await synth(refined.script);
             const sendVoice: VoiceBriefingSender =
               options.voiceBriefingSender ??
               (async (uid, a, caption) => {

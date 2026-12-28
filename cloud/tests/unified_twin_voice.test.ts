@@ -80,17 +80,19 @@ describe("Cloud Brain — Night-Shift Handoff & Guaranteed Morning Twin Debrief"
 
     expect(card.html).toContain("Night-Shift Handoff");
     expect(card.html).toContain("4f_trade, github");
-    expect(card.spokenText).toContain("Night-shift check-in");
+    expect(card.spokenText).toContain("Good evening");
 
-    const callbacks = card.inlineKeyboard.inline_keyboard
-      .flat()
-      .map((b) => b.callback_data);
+    const buttons = card.inlineKeyboard.inline_keyboard.flat();
+    const callbacks = buttons
+      .map((b) => b.callback_data)
+      .filter((c): c is string => Boolean(c));
     expect(callbacks).toEqual([
       "twin:night:approve",
       "twin:night:swap",
       "twin:night:custom",
       "twin:night:rest",
     ]);
+    expect(buttons.some((b) => b.url?.includes("/dashboard#twin"))).toBe(true);
   });
 
   test("buildMorningTwinReportCard renders honest 0-run card with Run Now button", () => {
@@ -108,7 +110,7 @@ describe("Cloud Brain — Night-Shift Handoff & Guaranteed Morning Twin Debrief"
     expect(card.html).toContain("0 overnight runs");
     expect(card.html).toContain("Rested overnight at your request.");
     expect(card.inlineKeyboard.inline_keyboard[0][0].callback_data).toBe("twin:run:now");
-    expect(card.spokenText).toContain("zero overnight runs");
+    expect(card.spokenText).toContain("zero runs");
   });
 });
 

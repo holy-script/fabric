@@ -2,7 +2,8 @@ import type { OodaDecision } from "./ooda.js";
 
 export interface TelegramInlineButton {
   text: string;
-  callback_data: string;
+  callback_data?: string;
+  url?: string;
   style?: "primary" | "success" | "danger";
 }
 
@@ -22,6 +23,176 @@ export function escapeHtml(text: string): string {
     .replace(/>/g, "&gt;")
     .replace(/"/g, "&quot;")
     .replace(/'/g, "&#39;");
+}
+
+/**
+ * Converts Markdown (plus any existing valid Telegram HTML tags) into safe Telegram HTML.
+ */
+export function markdownToTelegramHtml(input: string): string {
+  const placeholders: string[] = [];
+  const stash = (html: string): string => {
+    const idx = placeholders.push(html) - 1;
+    return `\u0000HTML_${idx}\u0000`;
+  };
+
+  let text = String(input ?? "");
+
+  // 1. Preserve fenced code blocks as <pre><code>...</code></pre>
+  text = text.replace(/```(?:[a-zA-Z0-9_+-]+)?\r?\n?([\s\S]*?)```/g, (_m, code) =>
+    stash(`<pre><code>${escapeHtml(String(code).trimEnd())}</code></pre>`)
+  );
+
+  // 2. Preserve inline `code`
+  text = text.replace(/`([^`\n]+)`/g, (_m, code) =>
+    stash(`<code>${escapeHtml(code)}</code>`)
+  );
+
+  // 3. Preserve valid existing Telegram HTML tags (and already-escaped entities)
+  text = text.replace(
+    /<\/?(?:b|i|u|s|code|pre|blockquote)>|<a\s+href="https?:\/\/[^"]+">|<\/a>|&(?:amp|lt|gt|quot|#39);/gi,
+    (match) => stash(match)
+  );
+
+  // 4. Preserve Markdown links [label](url)
+  text = text.replace(
+    /\[([^\]]+)\]\((https?:\/\/[^\s)]+)\)/g,
+    (_m, label, url) => stash(`<a href="${escapeHtml(url)}">${escapeHtml(label)}</a>`)
+  );
+
+  // 5. Escape raw HTML special chars in remaining prose
+  text = text
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;");
+
+  // 6. Headings (### Heading -> <b>Heading</b>) and bullets (- item -> • item)
+  text = text.replace(/^#{1,6}\s+(.+)$/gm, "<b>$1</b>");
+  text = text.replace(/^[ \t]*[-*]\s+/gm, "• ");
+
+  // 7. Bold (**text** / __text__) and italic (*text* / _text_)
+  text = text.replace(/\*\*([^\n*]+?)\*\*/g, "<b>$1</b>");
+  text = text.replace(/__([^\n_]+?)__/g, "<b>$1</b>");
+  text = text.replace(/(^|[^A-Za-z0-9\\])\*([^\n*]+?)\*(?!\w)/g, "$1<i>$2</i>");
+  text = text.replace(/(^|[^A-Za-z0-9_\\])_([^\n_]+?)_(?![A-Za-z0-9_])/g, "$1<i>$2</i>");
+
+  // 8. Restore stashed HTML tokens (loop in case nested)
+  for (let pass = 0; pass < 3 && text.includes("\u0000HTML_"); pass++) {
+    text = text.replace(/\u0000HTML_(\d+)\u0000/g, (_m, idx) => placeholders[Number(idx)] ?? "");
+  }
+
+  return text;
+}
+
+const BALANCEABLE_TAGS = new Set(["b", "i", "u", "s", "code", "pre", "blockquote", "a"]);
+
+function updateOpenTagStack(chunk: string, stack: Array<{ name: string; open: string }>): void {
+  const tagRegex = /<\/?([a-z]+)(?:\s+[^>]*)?>/gi;
+  let match: RegExpExecArray | null;
+  while ((match = tagRegex.exec(chunk)) !== null) {
+    const raw = match[0];
+    const name = match[1].toLowerCase();
+    if (!BALANCEABLE_TAGS.has(name)) continue;
+    if (raw.startsWith("</")) {
+      for (let i = stack.length - 1; i >= 0; i--) {
+        if (stack[i].name === name) {
+          stack.splice(i, 1);
+          break;
+        }
+      }
+    } else if (!raw.endsWith("/>")) {
+      stack.push({ name, open: raw });
+    }
+  }
+}
+
+function splitSinglePart(part: string, limit: number): string[] {
+  if (part.length <= limit) return [part];
+  const out: string[] = [];
+  let remaining = part;
+  while (remaining.length > limit) {
+    const windowStr = remaining.slice(0, limit);
+    let cut = windowStr.lastIndexOf("\n\n");
+    if (cut < Math.floor(limit * 0.4)) cut = windowStr.lastIndexOf("\n");
+    if (cut < Math.floor(limit * 0.4)) cut = windowStr.lastIndexOf(" ");
+    if (cut <= 0) cut = limit;
+    out.push(remaining.slice(0, cut).trimEnd());
+    remaining = remaining.slice(cut).trimStart();
+  }
+  if (remaining.length > 0) out.push(remaining);
+  return out;
+}
+
+/**
+ * Splits long Telegram HTML into <= maxChars chunks without dropping text,
+ * breaking mid-word, or leaving unclosed Telegram HTML tags across chunks.
+ */
+export function splitTelegramHtmlChunks(html: string, maxChars = 3800): string[] {
+  const source = String(html ?? "").trim();
+  if (!source) return [];
+  if (source.length <= maxChars) return [source];
+
+  const safeLimit = Math.max(200, maxChars);
+  // Reserve headroom for closing/reopening active tags across boundaries
+  const bodyLimit = Math.max(120, safeLimit - 120);
+
+  const paragraphs = source.split(/\n{2,}/);
+  const rawChunks: string[] = [];
+  let current = "";
+
+  for (const para of paragraphs) {
+    const candidate = current ? `${current}\n\n${para}` : para;
+    if (candidate.length <= bodyLimit) {
+      current = candidate;
+      continue;
+    }
+    if (current) {
+      rawChunks.push(current);
+      current = "";
+    }
+    if (para.length <= bodyLimit) {
+      current = para;
+      continue;
+    }
+    const lines = para.split("\n");
+    for (const line of lines) {
+      const lineCandidate = current ? `${current}\n${line}` : line;
+      if (lineCandidate.length <= bodyLimit) {
+        current = lineCandidate;
+        continue;
+      }
+      if (current) {
+        rawChunks.push(current);
+        current = "";
+      }
+      if (line.length <= bodyLimit) {
+        current = line;
+      } else {
+        const subParts = splitSinglePart(line, bodyLimit);
+        for (let i = 0; i < subParts.length - 1; i++) {
+          rawChunks.push(subParts[i]);
+        }
+        current = subParts[subParts.length - 1] ?? "";
+      }
+    }
+  }
+  if (current) rawChunks.push(current);
+
+  const balanced: string[] = [];
+  const openStack: Array<{ name: string; open: string }> = [];
+
+  for (const raw of rawChunks) {
+    const prefix = openStack.map((t) => t.open).join("");
+    const body = raw;
+    updateOpenTagStack(body, openStack);
+    const suffix = [...openStack]
+      .reverse()
+      .map((t) => `</${t.name}>`)
+      .join("");
+    const chunk = `${prefix}${body}${suffix}`.trim();
+    if (chunk) balanced.push(chunk);
+  }
+
+  return balanced;
 }
 
 function clampBlockquoteLines(html: string, maxLines = 2): string {
@@ -257,10 +428,15 @@ export async function sendTelegramHtmlCard(params: {
 }): Promise<{
   sent: boolean;
   mode?: "html" | "html_no_style" | "plain_text";
+  chunksSent?: number;
   error?: string;
 }> {
   const fetcher = params.fetcher ?? globalThis.fetch;
   const url = `https://api.telegram.org/bot${params.botToken}/sendMessage`;
+  const chunks = splitTelegramHtmlChunks(params.html, 3800);
+  if (chunks.length === 0) {
+    return { sent: false, error: "Empty Telegram message" };
+  }
 
   const post = async (body: Record<string, unknown>) =>
     fetcher(url, {
@@ -269,52 +445,72 @@ export async function sendTelegramHtmlCard(params: {
       body: JSON.stringify(body),
     });
 
+  let lastMode: "html" | "html_no_style" | "plain_text" = "html";
+
   try {
-    // Attempt 1: HTML + Bot API 9.4 styled buttons
-    const r1 = await post({
-      chat_id: params.chatId,
-      text: params.html,
-      parse_mode: "HTML",
-      ...(params.inlineKeyboard ? { reply_markup: params.inlineKeyboard } : {}),
-    });
-    if (r1.ok) return { sent: true, mode: "html" };
+    for (let i = 0; i < chunks.length; i++) {
+      const chunkText = chunks[i];
+      const isLast = i === chunks.length - 1;
+      const kb = isLast ? params.inlineKeyboard : undefined;
 
-    // Attempt 2: HTTP 400 retry stripping button style while preserving HTML
-    if (r1.status === 400 && params.inlineKeyboard) {
-      const r2 = await post({
+      // Attempt 1: HTML + Bot API 9.4 styled buttons (on final chunk only)
+      const r1 = await post({
         chat_id: params.chatId,
-        text: params.html,
+        text: chunkText,
         parse_mode: "HTML",
-        reply_markup: stripKeyboardStyles(params.inlineKeyboard),
+        ...(kb ? { reply_markup: kb } : {}),
       });
-      if (r2.ok) return { sent: true, mode: "html_no_style" };
+      if (r1.ok) {
+        lastMode = "html";
+        continue;
+      }
 
-      if (r2.status === 400) {
+      // Attempt 2: HTTP 400 retry stripping button style while preserving HTML
+      if (r1.status === 400 && kb) {
+        const r2 = await post({
+          chat_id: params.chatId,
+          text: chunkText,
+          parse_mode: "HTML",
+          reply_markup: stripKeyboardStyles(kb),
+        });
+        if (r2.ok) {
+          lastMode = "html_no_style";
+          continue;
+        }
+
+        if (r2.status === 400) {
+          const r3 = await post({
+            chat_id: params.chatId,
+            text: stripHtmlTags(chunkText),
+            reply_markup: stripKeyboardStyles(kb),
+          });
+          if (r3.ok) {
+            lastMode = "plain_text";
+            continue;
+          }
+          return { sent: false, chunksSent: i, error: `Telegram HTTP ${r3.status}` };
+        }
+        return { sent: false, chunksSent: i, error: `Telegram HTTP ${r2.status}` };
+      }
+
+      // Attempt 3: HTML-only 400 -> plain text
+      if (r1.status === 400) {
         const r3 = await post({
           chat_id: params.chatId,
-          text: stripHtmlTags(params.html),
-          reply_markup: stripKeyboardStyles(params.inlineKeyboard),
+          text: stripHtmlTags(chunkText),
+          ...(kb ? { reply_markup: stripKeyboardStyles(kb) } : {}),
         });
-        if (r3.ok) return { sent: true, mode: "plain_text" };
-        return { sent: false, error: `Telegram HTTP ${r3.status}` };
+        if (r3.ok) {
+          lastMode = "plain_text";
+          continue;
+        }
+        return { sent: false, chunksSent: i, error: `Telegram HTTP ${r3.status}` };
       }
-      return { sent: false, error: `Telegram HTTP ${r2.status}` };
+
+      return { sent: false, chunksSent: i, error: `Telegram HTTP ${r1.status}` };
     }
 
-    // Attempt 3: HTML-only 400 -> plain text
-    if (r1.status === 400) {
-      const r3 = await post({
-        chat_id: params.chatId,
-        text: stripHtmlTags(params.html),
-        ...(params.inlineKeyboard
-          ? { reply_markup: stripKeyboardStyles(params.inlineKeyboard) }
-          : {}),
-      });
-      if (r3.ok) return { sent: true, mode: "plain_text" };
-      return { sent: false, error: `Telegram HTTP ${r3.status}` };
-    }
-
-    return { sent: false, error: `Telegram HTTP ${r1.status}` };
+    return { sent: true, mode: lastMode, chunksSent: chunks.length };
   } catch (err) {
     return { sent: false, error: err instanceof Error ? err.message : String(err) };
   }

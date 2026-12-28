@@ -13,7 +13,14 @@
 import fs from "fs";
 import path from "path";
 import crypto from "crypto";
-import { db } from "./firestore.js";
+import {
+  db,
+  FIRESTORE_READ_CACHE_TTL_MS,
+  isFirestoreCircuitBreakerOpen,
+  resetFirestoreCircuitBreaker,
+  shouldSkipFirestoreGlobal,
+  tripFirestoreCircuitBreaker,
+} from "./firestore.js";
 import { config } from "../config/env.js";
 import {
   DEFAULT_CRON_TIMEZONE,
@@ -173,23 +180,23 @@ export interface UpdateCronJobInput {
 
 const FIRESTORE_COLLECTION = "fabric_crons";
 const DEFAULT_FIRESTORE_TIMEOUT_MS = 8000;
-let firestoreCooldownUntil = 0;
+
+let cronFirestoreSnapshotCache: { docs: CronJobRecord[]; expiresAt: number } | null = null;
+
+export function invalidateCronReadCache(): void {
+  cronFirestoreSnapshotCache = null;
+}
+
+function shouldSkipFirestore(options?: CronStoreOptions): boolean {
+  return shouldSkipFirestoreGlobal(options?.skipFirestore);
+}
 
 function isFirestoreInCooldown(): boolean {
-  return Date.now() < firestoreCooldownUntil;
+  return isFirestoreCircuitBreakerOpen();
 }
 
 function noteFirestoreFailure(err: any): void {
-  const msg = String(err?.message || err || "").toLowerCase();
-  if (
-    msg.includes("timed out") ||
-    msg.includes("proxy") ||
-    msg.includes("unavailable") ||
-    msg.includes("econnrefused") ||
-    msg.includes("network")
-  ) {
-    firestoreCooldownUntil = Date.now() + 15_000;
-  }
+  tripFirestoreCircuitBreaker(err);
 }
 
 const DEFAULT_CRONS_DIR = process.env.VERCEL
@@ -345,32 +352,45 @@ async function fetchAllMergedJobs(options?: CronStoreOptions): Promise<CronJobRe
   const byId = new Map<string, CronJobRecord>();
   let firestoreFailed = false;
 
-  if (!options?.skipFirestore && db && !isFirestoreInCooldown()) {
-    for (let attempt = 1; attempt <= 2; attempt++) {
-      try {
-        const snap = await withTimeout(
-          db.collection(FIRESTORE_COLLECTION).get(),
-          timeoutMs,
-          "Firestore cron fetch"
-        );
-        firestoreCooldownUntil = 0;
-        firestoreFailed = false;
-        snap.forEach((doc) => {
-          const data = doc.data() as CronJobRecord;
-          if (data && data.id) {
-            byId.set(data.id, data);
+  if (!shouldSkipFirestore(options) && db) {
+    const cached = cronFirestoreSnapshotCache;
+    if (cached && cached.expiresAt > Date.now()) {
+      for (const doc of cached.docs) {
+        if (doc && doc.id) byId.set(doc.id, doc);
+      }
+    } else {
+      for (let attempt = 1; attempt <= 2; attempt++) {
+        try {
+          const snap = await withTimeout(
+            db.collection(FIRESTORE_COLLECTION).get(),
+            timeoutMs,
+            "Firestore cron fetch"
+          );
+          resetFirestoreCircuitBreaker();
+          firestoreFailed = false;
+          const fetched: CronJobRecord[] = [];
+          snap.forEach((doc) => {
+            const data = doc.data() as CronJobRecord;
+            if (data && data.id) {
+              byId.set(data.id, data);
+              fetched.push(data);
+            }
+          });
+          cronFirestoreSnapshotCache = {
+            docs: fetched,
+            expiresAt: Date.now() + FIRESTORE_READ_CACHE_TTL_MS,
+          };
+          break;
+        } catch (err: any) {
+          const msg = String(err?.message || err || "").toLowerCase();
+          const isTimeout = msg.includes("timed out");
+          if (attempt === 1 && isTimeout) {
+            continue;
           }
-        });
-        break;
-      } catch (err: any) {
-        const msg = String(err?.message || err || "").toLowerCase();
-        const isTimeout = msg.includes("timed out");
-        if (attempt === 1 && isTimeout) {
-          continue;
+          firestoreFailed = true;
+          noteFirestoreFailure(err);
+          console.warn("[CronStore] Firestore fetch warning, using local store:", err?.message);
         }
-        firestoreFailed = true;
-        noteFirestoreFailure(err);
-        console.warn("[CronStore] Firestore fetch warning, using local store:", err?.message);
       }
     }
   }
@@ -402,7 +422,7 @@ async function fetchAllMergedJobs(options?: CronStoreOptions): Promise<CronJobRe
         byId.set(def.id, def);
         local.push(def);
         seededAny = true;
-        if (!options?.skipFirestore && db && !isFirestoreInCooldown()) {
+        if (!shouldSkipFirestore(options) && db) {
           withTimeout(
             db.collection(FIRESTORE_COLLECTION).doc(def.id).set(def),
             timeoutMs,
@@ -430,15 +450,16 @@ async function persistJobRecord(job: CronJobRecord, options?: CronStoreOptions):
     local.push(job);
   }
   await saveLocalCronJobs(local, options);
+  invalidateCronReadCache();
 
-  if (!options?.skipFirestore && db && !isFirestoreInCooldown()) {
+  if (!shouldSkipFirestore(options) && db) {
     try {
       await withTimeout(
         db.collection(FIRESTORE_COLLECTION).doc(job.id).set(job),
         timeoutMs,
         "Firestore save cron"
       );
-      firestoreCooldownUntil = 0;
+      resetFirestoreCircuitBreaker();
     } catch (err: any) {
       noteFirestoreFailure(err);
       console.warn("[CronStore] Firestore save warning:", err?.message);
@@ -1057,15 +1078,16 @@ export async function deleteCronJob(
     const local = await loadLocalCronJobs(options);
     const remaining = local.filter((j) => j.id !== existing.id);
     await saveLocalCronJobs(remaining, options);
+    invalidateCronReadCache();
 
-    if (!options?.skipFirestore && db && !isFirestoreInCooldown()) {
+    if (!shouldSkipFirestore(options) && db) {
       try {
         await withTimeout(
           db.collection(FIRESTORE_COLLECTION).doc(existing.id).delete(),
           timeoutMs,
           "Firestore delete cron"
         );
-        firestoreCooldownUntil = 0;
+        resetFirestoreCircuitBreaker();
       } catch (err: any) {
         noteFirestoreFailure(err);
         console.warn("[CronStore] Firestore hard delete warning:", err?.message);

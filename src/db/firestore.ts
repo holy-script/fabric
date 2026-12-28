@@ -52,6 +52,90 @@ export const settingsCollection = db.collection("settings");
 export const graphsCollection = db.collection("graphs");
 export const biometricsCollection = db.collection("biometrics");
 
+// ---------------------------------------------------------------------------
+// Firestore Quota Guardrails: Circuit Breaker & Short TTL Read Cache
+// ---------------------------------------------------------------------------
+export const FIRESTORE_READ_CACHE_TTL_MS = 45_000;
+export const FIRESTORE_QUOTA_COOLDOWN_MS = 5 * 60_000;
+export const FIRESTORE_TRANSIENT_COOLDOWN_MS = 15_000;
+
+let firestoreBreakerOpenUntil = 0;
+let firestoreBreakerReason: string | null = null;
+
+export function isFirestoreQuotaExhausted(err: unknown): boolean {
+  if (!err) return false;
+  const anyErr = err as { code?: number | string; message?: string; details?: string };
+  if (anyErr.code === 8 || anyErr.code === "8" || anyErr.code === "resource-exhausted") {
+    return true;
+  }
+  const msg = `${anyErr.message ?? ""} ${anyErr.details ?? ""} ${String(err)}`.toLowerCase();
+  return (
+    msg.includes("resource_exhausted") ||
+    msg.includes("resource exhausted") ||
+    msg.includes("quota exceeded") ||
+    msg.includes("daily quota")
+  );
+}
+
+export function tripFirestoreCircuitBreaker(err: unknown, overrideCooldownMs?: number): void {
+  const isQuota = isFirestoreQuotaExhausted(err);
+  const msg = String((err as any)?.message || err || "").toLowerCase();
+  const isTransient =
+    msg.includes("timed out") ||
+    msg.includes("proxy") ||
+    msg.includes("unavailable") ||
+    msg.includes("econnrefused") ||
+    msg.includes("network");
+
+  if (!isQuota && !isTransient && overrideCooldownMs === undefined) return;
+
+  const cooldownMs =
+    overrideCooldownMs ?? (isQuota ? FIRESTORE_QUOTA_COOLDOWN_MS : FIRESTORE_TRANSIENT_COOLDOWN_MS);
+  firestoreBreakerOpenUntil = Math.max(firestoreBreakerOpenUntil, Date.now() + cooldownMs);
+  firestoreBreakerReason = isQuota
+    ? "RESOURCE_EXHAUSTED"
+    : String((err as any)?.message || "transient_error").slice(0, 120);
+}
+
+export function isFirestoreCircuitBreakerOpen(): boolean {
+  return Date.now() < firestoreBreakerOpenUntil;
+}
+
+export function resetFirestoreCircuitBreaker(): void {
+  firestoreBreakerOpenUntil = 0;
+  firestoreBreakerReason = null;
+}
+
+export function getFirestoreCircuitBreakerStatus(): {
+  open: boolean;
+  openUntil: number;
+  reason: string | null;
+} {
+  return {
+    open: isFirestoreCircuitBreakerOpen(),
+    openUntil: firestoreBreakerOpenUntil,
+    reason: isFirestoreCircuitBreakerOpen() ? firestoreBreakerReason : null,
+  };
+}
+
+export function shouldSkipFirestoreGlobal(explicitSkip?: boolean): boolean {
+  return Boolean(
+    explicitSkip ||
+      process.env.FABRIC_SKIP_FIRESTORE === "1" ||
+      isFirestoreCircuitBreakerOpen()
+  );
+}
+
+const userStateCache = new Map<string, { value: UserState; expiresAt: number }>();
+
+export function invalidateUserStateCache(userId?: string): void {
+  if (userId) {
+    userStateCache.delete(userId);
+  } else {
+    userStateCache.clear();
+  }
+}
+
 export async function setVaultChannelId(channelId: string, userId: string = "1131646846"): Promise<void> {
   try {
     await Promise.all([
@@ -478,12 +562,31 @@ export async function clearSession(userId: string): Promise<void> {
   await sessionsCollection.doc(userId).delete();
 }
 
-// Helper: Get or create User State
-export async function getUserState(userId: string): Promise<UserState> {
-  const doc = await userStatesCollection.doc(userId).get();
+// Helper: Get or create User State (45s TTL cache + quota circuit breaker)
+export async function getUserState(
+  userId: string,
+  options?: { forceRefresh?: boolean }
+): Promise<UserState> {
+  if (!options?.forceRefresh) {
+    const cached = userStateCache.get(userId);
+    if (cached && cached.expiresAt > Date.now()) {
+      return cached.value;
+    }
+  }
+
+  let doc: FirebaseFirestore.DocumentSnapshot;
+  try {
+    doc = await userStatesCollection.doc(userId).get();
+  } catch (err) {
+    tripFirestoreCircuitBreaker(err);
+    const stale = userStateCache.get(userId);
+    if (stale) return stale.value;
+    throw err;
+  }
+
   if (doc.exists) {
     const data = doc.data()!;
-    return {
+    const result: UserState = {
       userId,
       totalFocusHours: data.totalFocusHours || 0,
       totalFactsAcquired: data.totalFactsAcquired || 0,
@@ -510,6 +613,11 @@ export async function getUserState(userId: string): Promise<UserState> {
       ...(data.lastHumanSignalAt ? { lastHumanSignalAt: String(data.lastHumanSignalAt) } : {}),
       ...(data.busyUntil ? { busyUntil: String(data.busyUntil) } : {}),
     };
+    userStateCache.set(userId, {
+      value: result,
+      expiresAt: Date.now() + FIRESTORE_READ_CACHE_TTL_MS,
+    });
+    return result;
   }
 
   const defaultState: UserState = {
@@ -536,9 +644,18 @@ export async function getUserState(userId: string): Promise<UserState> {
     updatedAt: new Date(),
   };
 
-  await userStatesCollection.doc(userId).set({
-    ...defaultState,
-    updatedAt: admin.firestore.FieldValue.serverTimestamp(),
+  try {
+    await userStatesCollection.doc(userId).set({
+      ...defaultState,
+      updatedAt: admin.firestore.FieldValue.serverTimestamp(),
+    });
+  } catch (err) {
+    tripFirestoreCircuitBreaker(err);
+  }
+
+  userStateCache.set(userId, {
+    value: defaultState,
+    expiresAt: Date.now() + FIRESTORE_READ_CACHE_TTL_MS,
   });
 
   return defaultState;
@@ -577,6 +694,7 @@ async function updateUserStateOnTrade(
     },
     { merge: true }
   );
+  invalidateUserStateCache(userId);
 
   // Forward trade telemetry + human signal to Cloud Brain (non-blocking)
   import("../services/cloud-bridge.js")

@@ -13,7 +13,12 @@
 
 import fs from "fs";
 import path from "path";
-import { db } from "./firestore.js";
+import {
+  db,
+  FIRESTORE_READ_CACHE_TTL_MS,
+  shouldSkipFirestoreGlobal,
+  tripFirestoreCircuitBreaker,
+} from "./firestore.js";
 import { isNotionConfigured } from "../notion/client.js";
 import { exportMemoryToNotion } from "../notion/exporter.js";
 import { syncConstitutionToCloudBrain } from "../services/cloud-bridge.js";
@@ -81,8 +86,14 @@ function resolveMemoryFilePath(options?: MemoryStoreOptions): string {
   return LOCAL_MEMORY_FILE;
 }
 
+const memoryReadCache = new Map<string, { docs: MemoryRecord[]; expiresAt: number }>();
+
+export function invalidateMemoryReadCache(): void {
+  memoryReadCache.clear();
+}
+
 function shouldSkipFirestore(options?: MemoryStoreOptions): boolean {
-  return Boolean(options?.skipFirestore || process.env.FABRIC_SKIP_FIRESTORE === "1");
+  return shouldSkipFirestoreGlobal(options?.skipFirestore);
 }
 
 function ensureLocalDirExists(targetFile: string): void {
@@ -220,6 +231,7 @@ export async function writeMemoryRecord(
         });
       }
     } catch (err: any) {
+      tripFirestoreCircuitBreaker(err);
       console.warn("[MemoryStore] Firestore query warning during upsert:", err?.message);
     }
   }
@@ -262,6 +274,7 @@ export async function writeMemoryRecord(
         await batch.commit();
       }
     } catch (err: any) {
+      tripFirestoreCircuitBreaker(err);
       console.warn("[MemoryStore] Firestore batch update warning:", err?.message);
     }
   }
@@ -309,12 +322,14 @@ export async function writeMemoryRecord(
   // 5. Persist locally
   localRecords.push(newRecord);
   await saveLocalMemories(localRecords, options);
+  invalidateMemoryReadCache();
 
   // 6. Persist to Firestore
   if (db && !shouldSkipFirestore(options)) {
     try {
       await db.collection(FIRESTORE_COLLECTION).doc(newRecord.id).set(newRecord);
     } catch (err: any) {
+      tripFirestoreCircuitBreaker(err);
       console.warn("[MemoryStore] Firestore save failed for memory record:", err?.message);
     }
   }
@@ -371,6 +386,7 @@ export async function deleteMemoryRecord(
     });
   }
   await saveLocalMemories(localRecords, options);
+  invalidateMemoryReadCache();
 
   // 2. Firestore records update
   if (db && !shouldSkipFirestore(options)) {
@@ -398,6 +414,7 @@ export async function deleteMemoryRecord(
         await batch.commit();
       }
     } catch (err: any) {
+      tripFirestoreCircuitBreaker(err);
       console.warn("[MemoryStore] Firestore delete error:", err?.message);
     }
   }
@@ -422,32 +439,43 @@ export async function readMemoryRecords(
 
   let records: MemoryRecord[] = [];
 
-  // Try fetching from Firestore first
+  // Try fetching from Firestore first (with 45s TTL cache + quota circuit breaker)
   if (db && !shouldSkipFirestore(options)) {
-    try {
-      let queryRef: FirebaseFirestore.Query = db.collection(FIRESTORE_COLLECTION);
-      if (!includeSuperseded) {
-        queryRef = queryRef.where("isSuperseded", "==", false);
-      }
-      if (domain) {
-        queryRef = queryRef.where("domain", "==", domain);
-      }
-      if (targetKey) {
-        queryRef = queryRef.where("key", "==", targetKey);
-      }
-      if (type) {
-        queryRef = queryRef.where("type", "==", type);
-      }
+    const cacheKey = `${includeSuperseded ? "1" : "0"}|${domain ?? ""}|${targetKey ?? ""}|${type ?? ""}|${limit}`;
+    const cached = memoryReadCache.get(cacheKey);
+    if (cached && cached.expiresAt > Date.now()) {
+      records = [...cached.docs];
+    } else {
+      try {
+        let queryRef: FirebaseFirestore.Query = db.collection(FIRESTORE_COLLECTION);
+        if (!includeSuperseded) {
+          queryRef = queryRef.where("isSuperseded", "==", false);
+        }
+        if (domain) {
+          queryRef = queryRef.where("domain", "==", domain);
+        }
+        if (targetKey) {
+          queryRef = queryRef.where("key", "==", targetKey);
+        }
+        if (type) {
+          queryRef = queryRef.where("type", "==", type);
+        }
 
-      const snap = await queryRef.limit(limit * 3).get();
-      if (!snap.empty) {
-        snap.forEach((doc) => {
-          records.push(doc.data() as MemoryRecord);
+        const snap = await queryRef.limit(limit * 3).get();
+        if (!snap.empty) {
+          snap.forEach((doc) => {
+            records.push(doc.data() as MemoryRecord);
+          });
+        }
+        memoryReadCache.set(cacheKey, {
+          docs: [...records],
+          expiresAt: Date.now() + FIRESTORE_READ_CACHE_TTL_MS,
         });
+      } catch (err: any) {
+        tripFirestoreCircuitBreaker(err);
+        console.warn("[MemoryStore] Firestore query failed, falling back to local file:", err?.message);
+        records = [];
       }
-    } catch (err: any) {
-      console.warn("[MemoryStore] Firestore query failed, falling back to local file:", err?.message);
-      records = [];
     }
   }
 

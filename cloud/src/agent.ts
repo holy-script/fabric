@@ -24,7 +24,7 @@ import {
   synthesizeOodaCard,
   type TelegramInlineKeyboard,
 } from "./telegram.js";
-import { synthesizeSpeechCloud } from "./voice.js";
+import { synthesizeIntelligentSpokenScript, synthesizeSpeechCloud } from "./voice.js";
 import {
   CloudflareWorkspaceAdapter,
   isAllowedWorkspacePath,
@@ -64,6 +64,7 @@ export interface FabricBrainEnv extends Cloudflare.Env {
   AI?: { run: (model: string, input: Record<string, unknown>) => Promise<any> };
   GOOGLE_CALENDAR_ICS_URL?: string;
   FABRIC_VERCEL_URL?: string;
+  FABRIC_PUBLIC_URL?: string;
   ENABLE_CRON_WATCHDOG?: string;
   VOICE_BRIEFINGS_ENABLED?: string;
 }
@@ -342,8 +343,12 @@ export class FabricBrainAgent extends Agent<FabricBrainEnv, FabricBrainState> {
     if (!this.isVoiceBriefingsEnabled()) return { sent: false };
     if (!this.env.TELEGRAM_BOT_TOKEN || !this.env.TELEGRAM_USER_ID) return { sent: false };
     try {
+      const refined = await synthesizeIntelligentSpokenScript(spokenText, {
+        geminiApiKey: this.env.GEMINI_API_KEY,
+        model: this.env.FABRIC_GEMINI_MODEL,
+      });
       const tts = await synthesizeSpeechCloud({
-        text: spokenText,
+        text: refined.script,
         env: this.env,
         speaker: "orion",
       });
@@ -401,6 +406,7 @@ export class FabricBrainAgent extends Agent<FabricBrainEnv, FabricBrainState> {
       quests: this.quests.listQuests(20),
       freshSensors: this.graph.getFreshSensors(now),
       quotaSnapshot: this.llmRouter.getQuotaSnapshot(now),
+      publicBaseUrl: this.env.FABRIC_PUBLIC_URL || this.env.FABRIC_VERCEL_URL || "https://fabric-hq.vercel.app",
     });
 
     if (options.dryRun) {
@@ -496,6 +502,7 @@ export class FabricBrainAgent extends Agent<FabricBrainEnv, FabricBrainState> {
       questsById,
       quotaSnapshot,
       idleReason: recentRuns.length === 0 ? idleReason : undefined,
+      publicBaseUrl: this.env.FABRIC_PUBLIC_URL || this.env.FABRIC_VERCEL_URL || "https://fabric-hq.vercel.app",
     });
 
     if (options.dryRun) {

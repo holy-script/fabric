@@ -13,10 +13,11 @@ export interface CloudSpeechResult {
 }
 
 /**
- * Strips HTML tags, Markdown syntax, URLs, code blocks, and excess symbols
- * into clean, conversational spoken prose capped around ~900 chars (~45–60s).
+ * Strips HTML tags, Markdown syntax, URLs, slash commands, UI button boilerplate,
+ * UUIDs/hashes, and excess symbols into natural spoken prose capped cleanly at a
+ * sentence boundary (maxChars = 1400).
  */
-export function prepareSpokenBriefingScript(rawText: string, maxChars = 900): string {
+export function prepareSpokenBriefingScript(rawText: string, maxChars = 1400): string {
   const cleaned = String(rawText || "")
     .replace(/```[\s\S]*?```/g, " Code omitted. ")
     .replace(/<br\s*\/?>/gi, ". ")
@@ -29,17 +30,107 @@ export function prepareSpokenBriefingScript(rawText: string, maxChars = 900): st
     .replace(/&gt;/g, "greater than")
     .replace(/&quot;/g, '"')
     .replace(/&#39;/g, "'")
+    // Strip UUIDs and long hex hashes
+    .replace(/\b[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\b/gi, "")
+    .replace(/\bID:[ \t]*[A-Za-z0-9_-]{6,}\b/gi, "")
+    // Strip slash commands like /quests, /voice
+    .replace(/(^|[\s(])\/[a-z][a-z0-9_-]*/gi, "$1")
+    // Remove button/UI boilerplate sentences (line-bounded so adjacent prose is never swallowed)
+    .replace(/[^.!?\n]*\b(?:tap|use the buttons|click the button|press the button)\b[^.!?\n]*[.!?]?/gi, " ")
     .replace(/[*_~#]+/g, "")
     .replace(/━+/g, "")
     .replace(/[\u{1F300}-\u{1FAFF}\u{2600}-\u{27BF}]/gu, "")
+    .replace(/\s+([.,!?])/g, "$1")
     .replace(/\s+/g, " ")
     .trim();
 
   if (cleaned.length <= maxChars) return cleaned;
   const sliced = cleaned.slice(0, maxChars - 35);
-  const lastPeriod = Math.max(sliced.lastIndexOf("."), sliced.lastIndexOf("!"));
-  const base = lastPeriod > maxChars * 0.5 ? sliced.slice(0, lastPeriod + 1) : sliced.trimEnd() + ".";
-  return `${base} That completes the briefing.`;
+  const lastSentenceEnd = Math.max(
+    sliced.lastIndexOf("."),
+    sliced.lastIndexOf("!"),
+    sliced.lastIndexOf("?")
+  );
+  if (lastSentenceEnd > maxChars * 0.45) {
+    return sliced.slice(0, lastSentenceEnd + 1).trim();
+  }
+  const lastSpace = sliced.lastIndexOf(" ");
+  const safeCut = lastSpace > maxChars * 0.45 ? sliced.slice(0, lastSpace) : sliced;
+  return `${safeCut.trimEnd()}.`;
+}
+
+/**
+ * Uses Gemini (fast 4s timeout) to rewrite a raw report into a calm, intelligent
+ * 45–75 second spoken Digital Twin briefing for Palash. Gracefully falls back to
+ * `prepareSpokenBriefingScript` if the LLM is unavailable or times out.
+ */
+export async function synthesizeIntelligentSpokenScript(
+  rawReport: string,
+  options: {
+    geminiApiKey?: string;
+    model?: string;
+    fetcher?: typeof fetch;
+    maxChars?: number;
+  } = {}
+): Promise<{ script: string; source: "gemini" | "fallback" }> {
+  const maxChars = options.maxChars ?? 1400;
+  const sanitizedInput = prepareSpokenBriefingScript(rawReport, 3500);
+  const apiKey = options.geminiApiKey?.trim();
+  if (!apiKey || !sanitizedInput) {
+    return { script: prepareSpokenBriefingScript(rawReport, maxChars), source: "fallback" };
+  }
+
+  const fetcher = options.fetcher ?? globalThis.fetch;
+  const model = options.model ?? "gemini-3.5-flash-lite";
+  const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(
+    model
+  )}:generateContent?key=${encodeURIComponent(apiKey)}`;
+
+  const prompt = [
+    "You are Palash's calm, intelligent Chief-of-Staff Digital Twin.",
+    "Rewrite the following report into a natural, unhurried 45 to 75 second spoken voice briefing addressed directly to Palash.",
+    "STRICT RULES:",
+    "- Synthesize key takeaways and highlight ONE clear priority for today.",
+    "- Use warm, conversational cadence with natural sentence breaks.",
+    "- STRICTLY OMIT slash commands (like /quests or /voice), UI button instructions (like 'Tap Approve' or 'Use the buttons'), URLs, raw markdown, IDs, code slugs, or robotic list recitation.",
+    "- Return ONLY the plain spoken script, no headings or stage directions.",
+    "",
+    "REPORT:",
+    sanitizedInput,
+  ].join("\n");
+
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 4000);
+
+  try {
+    const resp = await fetcher(endpoint, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        contents: [{ parts: [{ text: prompt }] }],
+        generationConfig: { temperature: 0.5, maxOutputTokens: 350 },
+      }),
+      signal: controller.signal,
+    });
+    if (!resp.ok) {
+      return { script: prepareSpokenBriefingScript(rawReport, maxChars), source: "fallback" };
+    }
+    const data = (await resp.json()) as {
+      candidates?: Array<{ content?: { parts?: Array<{ text?: string }> } }>;
+    };
+    const llmText = data.candidates?.[0]?.content?.parts?.[0]?.text?.trim() || "";
+    if (!llmText) {
+      return { script: prepareSpokenBriefingScript(rawReport, maxChars), source: "fallback" };
+    }
+    return {
+      script: prepareSpokenBriefingScript(llmText, maxChars),
+      source: "gemini",
+    };
+  } catch {
+    return { script: prepareSpokenBriefingScript(rawReport, maxChars), source: "fallback" };
+  } finally {
+    clearTimeout(timer);
+  }
 }
 
 /**

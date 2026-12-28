@@ -310,6 +310,7 @@ export async function aggregateCockpitSnapshot(
     status: 0,
     data: null,
   };
+  const skipFs = process.env.FABRIC_SKIP_FIRESTORE === "1";
 
   const [
     healthRes,
@@ -342,8 +343,8 @@ export async function aggregateCockpitSnapshot(
     cloudConfigured
       ? fetchCloudJson(baseUrl, apiSecret, "/graph/lens?limit=40", { timeoutMs, fetcher })
       : Promise.resolve(emptyRes),
-    withTimeout(listCronJobs({ limit: 15 }), timeoutMs, []),
-    withTimeout(readMemoryRecords({ limit: 12 }), timeoutMs, []),
+    withTimeout(listCronJobs({ limit: 15 }, { skipFirestore: skipFs }), timeoutMs, []),
+    withTimeout(readMemoryRecords({ limit: 12 }, { skipFirestore: skipFs }), timeoutMs, []),
     withTimeout(listSongs(), timeoutMs, []),
     withTimeout(listPlaylists(), timeoutMs, []),
     withTimeout(getRecentPlayback(5), timeoutMs, []),
@@ -726,7 +727,7 @@ export async function getCockpitViewData(
       const errors: string[] = [];
       const [records, betLog] = await Promise.all([
         withTimeout(
-          readMemoryRecords({ domain, limit: 100 }, { skipFirestore: skipFs }),
+          readMemoryRecords({ domain, limit: 50 }, { skipFirestore: skipFs }),
           dbTimeoutMs,
           [],
           (e) => errors.push(e),
