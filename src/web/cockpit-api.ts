@@ -56,6 +56,7 @@ import { setBusyUntil, appendDailyBetLog, parseShorthandOrOverride, recordHumanS
 import { buildTradeFromCheckin } from "../bot/handlers/message.js";
 import { generateSpokenBriefingAudio } from "../services/tts.js";
 import { getQStashConfig, isQStashConfigured } from "../services/crons/qstash.js";
+import { getPortfolioAnalyticsSummary } from "../services/public-analytics.js";
 
 export const UPSTREAM_TIMEOUT_MS = 5000;
 export const DEFAULT_LOCAL_DB_TIMEOUT_MS = 4500;
@@ -669,6 +670,7 @@ export async function getCockpitViewData(
         playlists,
         recentPlayback,
         calendar,
+        portfolioAnalytics,
       ] = await Promise.all([
         baseUrl ? fetchCloudJson(baseUrl, apiSecret, "/health", { timeoutMs, fetcher }) : Promise.resolve({ ok: false, status: 0, data: null }),
         baseUrl ? fetchCloudJson(baseUrl, apiSecret, "/logs/recent?limit=15", { timeoutMs, fetcher }) : Promise.resolve({ ok: false, status: 0, data: null }),
@@ -682,6 +684,7 @@ export async function getCockpitViewData(
         withTimeout(listPlaylists(), timeoutMs, []),
         withTimeout(getRecentPlayback(5), timeoutMs, []),
         withTimeout(readCalendarSensor({ fetcher }), timeoutMs, { available: false, payload: [] } as any),
+        withTimeout(getPortfolioAnalyticsSummary(7, { skipFirestore: skipFs }), timeoutMs, null),
       ]);
 
       const tradesList = Array.isArray(recentTrades) ? recentTrades : [];
@@ -789,6 +792,7 @@ export async function getCockpitViewData(
             events: calendarEvents.slice(0, 6),
           },
           sonicMind: sonic,
+          portfolioAnalytics,
           stream: stream.slice(0, 20),
         },
       };

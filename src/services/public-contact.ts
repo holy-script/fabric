@@ -19,6 +19,12 @@ export interface PublicAvailabilityResult {
   timezone: string;
 }
 
+export interface PublicContactSessionContext {
+  refTag?: string;
+  dwellSeconds?: number;
+  pathHistory?: string[];
+}
+
 export interface PublicContactInput {
   name?: unknown;
   contact?: unknown;
@@ -26,6 +32,7 @@ export interface PublicContactInput {
   message?: unknown;
   website?: unknown;
   dryRun?: unknown;
+  sessionContext?: unknown;
 }
 
 export interface PublicContactResponse {
@@ -68,8 +75,24 @@ export function resetInMemoryRateLimits(): void {
   inMemoryRateLimits.clear();
 }
 
+function parseEnvAllowedOrigins(rawEnv?: string): Set<string> {
+  const result = new Set<string>();
+  const source = rawEnv ?? process.env.PORTFOLIO_ALLOWED_ORIGINS ?? "";
+  if (!source.trim()) return result;
+
+  for (const part of source.split(",")) {
+    const cleaned = part.trim().replace(/\/+$/, "");
+    if (!cleaned) continue;
+    if (cleaned.startsWith("https://") || LOCALHOST_ORIGIN_RE.test(cleaned)) {
+      result.add(cleaned);
+    }
+  }
+  return result;
+}
+
 export function resolveAllowedOrigin(
-  originHeader?: string | string[] | null
+  originHeader?: string | string[] | null,
+  extraAllowedOriginsEnv?: string
 ): string | null {
   const raw = Array.isArray(originHeader) ? originHeader[0] : originHeader;
   if (!raw || typeof raw !== "string") return null;
@@ -77,6 +100,11 @@ export function resolveAllowedOrigin(
   if (!trimmed) return null;
 
   if (ALLOWED_HTTPS_ORIGINS.has(trimmed)) {
+    return trimmed;
+  }
+
+  const envOrigins = parseEnvAllowedOrigins(extraAllowedOriginsEnv);
+  if (envOrigins.has(trimmed)) {
     return trimmed;
   }
 
@@ -135,7 +163,7 @@ function parseTimeToMinutes(hhmm: string): number | null {
   return hours * 60 + minutes;
 }
 
-function getLocalClock(
+export function getLocalClock(
   now: Date,
   timezone: string
 ): { hour: number; minute: number; formatted: string } {
@@ -161,7 +189,7 @@ function getLocalClock(
   };
 }
 
-function isWithinQuietHours(
+export function isWithinQuietHours(
   currentMinutes: number,
   quietHours: string
 ): boolean {
@@ -280,7 +308,7 @@ async function checkFirestoreOrMemoryRateLimit(
   return checkInMemoryRateLimit(ipKey, nowMs);
 }
 
-async function defaultSendTelegram(payload: {
+export async function defaultSendTelegram(payload: {
   botToken: string;
   chatId: string;
   text: string;
@@ -299,6 +327,57 @@ async function defaultSendTelegram(payload: {
     }
   );
   return res.ok;
+}
+
+export function sanitizeSessionContext(
+  raw: unknown
+): PublicContactSessionContext | null {
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) {
+    return null;
+  }
+  const obj = raw as Record<string, unknown>;
+  const out: PublicContactSessionContext = {};
+
+  if (typeof obj.refTag === "string") {
+    const cleaned = obj.refTag
+      .trim()
+      .replace(/[^\w.\-:/]/g, "")
+      .slice(0, 48);
+    if (cleaned) out.refTag = cleaned;
+  }
+
+  if (typeof obj.dwellSeconds === "number" && Number.isFinite(obj.dwellSeconds)) {
+    const secs = Math.floor(Math.max(0, Math.min(86400, obj.dwellSeconds)));
+    out.dwellSeconds = secs;
+  }
+
+  if (Array.isArray(obj.pathHistory)) {
+    const paths: string[] = [];
+    for (const p of obj.pathHistory.slice(0, 5)) {
+      if (typeof p !== "string") continue;
+      const cleaned = p
+        .trim()
+        .replace(/[^\w.\-/:]/g, "")
+        .slice(0, 80);
+      if (cleaned) paths.push(cleaned.startsWith("/") ? cleaned : `/${cleaned}`);
+    }
+    if (paths.length > 0) out.pathHistory = paths;
+  }
+
+  return Object.keys(out).length > 0 ? out : null;
+}
+
+export function formatSessionContextLine(
+  ctx: PublicContactSessionContext | null
+): string | null {
+  if (!ctx) return null;
+  const parts: string[] = [];
+  if (ctx.refTag) parts.push(`ref=${ctx.refTag}`);
+  if (typeof ctx.dwellSeconds === "number") parts.push(`${ctx.dwellSeconds}s`);
+  if (ctx.pathHistory && ctx.pathHistory.length > 0) {
+    parts.push(ctx.pathHistory.join(" -> "));
+  }
+  return parts.length > 0 ? parts.join(" · ") : null;
 }
 
 export async function handlePublicContactSubmission(
@@ -410,16 +489,22 @@ export async function handlePublicContactSubmission(
   }
 
   const availability = computePublicAvailability(now, quietHours, timezone);
-  const text = [
+  const contextLine = formatSessionContextLine(
+    sanitizeSessionContext(input.sessionContext)
+  );
+  const textLines = [
     `📬 <b>Portfolio Live Ping</b>`,
     ``,
     `<b>Topic:</b> ${escapeHtml(topic)}`,
     `<b>From:</b> ${escapeHtml(name)}`,
     `<b>Contact:</b> ${escapeHtml(contact)}`,
     `<b>Time:</b> ${escapeHtml(availability.istTime)}`,
-    ``,
-    escapeHtml(message),
-  ].join("\n");
+  ];
+  if (contextLine) {
+    textLines.push(`<b>Context:</b> ${escapeHtml(contextLine)}`);
+  }
+  textLines.push(``, escapeHtml(message));
+  const text = textLines.join("\n");
 
   const sendFn = deps.sendTelegram ?? defaultSendTelegram;
   let delivered = false;
@@ -500,7 +585,7 @@ async function readJsonBody(req: IncomingMessage): Promise<{ ok: true; data: unk
   });
 }
 
-function extractClientIp(
+export function extractClientIp(
   req: IncomingMessage & {
     headers: Record<string, string | string[] | undefined>;
   }

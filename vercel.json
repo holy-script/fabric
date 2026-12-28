@@ -18,6 +18,7 @@
     { "source": "/oauth/authorize", "destination": "/api/mcp?action=authorize" },
     { "source": "/api/public/availability", "destination": "/api/webhook?type=public_availability" },
     { "source": "/api/public/contact", "destination": "/api/webhook?type=public_contact" },
+    { "source": "/api/public/event", "destination": "/api/webhook?type=public_event" },
     { "source": "/api/antigravity", "destination": "/api/subsystems" },
     { "source": "/api/music/sync", "destination": "/api/music" },
     { "source": "/api/crons", "destination": "/api/webhook?type=crons" },

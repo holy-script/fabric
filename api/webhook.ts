@@ -14,6 +14,7 @@ import {
   publicAvailabilityHandler,
   publicContactHandler,
 } from "../src/services/public-contact.js";
+import { publicAnalyticsEventHandler } from "../src/services/public-analytics.js";
 
 const bot = createBot();
 const handleUpdate = webhookCallback(bot, "http");
@@ -39,6 +40,13 @@ export default async function handler(
     url.pathname === "/api/public/contact"
   ) {
     return publicContactHandler(req, res);
+  }
+
+  if (
+    routeType === "public_event" ||
+    url.pathname === "/api/public/event"
+  ) {
+    return publicAnalyticsEventHandler(req, res);
   }
 
   // Ingress routing: check /crons management CRUD BEFORE /cron runner

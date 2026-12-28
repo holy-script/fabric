@@ -536,6 +536,44 @@ export const CONSOLE_CLIENT_JS = `
       lines.push('<div class="list-item"><div class="between"><strong>' + esc(ev.title) + '</strong><span class="chip peri">EVENT</span></div><span style="font-size:12px;color:var(--muted);">' + esc(ev.startTime || '') + '</span></div>');
     });
     mcEl.innerHTML = lines.length ? lines.join('') : '<div style="color:var(--muted);">No recent tracks or calendar blocks.</div>';
+
+    renderPortfolioTelemetry(d.portfolioAnalytics);
+  }
+
+  function renderPortfolioTelemetry(pa) {
+    var body = document.getElementById('portfolioTelemetryBody');
+    var badge = document.getElementById('portfolioTelemetryBadge');
+    if (!body) return;
+    if (!pa || !pa.configured) {
+      if (badge) badge.textContent = 'Private · Standby';
+      body.innerHTML = '<div style="color:var(--muted);font-size:13px;">Portfolio telemetry waiting for Firestore rollup data.</div>';
+      return;
+    }
+    var r7 = pa.rolling7d || {};
+    var r30 = pa.rolling30d || {};
+    var lt = pa.lifetime || {};
+    if (badge) badge.textContent = '7d: ' + (r7.pageViews || 0) + ' · 30d: ' + (r30.pageViews || 0);
+    function fmtList(items) {
+      if (!items || !items.length) return '<span style="color:var(--muted);">—</span>';
+      return items.slice(0, 4).map(function(x) {
+        return '<span class="chip" style="margin:2px 4px 2px 0;">' + esc(x.key) + ' (' + x.count + ')</span>';
+      }).join('');
+    }
+    var f = r7.scrollDepthFunnel || {};
+    body.innerHTML = [
+      '<div class="grid-4" style="gap:8px;">',
+      '  <div class="list-item"><div class="kicker">7d Views / Uniques</div><strong style="font-size:18px;">' + (r7.pageViews || 0) + ' / ' + (r7.uniques || 0) + '</strong></div>',
+      '  <div class="list-item"><div class="kicker">30d Views / Uniques</div><strong style="font-size:18px;">' + (r30.pageViews || 0) + ' / ' + (r30.uniques || 0) + '</strong></div>',
+      '  <div class="list-item"><div class="kicker">Lifetime Views</div><strong style="font-size:18px;">' + (lt.pageViews || 0) + '</strong></div>',
+      '  <div class="list-item"><div class="kicker">Avg Dwell (7d)</div><strong style="font-size:18px;">' + (r7.avgDwellSeconds || 0) + 's</strong></div>',
+      '</div>',
+      '<div class="grid-2" style="gap:8px;">',
+      '  <div class="list-item"><div class="kicker">Top Pages (7d)</div><div style="margin-top:4px;">' + fmtList(r7.topPages) + '</div></div>',
+      '  <div class="list-item"><div class="kicker">Countries &amp; Cities (7d)</div><div style="margin-top:4px;">' + fmtList((r7.topCountries || []).concat(r7.topCities || [])) + '</div></div>',
+      '  <div class="list-item"><div class="kicker">Referrers &amp; ?ref= (7d)</div><div style="margin-top:4px;">' + fmtList((r7.topReferrers || []).concat(r7.refBreakdown || [])) + '</div></div>',
+      '  <div class="list-item"><div class="kicker">Top Intents &amp; Scroll Funnel (7d)</div><div style="margin-top:4px;">' + fmtList(r7.topIntentClicks) + '<div style="font-size:11px;color:var(--muted);margin-top:4px;">Scroll: 25%:' + (f['25'] || 0) + ' · 50%:' + (f['50'] || 0) + ' · 75%:' + (f['75'] || 0) + ' · 100%:' + (f['100'] || 0) + '</div></div></div>',
+      '</div>',
+    ].join('');
   }
 
   var editorMode = 'preview';

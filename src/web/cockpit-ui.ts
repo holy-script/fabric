@@ -349,6 +349,19 @@ export function renderMissionControlHtml(): string {
             <div id="overviewMusicCal" class="stack" style="gap:10px;">Loading…</div>
           </div>
         </div>
+
+        ${DIVIDER_HTML}
+
+        <div id="portfolioTelemetryCard" class="card card-accent-top">
+          ${CORNER_SVG("tr")}
+          <div class="card-title">
+            <div class="card-title-left">${MEDALLION("motif-compass", "Portfolio Telemetry", "sm")}<h3>Portfolio Telemetry</h3><button type="button" class="help-btn" data-help="Private visitor telemetry from holy-script.github.io (Firestore daily rollups, zero raw IPs, bot-filtered).">?</button></div>
+            <span id="portfolioTelemetryBadge" class="chip peri">Private · 7d / 30d</span>
+          </div>
+          <div id="portfolioTelemetryBody" class="stack" style="gap:10px;">
+            <div style="color:var(--muted);">Loading portfolio telemetry…</div>
+          </div>
+        </div>
       </section>
 
       <!-- 2. DIGITAL TWIN -->
