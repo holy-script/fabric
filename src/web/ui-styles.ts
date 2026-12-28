@@ -1091,6 +1091,51 @@ export const SUNDAY_STUDIO_CSS = `
   .md-rendered table { width: 100%; border-collapse: collapse; margin: 10px 0; font-size: 12.5px; }
   .md-rendered th, .md-rendered td { border: 1px solid var(--border); padding: 6px 10px; text-align: left; }
   .md-rendered th { background: var(--surface-2); color: var(--text); font-weight: 600; }
+  .md-rendered .mermaid {
+    margin: 12px 0;
+    padding: 14px 12px;
+    border-radius: 8px;
+    border: 1px solid var(--border);
+    background: var(--surface-2);
+    text-align: center;
+    overflow-x: auto;
+  }
+  .md-rendered .mermaid svg { max-width: 100%; height: auto; }
+  .fm-section {
+    border: 1px solid var(--border);
+    border-left: 3px solid var(--gold);
+    border-radius: var(--radius-sm);
+    background: var(--bg);
+    padding: 12px 14px;
+  }
+  .fm-section h4 {
+    font-family: var(--font-display);
+    font-size: 20px;
+    margin: 0 0 6px;
+    color: var(--text);
+  }
+  .ops-ig-cmd {
+    font-family: var(--font-mono);
+    font-size: 11.5px;
+    background: var(--bg);
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    padding: 8px 10px;
+    word-break: break-all;
+    color: var(--text);
+  }
+  details.ops-ig-fallback {
+    border: 1px solid var(--border);
+    border-radius: var(--radius-sm);
+    padding: 8px 12px;
+    background: var(--bg);
+  }
+  details.ops-ig-fallback summary {
+    cursor: pointer;
+    font-size: 12px;
+    font-weight: 500;
+    color: var(--muted);
+  }
 
   /* ── Segmented Toggle & Split Editor ── */
   .seg-toggle {

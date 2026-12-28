@@ -1,4 +1,6 @@
 import { describe, expect, test } from "bun:test";
+import fs from "fs";
+import path from "path";
 import {
   parseInstagramExport,
   normalizeInstagramReelUrl,
@@ -13,6 +15,8 @@ import {
   summarizeTrades,
   executeCockpitAction,
 } from "../src/web/cockpit-api.js";
+import { renderMissionControlHtml } from "../src/web/cockpit-ui.js";
+import { syncQStashWakeup } from "../src/services/crons/qstash.js";
 import { CONSOLE_CLIENT_JS } from "../src/web/ui-script.js";
 
 describe("Fabric HQ Upgrades — Unit & Integration Tests", () => {
@@ -125,5 +129,53 @@ describe("Fabric HQ Upgrades — Unit & Integration Tests", () => {
     expect(calRes.status).toBe(200);
     expect(calRes.body.ok).toBe(true);
     expect(Array.isArray(calRes.body.blocks)).toBe(true);
+  });
+
+  test("vercel.json sets functions['api/*.ts'].maxDuration = 60", () => {
+    const raw = fs.readFileSync(path.resolve(process.cwd(), "vercel.json"), "utf-8");
+    const cfg = JSON.parse(raw);
+    expect(cfg.functions?.["api/*.ts"]?.maxDuration).toBe(60);
+  });
+
+  test("syncQStashWakeup aborts cleanly on hung fetch timeout and returns error", async () => {
+    const hungFetch = (_url: string | URL | Request, init?: RequestInit) =>
+      new Promise<Response>((_, reject) => {
+        if (init?.signal) {
+          init.signal.addEventListener("abort", () => {
+            reject(new Error("aborted"));
+          });
+        }
+      });
+    const tmpMeta = path.resolve("/tmp", `qstash_timeout_test_${Date.now()}.json`);
+    const res = await syncQStashWakeup(new Date(Date.now() + 60_000).toISOString(), {
+      skipFirestore: true,
+      metaFilePath: tmpMeta,
+      requestTimeoutMs: 60,
+      configOverride: {
+        token: "test_token",
+        url: "https://qstash.example.test",
+        callbackUrl: "https://fabric-hq.vercel.app/api/cron?job=dispatch",
+      },
+      fetcher: hungFetch as typeof fetch,
+    });
+    expect(res.action).toBe("error");
+    expect(String(res.error || "")).toMatch(/timed out|aborted/i);
+    if (fs.existsSync(tmpMeta)) fs.unlinkSync(tmpMeta);
+  });
+
+  test("renderMissionControlHtml includes marked, mermaid, katex, Field Manual, /docs, Hermes explainer, and decluttered Ops IG card", () => {
+    const html = renderMissionControlHtml();
+    expect(html).toContain("marked@12.0.2/marked.min.js");
+    expect(html).toContain("mermaid@10.9.1/dist/mermaid.min.js");
+    expect(html).toContain("katex@0.16.10/dist/katex.min.css");
+    expect(html).toContain("katex@0.16.10/dist/katex.min.js");
+    expect(html).toContain("katex@0.16.10/dist/contrib/auto-render.min.js");
+    expect(html).toContain('id="btnFieldManual"');
+    expect(html).toContain('href="/docs"');
+    expect(html).toContain("Reusable Cloud Brain playbooks curated nightly");
+    expect(html).toContain("Saved Reels Ingestion");
+    expect(html).toContain("Fallback Browser Quick-Import (no Gemini synthesis)");
+    expect(html).not.toContain('data-act="ig_sync_now"');
+    expect(html).not.toContain("Needs Cookie Refresh");
   });
 });

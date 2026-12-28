@@ -89,6 +89,11 @@ const FONT_LINKS = `
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Fira+Code:wght@400;500&family=Instrument+Serif:ital@0;1&family=Space+Grotesk:wght@400;500;600;700&display=swap" rel="stylesheet" />
   <script src="https://telegram.org/js/telegram-web-app.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/marked@12.0.2/marked.min.js"></script>
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/katex@0.16.10/dist/katex.min.css" />
+  <script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.10/dist/katex.min.js"></script>
+  <script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.10/dist/contrib/auto-render.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/mermaid@10.9.1/dist/mermaid.min.js"></script>
   <script defer src="https://cdn.jsdelivr.net/npm/gsap@3.12.5/dist/gsap.min.js"></script>
   <script defer src="https://cdn.jsdelivr.net/npm/gsap@3.12.5/dist/ScrollTrigger.min.js"></script>
 `;
@@ -191,6 +196,12 @@ export function renderMissionControlHtml(): string {
       </nav>
 
       <div class="sidebar-footer">
+        <button id="btnFieldManual" class="btn-sm btn-ghost" style="width:100%; justify-content:flex-start;" type="button">
+          ${ICONS.file}<span>Field Manual</span>
+        </button>
+        <a href="/docs" target="_blank" rel="noopener" class="btn btn-sm btn-ghost" style="width:100%; justify-content:flex-start;">
+          ${ICONS.vault}<span>Architecture Docs (/docs)</span>
+        </a>
         <button id="btnSidebarTour" class="btn-sm btn-ghost" style="width:100%; justify-content:flex-start;" type="button">
           ${ICONS.compass}<span>Studio Tour (15 stops)</span>
         </button>
@@ -448,8 +459,9 @@ export function renderMissionControlHtml(): string {
           </div>
           <div class="card">
             <div class="card-title">
-              <div class="card-title-left">${ICONS.spark}<h3>Hermes Skills &amp; Recent OODA</h3><button type="button" class="help-btn" data-help="Reusable capabilities invoked by your Digital Twin during autonomous runs. Click any skill chip to inspect its purpose and usage.">?</button></div>
+              <div class="card-title-left">${ICONS.spark}<h3>Hermes Skills &amp; Recent OODA</h3><button type="button" class="help-btn" data-help="Reusable Cloud Brain playbooks (/skills/*.md) curated nightly by Dream consolidation: experiment → proven → archived. Click any skill chip to inspect its full Markdown playbook.">?</button></div>
             </div>
+            <div style="font-size:12px; color:var(--muted); margin:-6px 0 10px;">Reusable Cloud Brain playbooks curated nightly (<code>experiment</code> → <code>proven</code> → <code>archived</code>). Click any chip to view its playbook.</div>
             <div id="twinSkills" class="row" style="margin-bottom:12px;"></div>
             <div id="twinLogs" class="stack" style="gap:8px; max-height:280px; overflow-y:auto;">Loading logs…</div>
           </div>
@@ -636,24 +648,37 @@ export function renderMissionControlHtml(): string {
           <div class="stack">
             <div id="opsIgDropCard" class="card">
               <div class="card-title">
-                <div class="card-title-left">${ICONS.refresh}<h3>Instagram Saved Reels Sync</h3></div>
+                <div class="card-title-left">${ICONS.refresh}<h3>Saved Reels Ingestion</h3></div>
+                <span class="chip matcha">Local MacBook</span>
               </div>
-              <div id="opsIgCard" class="stack" style="gap:10px;">Loading…</div>
-              <div id="igDropzone" class="dropzone" style="margin-top:12px;" role="button" tabindex="0">
-                <div style="font-weight:600; font-size:13px;">Drop <code>saved_posts.json</code> here</div>
-                <div style="font-size:11.5px; color:var(--muted); margin-top:4px;">or click to browse · client-side chunked for Vercel safety</div>
-                <input id="igFileInput" type="file" accept=".json,application/json" style="display:none;" />
-              </div>
-              <div id="igImportPanel" style="display:none; margin-top:10px;" class="stack">
-                <div class="between" style="font-size:12px;"><span id="igImportSummary">0 reels ready</span><span id="igImportPct" class="mono">0%</span></div>
-                <div class="meter"><span id="igImportBar" style="width:0%;"></span></div>
-                <div class="row" style="gap:6px;">
-                  <button type="button" id="btnIgImportBatch" class="btn-sm btn-matcha">Import Next Batch (15)</button>
-                  <button type="button" id="btnIgImportAuto" class="btn-sm btn-butter">Auto-Import All</button>
-                  <button type="button" id="btnIgImportClear" class="btn-sm btn-ghost">Clear</button>
+              <div id="opsIgCard" class="stack" style="gap:10px;">
+                <div style="font-size:12.5px; color:var(--muted); line-height:1.55;">
+                  Gemini-digested incremental ingestion runs locally on your MacBook so Vercel never hits cookie blocks or timeouts. Keep <code>.reels_import_checkpoint.json</code> intact and run:
                 </div>
-                <div id="igImportLog" style="font-size:11.5px; color:var(--muted);"></div>
+                <div class="ops-ig-cmd" id="igLocalImportCmd">bun run scripts/import-reels.ts saved_posts.json --batch-size 15 --delay 3000</div>
+                <div class="row" style="gap:6px;">
+                  <button type="button" id="btnCopyIgCmd" class="btn-sm btn-butter">Copy Command</button>
+                  <span style="font-size:11.5px; color:var(--muted);">Tip: add <code>--dry-run</code> first to preview</span>
+                </div>
               </div>
+              <details class="ops-ig-fallback" style="margin-top:12px;">
+                <summary>Fallback Browser Quick-Import (no Gemini synthesis)</summary>
+                <div id="igDropzone" class="dropzone" style="margin-top:10px;" role="button" tabindex="0">
+                  <div style="font-weight:600; font-size:13px;">Drop <code>saved_posts.json</code> here</div>
+                  <div style="font-size:11.5px; color:var(--muted); margin-top:4px;">or click to browse · client-side chunked for Vercel safety</div>
+                  <input id="igFileInput" type="file" accept=".json,application/json" style="display:none;" />
+                </div>
+                <div id="igImportPanel" style="display:none; margin-top:10px;" class="stack">
+                  <div class="between" style="font-size:12px;"><span id="igImportSummary">0 reels ready</span><span id="igImportPct" class="mono">0%</span></div>
+                  <div class="meter"><span id="igImportBar" style="width:0%;"></span></div>
+                  <div class="row" style="gap:6px;">
+                    <button type="button" id="btnIgImportBatch" class="btn-sm btn-matcha">Import Next Batch (15)</button>
+                    <button type="button" id="btnIgImportAuto" class="btn-sm btn-butter">Auto-Import All</button>
+                    <button type="button" id="btnIgImportClear" class="btn-sm btn-ghost">Clear</button>
+                  </div>
+                  <div id="igImportLog" style="font-size:11.5px; color:var(--muted);"></div>
+                </div>
+              </details>
             </div>
             <div id="opsSensorsCard" class="card">
               <div class="card-title">

@@ -89,8 +89,8 @@ function makeMockCloudFetch(captured: Array<{ url: string; method: string; body?
 }
 
 describe("Fabric HQ — E2E Module Tests (Knowledge, Twin, Memory, Ops)", () => {
-  test("Local DB / Firestore timeout is >= 8000ms so Vercel cold starts do not silently return []", () => {
-    expect(DEFAULT_LOCAL_DB_TIMEOUT_MS).toBeGreaterThanOrEqual(8000);
+  test("Local DB / Firestore timeout fails fast at 4500ms to prevent serverless exhaustion", () => {
+    expect(DEFAULT_LOCAL_DB_TIMEOUT_MS).toBe(4500);
   });
 
   test("Knowledge Vault API returns items, total, diagnostics, and biTemporalGraph", async () => {

@@ -39,6 +39,7 @@ export interface QStashSyncOptions {
   fetcher?: typeof fetch;
   configOverride?: Partial<QStashConfig>;
   firestoreTimeoutMs?: number;
+  requestTimeoutMs?: number;
 }
 
 export interface QStashSyncResult {
@@ -59,7 +60,8 @@ export interface QStashSyncResult {
 const META_COLLECTION = "fabric_cron_meta";
 const META_DOC_ID = "qstash_wakeup";
 const MAX_QSTASH_DELAY_MS = 7 * 24 * 60 * 60 * 1000; // 7 days free tier max delay
-const DEFAULT_TIMEOUT_MS = 5000;
+const DEFAULT_TIMEOUT_MS = 4000;
+const DEFAULT_QSTASH_REQUEST_TIMEOUT_MS = 5000;
 let qstashMetaCooldownUntil = 0;
 
 const DEFAULT_META_DIR = process.env.VERCEL
@@ -312,18 +314,47 @@ export function verifyQStashSignature(params: {
   return { valid: false, error: lastError };
 }
 
+async function fetchWithAbortTimeout(
+  fetcher: typeof fetch,
+  url: string,
+  init: RequestInit,
+  timeoutMs: number
+): Promise<Response> {
+  const controller = new AbortController();
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  try {
+    return await Promise.race([
+      fetcher(url, { ...init, signal: controller.signal }),
+      new Promise<never>((_, reject) => {
+        timer = setTimeout(() => {
+          controller.abort();
+          reject(new Error(`QStash request timed out after ${timeoutMs}ms`));
+        }, timeoutMs);
+      }),
+    ]);
+  } finally {
+    if (timer) clearTimeout(timer);
+  }
+}
+
 async function cancelQStashMessage(
   cfg: QStashConfig,
   messageId: string,
-  fetcher: typeof fetch
+  fetcher: typeof fetch,
+  requestTimeoutMs: number = DEFAULT_QSTASH_REQUEST_TIMEOUT_MS
 ): Promise<void> {
   try {
-    await fetcher(`${cfg.url}/v2/messages/${encodeURIComponent(messageId)}`, {
-      method: "DELETE",
-      headers: {
-        Authorization: `Bearer ${cfg.token}`,
+    await fetchWithAbortTimeout(
+      fetcher,
+      `${cfg.url}/v2/messages/${encodeURIComponent(messageId)}`,
+      {
+        method: "DELETE",
+        headers: {
+          Authorization: `Bearer ${cfg.token}`,
+        },
       },
-    });
+      requestTimeoutMs
+    );
   } catch {
     // Best-effort cancellation (message may already be delivered or expired)
   }
@@ -346,13 +377,14 @@ export async function syncQStashWakeup(
   }
 
   const fetcher = options.fetcher || globalThis.fetch;
+  const requestTimeoutMs = options.requestTimeoutMs ?? DEFAULT_QSTASH_REQUEST_TIMEOUT_MS;
   const now = options.now || new Date();
   const nowMs = now.getTime();
   const saved = await loadWakeupState(options);
 
   if (!earliestNextRunAt) {
     if (saved?.messageId) {
-      await cancelQStashMessage(cfg, saved.messageId, fetcher);
+      await cancelQStashMessage(cfg, saved.messageId, fetcher, requestTimeoutMs);
     }
     await saveWakeupState(
       {
@@ -399,7 +431,7 @@ export async function syncQStashWakeup(
 
   // Cancel superseded pending wakeup before publishing the new earliest wakeup
   if (saved?.messageId) {
-    await cancelQStashMessage(cfg, saved.messageId, fetcher);
+    await cancelQStashMessage(cfg, saved.messageId, fetcher, requestTimeoutMs);
   }
 
   try {
@@ -410,16 +442,21 @@ export async function syncQStashWakeup(
       scheduledFor: earliestNextRunAt,
     });
 
-    const resp = await fetcher(publishEndpoint, {
-      method: "POST",
-      headers: {
-        Authorization: `Bearer ${cfg.token}`,
-        "Content-Type": "application/json",
-        "Upstash-Not-Before": String(notBeforeSec),
-        "Upstash-Retries": "3",
+    const resp = await fetchWithAbortTimeout(
+      fetcher,
+      publishEndpoint,
+      {
+        method: "POST",
+        headers: {
+          Authorization: `Bearer ${cfg.token}`,
+          "Content-Type": "application/json",
+          "Upstash-Not-Before": String(notBeforeSec),
+          "Upstash-Retries": "3",
+        },
+        body: bodyStr,
       },
-      body: bodyStr,
-    });
+      requestTimeoutMs
+    );
 
     if (!resp.ok) {
       const errText = await resp.text().catch(() => resp.statusText);

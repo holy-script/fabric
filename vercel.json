@@ -5,7 +5,8 @@
   "cleanUrls": true,
   "functions": {
     "api/*.ts": {
-      "includeFiles": "data/**"
+      "includeFiles": "data/**",
+      "maxDuration": 60
     }
   },
   "rewrites": [

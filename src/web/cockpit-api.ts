@@ -58,7 +58,7 @@ import { generateSpokenBriefingAudio } from "../services/tts.js";
 import { getQStashConfig, isQStashConfigured } from "../services/crons/qstash.js";
 
 export const UPSTREAM_TIMEOUT_MS = 5000;
-export const DEFAULT_LOCAL_DB_TIMEOUT_MS = 8000;
+export const DEFAULT_LOCAL_DB_TIMEOUT_MS = 4500;
 export const DEFAULT_PUBLIC_BASE_URL = "https://fabric-hq.vercel.app";
 const VAULT_TRACKER_FILE = path.resolve(process.cwd(), ".telegram_vault_tracker.json");
 
@@ -1756,46 +1756,76 @@ export async function executeCockpitAction(
 
     // ── Ops & Pipelines ──
     case "cron_create": {
-      const res = await createCronJob(payload as any);
-      return { status: 201, body: { ok: true, ...res } };
+      try {
+        const res = await createCronJob(payload as any);
+        return { status: 201, body: { ok: true, ...res } };
+      } catch (err) {
+        const msg = err instanceof Error ? err.message : String(err);
+        return { status: msg.toLowerCase().includes("timed out") ? 504 : 502, body: { ok: false, error: msg } };
+      }
     }
 
     case "cron_update": {
       const id = String(payload.id || payload.key || "").trim();
       if (!id) return { status: 400, body: { ok: false, error: "Missing cron 'id'" } };
-      const updated = await updateCronJob(id, payload as any);
-      return { status: 200, body: { ok: true, job: updated } };
+      try {
+        const updated = await updateCronJob(id, payload as any);
+        return { status: 200, body: { ok: true, job: updated } };
+      } catch (err) {
+        const msg = err instanceof Error ? err.message : String(err);
+        return { status: msg.toLowerCase().includes("timed out") ? 504 : 502, body: { ok: false, error: msg } };
+      }
     }
 
     case "cron_toggle": {
       const id = String(payload.id || payload.key || "").trim();
       if (!id) return { status: 400, body: { ok: false, error: "Missing cron 'id'" } };
-      const existing = await getCronJob(id);
-      if (!existing) return { status: 404, body: { ok: false, error: "Cron not found" } };
-      const updated = await updateCronJob(existing.id, { enabled: !existing.enabled });
-      return { status: 200, body: { ok: true, job: updated } };
+      try {
+        const existing = await getCronJob(id);
+        if (!existing) return { status: 404, body: { ok: false, error: "Cron not found" } };
+        const updated = await updateCronJob(existing.id, { enabled: !existing.enabled });
+        return { status: 200, body: { ok: true, job: updated } };
+      } catch (err) {
+        const msg = err instanceof Error ? err.message : String(err);
+        return { status: msg.toLowerCase().includes("timed out") ? 504 : 502, body: { ok: false, error: msg } };
+      }
     }
 
     case "cron_snooze": {
       const id = String(payload.id || payload.key || "").trim();
       const duration = String(payload.duration || "+30m");
       if (!id) return { status: 400, body: { ok: false, error: "Missing cron 'id'" } };
-      const res = await snoozeCronJob(id, duration);
-      return { status: 200, body: { ok: true, ...res } };
+      try {
+        const res = await snoozeCronJob(id, duration);
+        return { status: 200, body: { ok: true, ...res } };
+      } catch (err) {
+        const msg = err instanceof Error ? err.message : String(err);
+        return { status: msg.toLowerCase().includes("timed out") ? 504 : 502, body: { ok: false, error: msg } };
+      }
     }
 
     case "cron_trigger": {
       const id = String(payload.id || payload.key || "").trim();
       if (!id) return { status: 400, body: { ok: false, error: "Missing cron 'id'" } };
-      const res = await triggerCronJobNow(id, { dryRun: payload.dryRun === true });
-      return { status: 200, body: { ok: true, result: res } };
+      try {
+        const res = await triggerCronJobNow(id, { dryRun: payload.dryRun === true });
+        return { status: 200, body: { ok: true, result: res } };
+      } catch (err) {
+        const msg = err instanceof Error ? err.message : String(err);
+        return { status: msg.toLowerCase().includes("timed out") ? 504 : 502, body: { ok: false, error: msg } };
+      }
     }
 
     case "cron_delete": {
       const id = String(payload.id || payload.key || "").trim();
       if (!id) return { status: 400, body: { ok: false, error: "Missing cron 'id'" } };
-      const res = await deleteCronJob(id);
-      return { status: 200, body: { ok: true, ...res } };
+      try {
+        const res = await deleteCronJob(id);
+        return { status: 200, body: { ok: true, ...res } };
+      } catch (err) {
+        const msg = err instanceof Error ? err.message : String(err);
+        return { status: msg.toLowerCase().includes("timed out") ? 504 : 502, body: { ok: false, error: msg } };
+      }
     }
 
     case "ig_sync_now": {

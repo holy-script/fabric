@@ -179,7 +179,7 @@ export interface UpdateCronJobInput {
 }
 
 const FIRESTORE_COLLECTION = "fabric_crons";
-const DEFAULT_FIRESTORE_TIMEOUT_MS = 8000;
+const DEFAULT_FIRESTORE_TIMEOUT_MS = 4500;
 
 let cronFirestoreSnapshotCache: { docs: CronJobRecord[]; expiresAt: number } | null = null;
 

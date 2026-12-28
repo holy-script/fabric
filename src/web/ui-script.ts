@@ -21,6 +21,10 @@ export const SIGNIN_CLIENT_JS = `
     root.setAttribute('data-theme', next);
     localStorage.setItem('fabric_hq_theme', next);
     syncThemeBtn();
+    if (window.mermaid && document.querySelector('.mermaid[data-mermaid-src]')) {
+      initMermaidForTheme();
+      hydrateRichMarkdown(document.body);
+    }
   });
 
   // Telegram Mini App auto-auth
@@ -173,6 +177,25 @@ export const CONSOLE_CLIENT_JS = `
   function renderMarkdown(raw) {
     var src = String(raw == null ? '' : raw).replace(/\\r\\n/g, '\\n');
     if (!src.trim()) return '<span style="color:var(--muted);">No content.</span>';
+    var mermaidBlocks = [];
+    src = src.replace(/\`\`\`mermaid\\s*\\n([\\s\\S]*?)\`\`\`/gi, function(_, code) {
+      var idx = mermaidBlocks.length;
+      mermaidBlocks.push(String(code || '').trim());
+      return '\\n@@MERMAIDBLOCK_' + idx + '@@\\n';
+    });
+    function restoreMermaid(html) {
+      return html.replace(/(?:<p>)?@@MERMAIDBLOCK_(\\d+)@@(?:<\\/p>)?/g, function(_, idxStr) {
+        var code = mermaidBlocks[Number(idxStr)] || '';
+        var safe = esc(code);
+        return '<div class="mermaid" data-mermaid-src="' + safe + '">' + safe + '</div>';
+      });
+    }
+    if (window.marked && typeof window.marked.parse === 'function') {
+      try {
+        var parsed = window.marked.parse(src, { breaks: true, gfm: true });
+        return restoreMermaid(String(parsed));
+      } catch (e) {}
+    }
     var codeBlocks = [];
     src = src.replace(/\`\`\`([a-zA-Z0-9_-]*)\\n([\\s\\S]*?)\`\`\`/g, function(_, lang, code) {
       var idx = codeBlocks.length;
@@ -247,7 +270,79 @@ export const CONSOLE_CLIENT_JS = `
     }
     closeLists();
     closeTable();
-    return out.join('');
+    return out.join('').replace(/(?:<p>)?@@MERMAIDBLOCK_(\\d+)@@(?:<\\/p>)?/g, function(_, idxStr) {
+      var code = mermaidBlocks[Number(idxStr)] || '';
+      var safe = esc(code);
+      return '<div class="mermaid" data-mermaid-src="' + safe + '">' + safe + '</div>';
+    });
+  }
+
+  function initMermaidForTheme() {
+    if (!window.mermaid || typeof window.mermaid.initialize !== 'function') return;
+    var isLight = root.getAttribute('data-theme') === 'light';
+    try {
+      window.mermaid.initialize({
+        startOnLoad: false,
+        securityLevel: 'loose',
+        theme: isLight ? 'base' : 'dark',
+        themeVariables: isLight
+          ? {
+              primaryColor: '#E5E1D2',
+              primaryTextColor: '#111C19',
+              primaryBorderColor: '#8A661C',
+              lineColor: '#154E56',
+              secondaryColor: '#CED4CA',
+              tertiaryColor: '#DCD8C9',
+              fontFamily: 'Space Grotesk, system-ui, sans-serif'
+            }
+          : {
+              primaryColor: '#182723',
+              primaryTextColor: '#F4F1E8',
+              primaryBorderColor: '#EBC86E',
+              lineColor: '#5CE0B2',
+              secondaryColor: '#111C19',
+              tertiaryColor: '#0B1210',
+              fontFamily: 'Space Grotesk, system-ui, sans-serif'
+            }
+      });
+    } catch (e) {}
+  }
+
+  function hydrateRichMarkdown(rootEl) {
+    if (!rootEl) return;
+    if (window.mermaid && typeof window.mermaid.run === 'function') {
+      initMermaidForTheme();
+      var blocks = rootEl.querySelectorAll('.mermaid[data-mermaid-src]');
+      if (blocks && blocks.length) {
+        blocks.forEach(function(el) {
+          el.removeAttribute('data-processed');
+          el.textContent = el.getAttribute('data-mermaid-src') || '';
+        });
+        try {
+          var res = window.mermaid.run({ nodes: Array.prototype.slice.call(blocks) });
+          if (res && typeof res.catch === 'function') {
+            res.catch(function(err) {
+              blocks.forEach(function(el) {
+                if (!el.querySelector('svg')) {
+                  el.innerHTML = '<pre><code>' + esc(el.getAttribute('data-mermaid-src') || '') + '</code></pre><div style="font-size:11px;color:var(--danger);">Diagram error: ' + esc(err && err.message || 'invalid syntax') + '</div>';
+                }
+              });
+            });
+          }
+        } catch (err) {}
+      }
+    }
+    if (typeof window.renderMathInElement === 'function') {
+      try {
+        window.renderMathInElement(rootEl, {
+          delimiters: [
+            { left: '$$', right: '$$', display: true },
+            { left: '$', right: '$', display: false }
+          ],
+          throwOnError: false
+        });
+      } catch (e) {}
+    }
   }
 
   function toast(msg) {
@@ -291,6 +386,10 @@ export const CONSOLE_CLIENT_JS = `
     root.setAttribute('data-theme', next);
     localStorage.setItem('fabric_hq_theme', next);
     syncThemeBtn();
+    if (window.mermaid && document.querySelector('.mermaid[data-mermaid-src]')) {
+      initMermaidForTheme();
+      hydrateRichMarkdown(document.body);
+    }
   });
 
   var logoutBtn = document.getElementById('btnLogout');
@@ -450,6 +549,7 @@ export const CONSOLE_CLIENT_JS = `
     area.style.display = (editorMode === 'preview') ? 'none' : 'block';
     if (editorMode !== 'raw' && area.value) {
       prev.innerHTML = renderMarkdown(area.value);
+      hydrateRichMarkdown(prev);
     }
     document.querySelectorAll('#editorModeToggle [data-edmode]').forEach(function(b) {
       b.classList.toggle('active', b.getAttribute('data-edmode') === editorMode);
@@ -653,12 +753,6 @@ export const CONSOLE_CLIENT_JS = `
         '<div class="row"><button class="btn-sm" data-crontog="' + esc(c.id) + '">' + (c.enabled ? 'Pause' : 'Resume') + '</button><button class="btn-sm btn-butter" data-cronrun="' + esc(c.id) + '">Run Now</button><button class="btn-sm btn-danger" data-crondel="' + esc(c.id) + '">Delete</button></div></div>';
     }).join('') || (d.cronLoadError ? '' : '<div style="color:var(--muted);">No crons configured.</div>'));
 
-    var ig = d.instagram || {};
-    document.getElementById('opsIgCard').innerHTML =
-      '<div class="row"><span class="chip ' + (ig.paused ? 'butter' : ig.safe ? 'matcha' : '') + '">' + (ig.paused ? 'Paused (Circuit Breaker)' : ig.safe ? 'Hardened & Active' : 'Needs Cookie Refresh') + '</span></div>' +
-      (ig.pausedReason ? '<div style="font-size:12px;color:var(--muted);">' + esc(ig.pausedReason) + '</div>' : '') +
-      '<div class="row"><button class="btn-sm btn-peach" data-act="ig_sync_now">Sync Now</button>' + (ig.paused ? '<button class="btn-sm btn-matcha" data-act="ig_resume">Resume Poller</button>' : '') + '</div>';
-
     document.getElementById('opsSensorsList').innerHTML = (d.sensors || []).map(function(s) {
       return '<div class="card-soft between"><span><strong>' + esc(s.source) + '</strong></span><span class="chip ' + (s.is_fresh ? 'matcha' : '') + '">' + (s.is_fresh ? 'fresh' : 'stale') + ' · ' + esc(relTime(s.updated_at)) + '</span></div>';
     }).join('') || '<div style="color:var(--muted);">No sensor readings yet.</div>';
@@ -776,7 +870,10 @@ export const CONSOLE_CLIENT_JS = `
   if (wsArea) wsArea.addEventListener('input', function() {
     if (editorMode === 'split') {
       var prev = document.getElementById('workspaceEditorPreview');
-      if (prev) prev.innerHTML = renderMarkdown(wsArea.value);
+      if (prev) {
+        prev.innerHTML = renderMarkdown(wsArea.value);
+        hydrateRichMarkdown(prev);
+      }
     }
   });
   // Focus Timer start/stop
@@ -1159,6 +1256,7 @@ export const CONSOLE_CLIENT_JS = `
       var ev = cachedStreamItems[Number(sItem.getAttribute('data-sidx'))];
       if (ev) {
         openModal(ev.title, '<div class="stack"><div class="row"><span class="chip peri">' + esc(ev.kind) + '</span><span class="chip">' + esc(relTime(ev.at)) + '</span></div><div class="md-rendered">' + renderMarkdown(ev.detail || '') + '</div></div>');
+        hydrateRichMarkdown(modalBody);
       }
       return;
     }
@@ -1257,7 +1355,7 @@ export const CONSOLE_CLIENT_JS = `
       var qar0 = await apiAction('quest_artifact', { slug: qinspect });
       var rawArt = (qar0 && qar0.content) || '*No artifact generated yet. Click Run Next Step to produce output.*';
       var box = document.getElementById('questArtBox');
-      if (box) box.innerHTML = renderMarkdown(rawArt);
+      if (box) { box.innerHTML = renderMarkdown(rawArt); hydrateRichMarkdown(box); }
       var cBtn = document.getElementById('btnCopyQuestArt');
       if (cBtn) cBtn.addEventListener('click', function() { navigator.clipboard && navigator.clipboard.writeText(rawArt); toast('Copied Markdown'); });
       var rBtn = document.getElementById('btnInspRun');
@@ -1266,12 +1364,27 @@ export const CONSOLE_CLIENT_JS = `
     var skillidx = t.getAttribute('data-skillidx');
     if (skillidx !== null && window.__twinSkills && window.__twinSkills[Number(skillidx)]) {
       var sk = window.__twinSkills[Number(skillidx)];
-      openModal('Hermes Skill: ' + sk.slug, '<div class="stack"><div class="row"><span class="chip matcha">Uses: ' + esc(sk.uses || 0) + '</span></div><div class="md-rendered">' + renderMarkdown(sk.description || sk.summary || 'Reusable autonomous capability invoked by your Digital Twin.') + '</div></div>');
+      var trigHtml = Array.isArray(sk.triggers) && sk.triggers.length
+        ? sk.triggers.map(function(tr) { return '<span class="chip">' + esc(tr) + '</span>'; }).join('')
+        : '';
+      var bodyText = sk.body || sk.description || sk.summary || 'Reusable Cloud Brain playbook curated nightly.';
+      openModal('Hermes Skill: ' + (sk.title || sk.slug),
+        '<div class="stack">' +
+          '<div class="row" style="gap:6px;">' +
+            '<span class="chip butter">' + esc(sk.status || 'experiment') + '</span>' +
+            '<span class="chip matcha">Uses: ' + esc(sk.uses || 0) + '</span>' +
+            (sk.last_used_at ? '<span class="chip">Last used: ' + esc(relTime(sk.last_used_at)) + '</span>' : '') +
+          '</div>' +
+          (trigHtml ? '<div class="row" style="gap:4px;"><span class="kicker" style="margin-right:4px;">Triggers</span>' + trigHtml + '</div>' : '') +
+          '<div class="md-preview-box md-rendered">' + renderMarkdown(bodyText) + '</div>' +
+        '</div>');
+      hydrateRichMarkdown(modalBody);
     }
     var qart = t.getAttribute('data-qart');
     if (qart) {
       var qar = await apiAction('quest_artifact', { slug: qart });
       openModal('Artifact: ' + qart, '<div class="md-rendered">' + renderMarkdown((qar && qar.content) || 'No artifact yet.') + '</div>');
+      hydrateRichMarkdown(modalBody);
     }
     var qfb = t.getAttribute('data-qfb');
     if (qfb) {
@@ -1292,7 +1405,9 @@ export const CONSOLE_CLIENT_JS = `
         currentEditorPath = wf;
         document.getElementById('workspaceEditorStatus').textContent = 'Viewing: ' + wf + (wfr.writable === false ? ' (read-only)' : '');
         document.getElementById('workspaceEditorArea').value = wfr.content || '';
-        document.getElementById('workspaceEditorPreview').innerHTML = renderMarkdown(wfr.content || '');
+        var wPrev = document.getElementById('workspaceEditorPreview');
+        wPrev.innerHTML = renderMarkdown(wfr.content || '');
+        hydrateRichMarkdown(wPrev);
         applyEditorMode();
       }
     }
@@ -1321,6 +1436,7 @@ export const CONSOLE_CLIENT_JS = `
         box.innerHTML = 'Loading Notion page blocks…';
         var nr = await apiAction('notion_page_read', { pageId: it.id, notionUrl: it.notionUrl });
         box.innerHTML = nr && nr.ok ? renderMarkdown(nr.markdown) : ('<span style="color:var(--danger);">' + esc((nr && nr.error) || 'Could not load Notion page') + '</span>');
+        hydrateRichMarkdown(box);
       });
       document.getElementById('btnKbToQuest').addEventListener('click', async function() {
         var r = await apiAction('kb_to_quest', it);
@@ -1338,6 +1454,7 @@ export const CONSOLE_CLIENT_JS = `
     if (memview !== null && !t.getAttribute('data-memedit') && !t.getAttribute('data-memdel') && window.__memRecs && window.__memRecs[Number(memview)]) {
       var mv = window.__memRecs[Number(memview)];
       openModal(mv.title || mv.key, '<div class="stack"><div class="row"><span class="chip butter">' + esc(mv.domain) + '</span><code>' + esc(mv.key) + '</code></div><div class="md-rendered">' + renderMarkdown(mv.content || '') + '</div></div>');
+      hydrateRichMarkdown(modalBody);
     }
 
     var deckstart = t.getAttribute('data-deckstart');
@@ -1479,6 +1596,7 @@ export const CONSOLE_CLIENT_JS = `
       var content = res.html || res.report || res.text || res.summary;
       var str = String(content);
       bodyEl.innerHTML = /<(h[1-4]|p|div|ul|ol|table|strong|br)\\b/i.test(str) ? str : renderMarkdown(str);
+      hydrateRichMarkdown(bodyEl);
       if (metaEl) metaEl.textContent = (kind === 'night' ? 'Night-Shift Handoff' : 'Morning Twin Debrief') + ' · Loaded ' + new Date().toLocaleTimeString();
     } else {
       bodyEl.innerHTML = '<div class="card-soft">Report unavailable right now: ' + esc((res && res.error) || 'Cloud Brain offline') + '</div>';
@@ -2196,6 +2314,70 @@ export const CONSOLE_CLIENT_JS = `
   document.getElementById('btnTourNext').addEventListener('click', function() {
     if (tourIdx >= TOUR_STOPS.length - 1) endTour(); else showTourStep(tourIdx + 1);
   });
+
+  // Copy local IG import command button
+  var btnCopyIg = document.getElementById('btnCopyIgCmd');
+  if (btnCopyIg) btnCopyIg.addEventListener('click', function() {
+    var cmdEl = document.getElementById('igLocalImportCmd');
+    var cmd = (cmdEl && cmdEl.textContent) || 'bun run scripts/import-reels.ts saved_posts.json --batch-size 15 --delay 3000';
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      navigator.clipboard.writeText(cmd).then(function() { toast('Copied local import command!'); }).catch(function() { toast(cmd); });
+    } else {
+      toast(cmd);
+    }
+  });
+
+  // ── Searchable In-App Field Manual ──
+  var FIELD_MANUAL_SECTIONS = [
+    {
+      title: 'Workspaces',
+      body: '**Lounge**: Daily 4F KPIs (IST day boundary), live Focus Timer, Quick Logger, and unified activity stream.\\n**Digital Twin**: Overnight quests, approvals, quota radar, Brain Files Markdown/Mermaid editor, and Hermes Skills.\\n**Knowledge Vault**: Read-only live Notion SDK notes, saved reels, and the 25-node **3D Exploratory Skill Tree**.\\n**Memory & Journey**: 6-domain working memory and interactive **Study Decks**.\\n**Ops & Logs**: Upstash QStash crons, Sensor Freshness, local Saved Reels ingestion guide, and 7-day Calendar.\\n**Settings**: Encrypted session status, system health matrix, and PWA install.'
+    },
+    {
+      title: 'Metrics & 4F Shorthand',
+      body: '- **Focus Today**: Logged hours since **00:00 IST** (Asia/Kolkata) plus scheduled calendar focus blocks.\\n- **Vitality Delta**: Energy change per session on a **-5** (depleted) to **+5** (energized) scale.\\n- **4F Shorthand**: Quick-log codes like \`B1 F1 J15\` (Builder +1h, Focus +1, Journal 15m) or plain text descriptions.'
+    },
+    {
+      title: 'Hermes Skills & Nightly Curator',
+      body: 'Hermes Skills are reusable Cloud Brain playbooks stored at \`/skills/*.md\` (starters: \`iitm-pyq-drill\`, \`transition-bridge\`).\\nEach skill moves through the lifecycle: **\`experiment\` -> \`proven\` -> \`archived\`**. Nightly Dream consolidation reviews runs and curates proven playbooks.'
+    },
+    {
+      title: 'OODA vs. QStash & LLM Quota Resets',
+      body: '- **Cloud Brain OODA**: Quiet autonomous monitoring every **15 minutes** (respects quiet hours & silence windows).\\n- **Upstash QStash**: Exact-second webhook wakeups for reminders & daytime check-in prompts.\\n- **Daily Quota Reset Windows**: Gemini resets at **1:30 PM IST (08:00 UTC)**; Groq, OpenRouter & Workers AI reset at **5:30 AM IST (00:00 UTC)**.'
+    },
+    {
+      title: 'Local Reels Import Workflow',
+      body: 'Drop your updated \`saved_posts.json\` in the repo root (always keep \`.reels_import_checkpoint.json\`).\\n1. Status: \`bun run scripts/import-reels.ts --status\`\\n2. Preview: \`bun run scripts/import-reels.ts saved_posts.json --dry-run\`\\n3. Import: \`bun run scripts/import-reels.ts saved_posts.json --batch-size 15 --delay 3000\`\\nRuns locally on MacBook so Gemini synthesis never hits serverless timeouts or cookie blocks.'
+    }
+  ];
+  function openFieldManual() {
+    openModal('Fabric HQ — Field Manual',
+      '<div class="stack">' +
+        '<input id="fmSearchInput" type="text" placeholder="Filter manual (e.g. QStash, Gemini, Hermes, 4F, reels)…" style="width:100%;" />' +
+        '<div id="fmSectionsList" class="stack" style="gap:10px;"></div>' +
+        '<div class="between" style="padding-top:8px;border-top:1px solid var(--glaze-line);">' +
+          '<span style="font-size:12px;color:var(--muted);">Need the full architectural dossier?</span>' +
+          '<a href="/docs" target="_blank" rel="noopener" class="btn btn-sm btn-peri">Open /docs</a>' +
+        '</div>' +
+      '</div>');
+    function renderFm(q) {
+      var flt = String(q || '').toLowerCase().trim();
+      var listEl = document.getElementById('fmSectionsList');
+      if (!listEl) return;
+      var matches = FIELD_MANUAL_SECTIONS.filter(function(s) {
+        return !flt || (s.title + ' ' + s.body).toLowerCase().indexOf(flt) !== -1;
+      });
+      listEl.innerHTML = matches.length
+        ? matches.map(function(s) { return '<div class="fm-section"><h4>' + esc(s.title) + '</h4><div class="md-rendered">' + renderMarkdown(s.body) + '</div></div>'; }).join('')
+        : '<div class="card-soft" style="color:var(--muted);">No manual sections match "' + esc(q) + '".</div>';
+      hydrateRichMarkdown(listEl);
+    }
+    renderFm('');
+    var inp = document.getElementById('fmSearchInput');
+    if (inp) inp.addEventListener('input', function() { renderFm(inp.value); });
+  }
+  var bFm = document.getElementById('btnFieldManual');
+  if (bFm) bFm.addEventListener('click', openFieldManual);
 
   // Boot Workspace (hash deep-link or share target or Lounge)
   if (!handleShareTarget()) {
