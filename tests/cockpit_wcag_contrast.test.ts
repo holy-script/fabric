@@ -97,14 +97,16 @@ describe("Fabric HQ — WCAG 2.1 AA Contrast & Soft Light Mode", () => {
     ...parseCustomProps(extractBlock(SUNDAY_STUDIO_CSS, /\[data-theme="light"\]\s*\{([^}]*)\}/)),
   };
 
-  test("Light mode enforces soft low-glare anti-glare luminance ceiling (no pure #FFFFFF)", () => {
+  test("Light mode enforces soft low-glare Porcelain & Celadon luminance ceiling (no pure #FFFFFF)", () => {
     expect(lightVars["--bg"].toUpperCase()).not.toBe("#FFFFFF");
     expect(lightVars["--surface"].toUpperCase()).not.toBe("#FFFFFF");
+    expect(lightVars["--surface-2"].toUpperCase()).not.toBe("#FFFFFF");
     expect(relativeLuminance(lightVars["--bg"])).toBeLessThanOrEqual(0.88);
     expect(relativeLuminance(lightVars["--surface"])).toBeLessThanOrEqual(0.88);
+    expect(relativeLuminance(lightVars["--surface-2"])).toBeLessThanOrEqual(0.88);
   });
 
-  test("Dark theme passes WCAG 2.1 AA (>= 4.5:1) for text, muted, and all buttons", () => {
+  test("Dark theme (Midnight Lacquer) passes WCAG 2.1 AA (>= 4.5:1) for text, muted, accents, chips, and all buttons", () => {
     for (const bgKey of ["--bg", "--surface", "--surface-2"]) {
       const bg = darkVars[bgKey];
       expect(contrastRatio(darkVars["--text"], bg)).toBeGreaterThanOrEqual(4.5);
@@ -129,9 +131,18 @@ describe("Fabric HQ — WCAG 2.1 AA Contrast & Soft Light Mode", () => {
       ? blendRgbaOverHex(dangerBtn.background!, darkVars["--surface"])
       : dangerBtn.background!;
     expect(contrastRatio(dangerBtn.color!, blendedDangerBg)).toBeGreaterThanOrEqual(4.5);
+
+    // Chip contrast checks on surface-2
+    for (const accentKey of ["--peach", "--matcha", "--peri", "--butter"]) {
+      expect(contrastRatio(darkVars[accentKey], darkVars["--surface-2"])).toBeGreaterThanOrEqual(4.5);
+    }
+    const activeChip = extractRuleColors(SUNDAY_STUDIO_CSS, ".chip.active", darkVars);
+    expect(activeChip.background).toBeDefined();
+    expect(activeChip.color).toBeDefined();
+    expect(contrastRatio(activeChip.color!, activeChip.background!)).toBeGreaterThanOrEqual(4.5);
   });
 
-  test("Light theme passes WCAG 2.1 AA (>= 4.5:1) for text, muted, accents, and all buttons", () => {
+  test("Light theme (Porcelain & Celadon) passes WCAG 2.1 AA (>= 4.5:1) for text, muted, accents, chips, and all buttons", () => {
     for (const bgKey of ["--bg", "--surface", "--surface-2"]) {
       const bg = lightVars[bgKey];
       expect(contrastRatio(lightVars["--text"], bg)).toBeGreaterThanOrEqual(4.5);
@@ -162,5 +173,17 @@ describe("Fabric HQ — WCAG 2.1 AA Contrast & Soft Light Mode", () => {
       ? blendRgbaOverHex(dBgRaw!, lightVars["--surface"])
       : dBgRaw!;
     expect(contrastRatio(dFg!, dBg)).toBeGreaterThanOrEqual(4.5);
+
+    // Chip contrast checks on surface-2
+    for (const accentKey of ["--peach", "--matcha", "--peri", "--butter"]) {
+      expect(contrastRatio(lightVars[accentKey], lightVars["--surface-2"])).toBeGreaterThanOrEqual(4.5);
+    }
+    const lightActiveChip = extractRuleColors(SUNDAY_STUDIO_CSS, `[data-theme="light"] .chip.active`, lightVars);
+    const baseActiveChip = extractRuleColors(SUNDAY_STUDIO_CSS, ".chip.active", lightVars);
+    const acFg = lightActiveChip.color ?? baseActiveChip.color;
+    const acBg = lightActiveChip.background ?? baseActiveChip.background;
+    expect(acFg).toBeDefined();
+    expect(acBg).toBeDefined();
+    expect(contrastRatio(acFg!, acBg!)).toBeGreaterThanOrEqual(4.5);
   });
 });

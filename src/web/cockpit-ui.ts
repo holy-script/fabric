@@ -9,14 +9,27 @@
 import { SUNDAY_STUDIO_CSS } from "./ui-styles.js";
 import { CONSOLE_CLIENT_JS, SIGNIN_CLIENT_JS } from "./ui-script.js";
 
-const FAVICON_SVG = `<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'><rect width='64' height='64' rx='16' fill='%231c1917'/><path d='M20 18h24v8H28v6h13v8H28v10h-8V18z' fill='%23f6b092'/><circle cx='44' cy='44' r='5' fill='%23f6b092'/></svg>`;
+const FAVICON_SVG = `<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'><rect width='64' height='64' rx='16' fill='%2311151E'/><rect x='6' y='6' width='52' height='52' rx='12' fill='none' stroke='%238FB8FF' stroke-width='2' opacity='0.5'/><path d='M20 18h24v8H28v6h13v8H28v10h-8V18z' fill='%23EDEAE2'/><rect x='40' y='40' width='12' height='12' rx='3' fill='%23A6342A'/></svg>`;
+
+const PORCELAIN_FLOURISH_SVG = `<svg class="porcelain-flourish" viewBox="0 0 120 60" fill="none" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+  <path d="M118 4C92 4 86 24 62 24C44 24 40 12 24 12C12 12 6 20 2 28" stroke="currentColor" stroke-width="1.2" stroke-linecap="round"/>
+  <path d="M118 14C96 14 90 36 68 36C52 36 48 26 34 26" stroke="currentColor" stroke-width="0.9" stroke-linecap="round" opacity="0.65"/>
+  <circle cx="24" cy="12" r="2.2" fill="currentColor" opacity="0.7"/>
+  <circle cx="68" cy="36" r="1.8" fill="currentColor" opacity="0.5"/>
+  <path d="M98 4C100 10 106 12 112 12" stroke="currentColor" stroke-width="0.8" opacity="0.5"/>
+</svg>`;
 
 const FONT_LINKS = `
   <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,${FAVICON_SVG}" />
-  <link rel="apple-touch-icon" href="/api/dashboard?asset=companion" />
+  <link rel="manifest" href="/manifest.webmanifest" />
+  <meta name="theme-color" content="#1F4E8C" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <meta name="apple-mobile-web-app-title" content="Fabric HQ" />
+  <link rel="apple-touch-icon" href="/icon-192.png" />
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-  <link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:wght@500;600;700&family=Fira+Code:wght@400;500&family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap" rel="stylesheet" />
+  <link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:wght@500;600;700&family=Fira+Code:wght@400;500&family=Instrument+Serif:ital@0;1&family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap" rel="stylesheet" />
   <script src="https://telegram.org/js/telegram-web-app.js"></script>
 `;
 
@@ -36,9 +49,11 @@ export function renderSignInHtml(): string {
       <div class="signin-art">
         <img src="/api/dashboard?asset=companion" alt="Fabric Companion" onerror="this.style.display='none'" />
       </div>
-      <h1 class="display-font" style="font-size:28px;">Fabric HQ</h1>
+      <h1 class="display-font" style="font-size:32px; display:flex; align-items:center; justify-content:center; gap:8px;">
+        <span>Fabric HQ</span><span class="hanko-seal" title="Fabric Seal">織</span>
+      </h1>
       <p style="color:var(--muted); margin:6px 0 20px; font-size:13.5px;">
-        Your cozy Sunday Studio command console. Zero secrets stored in your browser — just an encrypted 30-day session cookie.
+        Porcelain &amp; Celadon command console. Zero secrets stored in your browser — just an encrypted 30-day session cookie.
       </p>
 
       <div class="stack" style="gap:10px;">
@@ -61,7 +76,7 @@ export function renderSignInHtml(): string {
       </div>
 
       <div style="margin-top:16px; display:flex; justify-content:center; gap:8px;">
-        <button id="btnThemeToggle" class="btn-ghost btn-sm" type="button">☀️ Sunlit Paper</button>
+        <button id="btnThemeToggle" class="btn-ghost btn-sm" type="button">☀️ Porcelain Light</button>
       </div>
     </div>
   </div>
@@ -76,7 +91,7 @@ export function renderMissionControlHtml(): string {
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
-  <title>Fabric HQ — Sunday Studio Console</title>
+  <title>Fabric HQ — Porcelain &amp; Celadon Console</title>
   ${FONT_LINKS}
   <style>${SUNDAY_STUDIO_CSS}</style>
 </head>
@@ -89,8 +104,8 @@ export function renderMissionControlHtml(): string {
           <img src="/api/dashboard?asset=companion" alt="Twin" onerror="this.style.display='none'" />
         </div>
         <div>
-          <div class="brand-title">Fabric HQ</div>
-          <div class="brand-sub">Sunday Studio</div>
+          <div class="brand-title" style="display:flex; align-items:center; gap:6px;">Fabric HQ <span class="hanko-seal" style="width:18px;height:18px;font-size:10px;">織</span></div>
+          <div class="brand-sub">Porcelain &amp; Celadon</div>
         </div>
       </div>
 
@@ -122,6 +137,7 @@ export function renderMissionControlHtml(): string {
           <span id="signalPill" class="chip">Checking pulse…</span>
         </div>
         <div class="topbar-actions">
+          <button id="btnInstallPwa" class="btn-sm btn-matcha" style="display:none;">⬇ Install App</button>
           <button id="btnRefreshActive" class="btn-sm">↻ Refresh</button>
           <button id="btnTopCmd" class="btn-sm btn-peri">⌘K</button>
         </div>
@@ -131,6 +147,7 @@ export function renderMissionControlHtml(): string {
       <section id="ws-overview" class="workspace-pane active">
         <div class="hero-banner">
           <img class="bg-art" src="/api/dashboard?asset=lounge-banner" alt="Studio" onerror="this.style.display='none'" />
+          ${PORCELAIN_FLOURISH_SVG}
           <div class="hero-overlay"></div>
           <div class="hero-content">
             <div>
@@ -211,6 +228,31 @@ export function renderMissionControlHtml(): string {
             <button class="btn-sm btn-butter" data-act="twin_trigger_night_shift_dry">Preview Night Shift</button>
             <button class="btn-sm btn-peri" data-act="twin_trigger_morning_dry">Preview Morning Report</button>
             <button class="btn-sm btn-matcha" data-act="dream_run">✨ Run Dream</button>
+          </div>
+        </div>
+
+        <div id="twinReportReader" class="report-reader" style="position:relative;">
+          ${PORCELAIN_FLOURISH_SVG}
+          <div class="between" style="position:relative; z-index:1;">
+            <div class="row" style="gap:8px;">
+              <span class="hanko-seal">報</span>
+              <div>
+                <h3 class="display-font" style="font-size:20px;">Morning &amp; Overnight Report Reader</h3>
+                <div style="font-size:12px; color:var(--muted);" id="twinReportMeta">Full un-truncated Digital Twin debrief &amp; actions</div>
+              </div>
+            </div>
+            <div class="row">
+              <button id="btnTwinLoadMorning" class="btn-sm btn-peri">☀️ Load Morning Report</button>
+              <button id="btnTwinLoadNight" class="btn-sm btn-butter">🌙 Load Night Shift</button>
+              <button id="btnTwinSpeakReport" class="btn-sm" data-act="voice_preview">🎙️ Listen</button>
+            </div>
+          </div>
+          <div id="twinReportBody" class="report-reader-body">Tap <strong>Load Morning Report</strong> or <strong>Load Night Shift</strong> to read the full formatted report here.</div>
+          <div class="row" style="margin-top:14px; border-top:1px solid var(--border); padding-top:12px;">
+            <button class="btn-sm btn-matcha" data-rfb="useful">👍 Useful</button>
+            <button class="btn-sm" data-rfb="deeper">🔍 Go Deeper</button>
+            <button class="btn-sm" data-rfb="pivot">↪️ Pivot</button>
+            <button class="btn-sm btn-peach" id="btnTwinRunTopQuest">▶ Run Step</button>
           </div>
         </div>
 
@@ -354,6 +396,16 @@ export function renderMissionControlHtml(): string {
           <div class="card">
             <div class="card-title"><h3>🩺 System Health Matrix</h3></div>
             <div id="settingsHealthInfo" class="stack" style="gap:8px;">Loading…</div>
+          </div>
+        </div>
+        <div class="card">
+          <div class="card-title"><h3>📲 Install App (PWA)</h3><span class="chip peri">Offline Shell + Share Sheet</span></div>
+          <p style="margin:0 0 10px; font-size:13px; color:var(--muted);">
+            Install Fabric HQ to your home screen or desktop for instant full-screen access and Android Share Sheet capture directly into Knowledge Vault.
+          </p>
+          <div class="row">
+            <button id="btnInstallPwaSettings" class="btn-sm btn-matcha" style="display:none;">⬇ Install Fabric HQ</button>
+            <span id="pwaInstallHint" class="chip">iOS Safari: Share → Add to Home Screen</span>
           </div>
         </div>
       </section>

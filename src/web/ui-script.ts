@@ -4,13 +4,16 @@
 
 export const SIGNIN_CLIENT_JS = `
 (function() {
+  if ('serviceWorker' in navigator) {
+    navigator.serviceWorker.register('/sw.js').catch(function() {});
+  }
   var root = document.documentElement;
   var savedTheme = localStorage.getItem('fabric_hq_theme') || 'dark';
   root.setAttribute('data-theme', savedTheme);
   var tBtn = document.getElementById('btnThemeToggle');
   function syncThemeBtn() {
     if (!tBtn) return;
-    tBtn.textContent = root.getAttribute('data-theme') === 'light' ? '🌙 Vinyl Twilight' : '☀️ Sunlit Paper';
+    tBtn.textContent = root.getAttribute('data-theme') === 'light' ? '🌙 Midnight Lacquer' : '☀️ Porcelain Light';
   }
   syncThemeBtn();
   if (tBtn) tBtn.addEventListener('click', function() {
@@ -116,9 +119,42 @@ export const SIGNIN_CLIENT_JS = `
 
 export const CONSOLE_CLIENT_JS = `
 (function() {
+  if ('serviceWorker' in navigator) {
+    navigator.serviceWorker.register('/sw.js').catch(function() {});
+  }
   var root = document.documentElement;
   var savedTheme = localStorage.getItem('fabric_hq_theme') || 'dark';
   root.setAttribute('data-theme', savedTheme);
+
+  // PWA Install Prompt
+  var deferredInstallPrompt = null;
+  function showInstallButtons(show) {
+    var b1 = document.getElementById('btnInstallPwa');
+    var b2 = document.getElementById('btnInstallPwaSettings');
+    var hint = document.getElementById('pwaInstallHint');
+    if (b1) b1.style.display = show ? 'inline-flex' : 'none';
+    if (b2) b2.style.display = show ? 'inline-flex' : 'none';
+    if (hint) hint.textContent = show ? 'Ready to install on this device' : 'iOS Safari: Share → Add to Home Screen';
+  }
+  window.addEventListener('beforeinstallprompt', function(ev) {
+    ev.preventDefault();
+    deferredInstallPrompt = ev;
+    showInstallButtons(true);
+  });
+  async function triggerPwaInstall() {
+    if (!deferredInstallPrompt) {
+      toast('Use browser menu → Install App or Add to Home Screen');
+      return;
+    }
+    deferredInstallPrompt.prompt();
+    try { await deferredInstallPrompt.userChoice; } catch (e) {}
+    deferredInstallPrompt = null;
+    showInstallButtons(false);
+  }
+  var instBtn1 = document.getElementById('btnInstallPwa');
+  var instBtn2 = document.getElementById('btnInstallPwaSettings');
+  if (instBtn1) instBtn1.addEventListener('click', triggerPwaInstall);
+  if (instBtn2) instBtn2.addEventListener('click', triggerPwaInstall);
 
   var tg = window.Telegram && window.Telegram.WebApp;
   if (tg) {
@@ -291,6 +327,8 @@ export const CONSOLE_CLIENT_JS = `
 
     var qEl = document.getElementById('twinQuests');
     var quests = d.quests || [];
+    window.__twinTopQuestId = quests[0] ? String(quests[0].id || '') : '';
+    window.__twinTopQuestSlug = quests[0] ? String(quests[0].slug || '') : '';
     qEl.innerHTML = quests.length ? quests.map(function(q) {
       var isPaused = q.status === 'paused';
       var nextStatus = isPaused ? 'queued' : 'paused';
@@ -805,7 +843,95 @@ export const CONSOLE_CLIENT_JS = `
     if (e.key === 'Escape') { closeCmd(); closeModal(); }
   });
 
-  // Boot Lounge
-  loadOverview();
+  // Digital Twin Report Reader
+  async function loadTwinReport(kind) {
+    var bodyEl = document.getElementById('twinReportBody');
+    var metaEl = document.getElementById('twinReportMeta');
+    if (!bodyEl) return;
+    bodyEl.innerHTML = 'Loading ' + (kind === 'night' ? 'Night Shift handoff' : 'Morning debrief') + '…';
+    var action = kind === 'night' ? 'twin_trigger_night_shift' : 'twin_trigger_morning';
+    var res = await apiAction(action, { dryRun: true });
+    if (res && res.ok !== false && (res.html || res.report || res.text || res.summary)) {
+      var content = res.html || res.report || res.text || res.summary;
+      bodyEl.innerHTML = String(content);
+      if (metaEl) metaEl.textContent = (kind === 'night' ? 'Night-Shift Handoff' : 'Morning Twin Debrief') + ' · Loaded ' + new Date().toLocaleTimeString();
+    } else {
+      bodyEl.innerHTML = '<div class="card-soft">Report unavailable right now: ' + esc((res && res.error) || 'Cloud Brain offline') + '</div>';
+    }
+  }
+  var bLoadMorn = document.getElementById('btnTwinLoadMorning');
+  var bLoadNight = document.getElementById('btnTwinLoadNight');
+  var bRunTop = document.getElementById('btnTwinRunTopQuest');
+  if (bLoadMorn) bLoadMorn.addEventListener('click', function() { loadTwinReport('morning'); });
+  if (bLoadNight) bLoadNight.addEventListener('click', function() { loadTwinReport('night'); });
+  if (bRunTop) bRunTop.addEventListener('click', async function() {
+    if (!window.__twinTopQuestId) { toast('No active quest to run'); return; }
+    toast('Running quest step…');
+    var r = await apiAction('quest_run', { questId: window.__twinTopQuestId });
+    toast(r && r.ok ? 'Quest step complete!' : 'Quest step failed');
+    loadTwin();
+  });
+  document.body.addEventListener('click', async function(e) {
+    var fbBtn = e.target.closest('[data-rfb]');
+    if (!fbBtn) return;
+    var rating = fbBtn.getAttribute('data-rfb');
+    var slug = window.__twinTopQuestSlug || 'morning-report';
+    var r = await apiAction('twin_feedback', { rating: rating, questSlug: slug });
+    toast(r && r.ok ? ('Feedback sent: ' + rating) : 'Feedback failed');
+  });
+
+  // Web Share Target Intake (?share=1&url=...&text=...&title=...)
+  function handleShareTarget() {
+    var params = new URLSearchParams(window.location.search);
+    if (params.get('share') !== '1' && !params.get('url') && !params.get('text')) return false;
+    var sTitle = params.get('title') || '';
+    var sText = params.get('text') || '';
+    var sUrl = params.get('url') || '';
+    switchWs('knowledge');
+    openModal('Capture Shared Link',
+      '<form id="shareCaptureForm" class="stack">' +
+        '<input id="scTitle" placeholder="Title" value="' + esc(sTitle || sUrl || 'Shared Item') + '" required />' +
+        '<input id="scUrl" placeholder="URL (optional)" value="' + esc(sUrl) + '" />' +
+        '<textarea id="scText" rows="4" placeholder="Notes / takeaway">' + esc(sText) + '</textarea>' +
+        '<div class="row">' +
+          '<button type="submit" class="btn-matcha">Save to Memory</button>' +
+          '<button type="button" id="btnShareToQuest" class="btn-peach">Turn into Quest</button>' +
+        '</div></form>');
+    var scForm = document.getElementById('shareCaptureForm');
+    if (scForm) scForm.addEventListener('submit', async function(ev) {
+      ev.preventDefault();
+      var title = document.getElementById('scTitle').value.trim();
+      var url = document.getElementById('scUrl').value.trim();
+      var text = document.getElementById('scText').value.trim();
+      var content = [url ? ('Source: ' + url) : '', text].filter(Boolean).join('\\n\\n') || title;
+      var r = await apiAction('kb_to_memory', { domain: 'research', title: title, content: content });
+      toast(r && r.ok ? 'Saved shared item to Memory!' : 'Save failed');
+      closeModal();
+    });
+    var scQuest = document.getElementById('btnShareToQuest');
+    if (scQuest) scQuest.addEventListener('click', async function() {
+      var title = document.getElementById('scTitle').value.trim();
+      var url = document.getElementById('scUrl').value.trim();
+      var text = document.getElementById('scText').value.trim();
+      var r = await apiAction('kb_to_quest', { title: title, sourceUrl: url, description: text });
+      toast(r && r.ok ? 'Queued as Quest!' : 'Quest creation failed');
+      closeModal();
+    });
+    return true;
+  }
+
+  // Boot Workspace (hash deep-link or share target or Lounge)
+  if (!handleShareTarget()) {
+    var hashWs = (window.location.hash || '').replace(/^#/, '').trim();
+    var validWs = ['overview', 'twin', 'knowledge', 'memory', 'ops', 'settings'];
+    if (validWs.indexOf(hashWs) !== -1 && hashWs !== 'overview') {
+      switchWs(hashWs);
+      if (hashWs === 'twin') {
+        loadTwinReport('morning');
+      }
+    } else {
+      loadOverview();
+    }
+  }
 })();
 `;

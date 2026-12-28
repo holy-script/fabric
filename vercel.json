@@ -31,6 +31,10 @@
     { "source": "/docs", "destination": "/api/docs" },
     { "source": "/explainability", "destination": "/api/docs" },
     { "source": "/island", "destination": "/api/island" },
+    { "source": "/manifest.webmanifest", "destination": "/api/dashboard?asset=manifest" },
+    { "source": "/sw.js", "destination": "/api/dashboard?asset=sw" },
+    { "source": "/icon-192.png", "destination": "/api/dashboard?asset=icon-192" },
+    { "source": "/icon-512.png", "destination": "/api/dashboard?asset=icon-512" },
     { "source": "/quick", "destination": "/api/quick" }
   ]
 }

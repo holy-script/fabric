@@ -1,6 +1,8 @@
 import type { IncomingMessage, ServerResponse } from "http";
 import {
   aggregateCockpitSnapshot,
+  buildServiceWorkerScript,
+  buildWebAppManifest,
   executeCockpitAction,
   getCockpitViewData,
   loadCockpitAsset,
@@ -96,9 +98,24 @@ export default async function handler(
     return;
   }
 
-  // 1. Static Allowlisted Cozy Studio UI Assets
+  // 1. Static Allowlisted Porcelain UI & PWA Assets
   const assetSlug = url.searchParams.get("asset");
   if (method === "GET" && assetSlug) {
+    if (assetSlug === "manifest") {
+      res.statusCode = 200;
+      res.setHeader("Content-Type", "application/manifest+json; charset=utf-8");
+      res.setHeader("Cache-Control", "public, max-age=3600");
+      res.end(buildWebAppManifest());
+      return;
+    }
+    if (assetSlug === "sw") {
+      res.statusCode = 200;
+      res.setHeader("Content-Type", "application/javascript; charset=utf-8");
+      res.setHeader("Service-Worker-Allowed", "/");
+      res.setHeader("Cache-Control", "no-cache");
+      res.end(buildServiceWorkerScript());
+      return;
+    }
     const loaded = loadCockpitAsset(assetSlug);
     if (!loaded.ok || !loaded.bytes) {
       sendJson(res, 404, { ok: false, error: "Asset not found" });

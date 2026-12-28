@@ -57,7 +57,119 @@ export const COCKPIT_ASSET_ALLOWLIST = new Set([
   "lounge-banner",
   "vault-emblem",
   "nightshift-moon",
+  "icon-192",
+  "icon-512",
 ]);
+
+export function buildWebAppManifest(): string {
+  return JSON.stringify(
+    {
+      name: "Fabric HQ — Porcelain & Celadon",
+      short_name: "Fabric HQ",
+      description: "Autonomous Aristotelian Digital Twin & Personal Command Console",
+      start_url: "/dashboard",
+      scope: "/",
+      display: "standalone",
+      background_color: "#11151E",
+      theme_color: "#1F4E8C",
+      orientation: "portrait-primary",
+      icons: [
+        {
+          src: "/icon-192.png",
+          sizes: "192x192",
+          type: "image/png",
+          purpose: "any maskable",
+        },
+        {
+          src: "/icon-512.png",
+          sizes: "512x512",
+          type: "image/png",
+          purpose: "any maskable",
+        },
+      ],
+      share_target: {
+        action: "/dashboard?share=1",
+        method: "GET",
+        params: {
+          title: "title",
+          text: "text",
+          url: "url",
+        },
+      },
+    },
+    null,
+    2
+  );
+}
+
+export function buildServiceWorkerScript(): string {
+  return `// Fabric HQ Service Worker (Porcelain & Celadon PWA)
+const CACHE_NAME = 'fabric-hq-shell-v2';
+const APP_SHELL = [
+  '/dashboard',
+  '/manifest.webmanifest',
+  '/icon-192.png',
+  '/icon-512.png',
+  '/api/dashboard?asset=companion',
+  '/api/dashboard?asset=lounge-banner',
+  '/api/dashboard?asset=vault-emblem',
+  '/api/dashboard?asset=nightshift-moon'
+];
+
+self.addEventListener('install', (event) => {
+  event.waitUntil(
+    caches.open(CACHE_NAME).then((cache) => cache.addAll(APP_SHELL).catch(() => {}))
+  );
+  self.skipWaiting();
+});
+
+self.addEventListener('activate', (event) => {
+  event.waitUntil(
+    caches.keys().then((keys) =>
+      Promise.all(keys.filter((k) => k !== CACHE_NAME).map((k) => caches.delete(k)))
+    )
+  );
+  self.clients.claim();
+});
+
+self.addEventListener('fetch', (event) => {
+  const req = event.request;
+  if (req.method !== 'GET') return;
+  const url = new URL(req.url);
+  if (url.origin !== self.location.origin) return;
+
+  // Static assets: stale-while-revalidate
+  if (url.searchParams.has('asset') || url.pathname.endsWith('.png') || url.pathname === '/manifest.webmanifest') {
+    event.respondWith(
+      caches.open(CACHE_NAME).then(async (cache) => {
+        const cached = await cache.match(req);
+        const networkPromise = fetch(req).then((res) => {
+          if (res && res.ok) cache.put(req, res.clone());
+          return res;
+        }).catch(() => cached);
+        return cached || networkPromise;
+      })
+    );
+    return;
+  }
+
+  // Read-only dashboard shell & view snapshots: network-first with cache fallback
+  if (url.pathname === '/dashboard' || url.pathname === '/' || url.searchParams.has('view')) {
+    event.respondWith(
+      fetch(req)
+        .then((res) => {
+          if (res && res.ok) {
+            const copy = res.clone();
+            caches.open(CACHE_NAME).then((cache) => cache.put(req, copy));
+          }
+          return res;
+        })
+        .catch(() => caches.match(req).then((m) => m || caches.match('/dashboard')))
+    );
+  }
+});
+`;
+}
 
 export interface CockpitApiOptions {
   cloudBaseUrl?: string;
@@ -124,8 +236,8 @@ export function loadCockpitAsset(
   }
   const assetsDir = path.resolve(process.cwd(), "data/cockpit-assets");
   const candidates: Array<{ file: string; mime: string }> = [
-    { file: `${clean}.jpg`, mime: "image/jpeg" },
     { file: `${clean}.png`, mime: "image/png" },
+    { file: `${clean}.jpg`, mime: "image/jpeg" },
     { file: `${clean}.webp`, mime: "image/webp" },
   ];
   for (const c of candidates) {

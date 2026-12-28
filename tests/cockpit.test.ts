@@ -45,11 +45,11 @@ describe("Phase 4 — Fabric HQ Sunday Studio SPA & Telegram Mini App", () => {
       expect(res.statusCode).toBe(200);
       expect(res.getHeaders()["content-type"]).toContain("text/html");
 
-      // Sunday Studio dark default & Sunlit Paper light mode
-      expect(html).toContain("#14151F");
-      expect(html).toContain("#1C1E2C");
-      expect(html).toContain("#FF9F7A");
-      expect(html).toContain("#FAF7F0");
+      // Porcelain & Celadon dark default & light mode
+      expect(html).toContain("#11151E");
+      expect(html).toContain("#181F2E");
+      expect(html).toContain("#FF8B7B");
+      expect(html).toContain("#F7F4EC");
 
       // Fonts & Telegram Mini App SDK
       expect(html).toContain("Bricolage Grotesque");

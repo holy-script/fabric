@@ -1,13 +1,15 @@
 #!/usr/bin/env bun
 /**
- * Fabric HQ — Nano Banana Cozy Studio UI Asset Generator
+ * Fabric HQ — East Asian Porcelain Painting UI Asset Generator
  *
- * Generates 4 lightweight, cohesive clay/risograph/lo-fi studio illustrations
- * under `data/cockpit-assets/` using GEMINI_API_KEY from local env / `.env`.
+ * Generates 4 cohesive Chinese Qinghua / Japanese Kyo-yaki porcelain illustrations
+ * under `data/cockpit-assets/` plus square PWA icons (`icon-192.png`, `icon-512.png`)
+ * using GEMINI_API_KEY from local env / `.env`.
  */
 
 import fs from "fs";
 import path from "path";
+import { execFileSync } from "child_process";
 
 const OUT_DIR = path.resolve(process.cwd(), "data/cockpit-assets");
 
@@ -22,30 +24,34 @@ function loadGeminiKey(): string {
   return "";
 }
 
-const ASSETS: Array<{ slug: string; filename: string; prompt: string }> = [
+const ASSETS: Array<{ slug: string; filename: string; width: number; prompt: string }> = [
   {
     slug: "companion",
-    filename: "companion.png",
+    filename: "companion.jpg",
+    width: 512,
     prompt:
-      "Cute cozy minimalist 3D soft matte clay studio companion mascot orb floating gently, wearing tiny retro round headphones, warm soft peach and periwinkle glow, dark twilight slate background #1C1E2C, playful lo-fi Sunday studio aesthetic, clean centered composition, no text, no watermark.",
+      "Circular East Asian porcelain medallion painting of a tranquil guardian tiger framed by swirling Qinghua cobalt-blue clouds and delicate pine needles on warm ivory-celadon porcelain glaze #EAE7DF, subtle cinnabar red hanko seal accent, fine ceramic brushwork and matte glaze texture, centered clean composition suitable for avatar and app icon, no text, no UI elements, no watermark.",
   },
   {
     slug: "lounge-banner",
-    filename: "lounge-banner.png",
+    filename: "lounge-banner.jpg",
+    width: 1440,
     prompt:
-      "Wide atmospheric cozy lo-fi creative studio desk shelf illustration in soft matte clay and risograph style, featuring a spinning vinyl record, ceramic matcha cup, open dotted notebook, tiny potted plant, and warm desk lamp glowing peach #FF9F7A against deep twilight periwinkle #14151F and #25283A, peaceful Japanese city-pop evening mood, no text, no people, no watermark.",
+      "Wide panoramic East Asian blue-and-white porcelain painting (Chinese Qinghua and Japanese Kyo-yaki style) of a serene guardian tiger resting beneath gnarled pine and bamboo beside misty mountain water and drifting clouds, Qinghua cobalt blue underglaze brushwork on warm ivory-celadon glaze with soft terracotta-ochre watercolor touches and a tiny cinnabar vermilion hanko seal in the corner, tranquil museum-quality ceramic texture, no text, no watermark.",
   },
   {
     slug: "vault-emblem",
-    filename: "vault-emblem.png",
+    filename: "vault-emblem.jpg",
+    width: 640,
     prompt:
-      "Playful minimalist soft matte clay illustration of stacked retro cassette tapes, glowing buttercream index cards #F6DC8C, and tiny twinkling periwinkle constellation stars #9BB1FF floating on a solid deep slate background #1C1E2C, cozy indie creative aesthetic, clean emblem framing, no text, no watermark.",
+      "East Asian blue-and-white porcelain painting of rolled calligraphy scrolls, bound thread-stitched notebooks, and blooming lotus and plum blossom branches in fine Qinghua cobalt ink wash and soft celadon glaze on warm ivory porcelain #EAE7DF, delicate cinnabar seal accent, clean centered emblem framing, matte ceramic glaze texture, no text, no watermark.",
   },
   {
     slug: "nightshift-moon",
-    filename: "nightshift-moon.png",
+    filename: "nightshift-moon.jpg",
+    width: 640,
     prompt:
-      "Cozy playful soft matte clay illustration of a peaceful crescent moon wearing a tiny pastel sleep mask resting next to a warm miniature glowing desk lamp, buttercream #F6DC8C and periwinkle #9BB1FF accents on deep twilight slate background #1C1E2C, charming studio aesthetic, centered icon style, no text, no watermark.",
+      "Midnight indigo-and-porcelain East Asian ink painting of a graceful crane beneath a luminous crescent moon and misty cedar branches, deep lacquer navy background #11151E with moonlit silver-blue cobalt brushwork, soft celadon mist, and warm antique gilt accents, serene ceramic glaze aesthetic, centered clean composition, no text, no watermark.",
   },
 ];
 
@@ -110,15 +116,40 @@ async function main() {
   let okCount = 0;
   for (const asset of ASSETS) {
     const outPath = path.join(OUT_DIR, asset.filename);
+    const tmpPath = path.join(OUT_DIR, `.${asset.slug}.tmp`);
     console.log(`Generating ${asset.slug} -> ${outPath}...`);
     const res = await generateWithGemini(apiKey, asset.prompt, models);
     if (!res) {
       console.warn(`  [skip] Could not generate ${asset.slug}`);
       continue;
     }
-    fs.writeFileSync(outPath, res.bytes);
+    fs.writeFileSync(tmpPath, res.bytes);
+    try {
+      execFileSync("sips", [
+        "-s",
+        "format",
+        "jpeg",
+        "-s",
+        "formatOptions",
+        "82",
+        "-Z",
+        String(asset.width),
+        tmpPath,
+        "--out",
+        outPath,
+      ], { stdio: "ignore" });
+      if (asset.slug === "companion") {
+        execFileSync("sips", ["-s", "format", "png", "-z", "512", "512", tmpPath, "--out", path.join(OUT_DIR, "icon-512.png")], { stdio: "ignore" });
+        execFileSync("sips", ["-s", "format", "png", "-z", "192", "192", tmpPath, "--out", path.join(OUT_DIR, "icon-192.png")], { stdio: "ignore" });
+        console.log("  [ok] Generated PWA icons icon-192.png & icon-512.png");
+      }
+      fs.unlinkSync(tmpPath);
+    } catch {
+      fs.renameSync(tmpPath, outPath);
+    }
+    const finalSize = fs.existsSync(outPath) ? Math.round(fs.statSync(outPath).size / 1024) : 0;
     console.log(
-      `  [ok] ${asset.filename} (${Math.round(res.bytes.length / 1024)} KB, ${res.mimeType}, via ${res.model})`
+      `  [ok] ${asset.filename} (${finalSize} KB, via ${res.model})`
     );
     okCount++;
   }
