@@ -204,4 +204,42 @@ describe("Phase 4 — Fabric HQ Console Auth", () => {
     await handler({ method: "POST", url: "/api/dashboard?action=ooda_dry_run", headers: { host: "fabric-hq.vercel.app" } } as any, postRes as any);
     expect(postRes.statusCode).toBe(401);
   });
+
+  test("falls back to default operator ID when TELEGRAM_USER_ID is unset", async () => {
+    delete process.env.TELEGRAM_USER_ID;
+    let sentChatId = "";
+    const ch = await createTelegramAuthChallenge({
+      skipFirestore: true,
+      fetcher: (async (_u: any, init?: RequestInit) => {
+        const body = JSON.parse(String(init?.body || "{}"));
+        sentChatId = String(body.chat_id || "");
+        return new Response(JSON.stringify({ ok: true }), { status: 200 });
+      }) as typeof fetch,
+    });
+    expect(ch.ok).toBe(true);
+    expect(ch.telegramSent).toBe(true);
+    expect(sentChatId).toBe("1131646846");
+  });
+
+  test("returns ok: false with clear error when Telegram sendMessage fails", async () => {
+    const failedApi = await createTelegramAuthChallenge({
+      skipFirestore: true,
+      fetcher: (async () =>
+        new Response(
+          JSON.stringify({ ok: false, description: "Bad Request: chat not found" }),
+          { status: 400 }
+        )) as typeof fetch,
+    });
+    expect(failedApi.ok).toBe(false);
+    expect(failedApi.telegramSent).toBe(false);
+    expect(failedApi.error).toContain("Bad Request: chat not found");
+
+    const missingToken = await createTelegramAuthChallenge({
+      skipFirestore: true,
+      botToken: "",
+    });
+    expect(missingToken.ok).toBe(false);
+    expect(missingToken.telegramSent).toBe(false);
+    expect(missingToken.error).toContain("TELEGRAM_BOT_TOKEN");
+  });
 });

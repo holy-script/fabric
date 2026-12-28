@@ -9,7 +9,11 @@
 import { SUNDAY_STUDIO_CSS } from "./ui-styles.js";
 import { CONSOLE_CLIENT_JS, SIGNIN_CLIENT_JS } from "./ui-script.js";
 
+const FAVICON_SVG = `<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'><rect width='64' height='64' rx='16' fill='%231c1917'/><path d='M20 18h24v8H28v6h13v8H28v10h-8V18z' fill='%23f6b092'/><circle cx='44' cy='44' r='5' fill='%23f6b092'/></svg>`;
+
 const FONT_LINKS = `
+  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,${FAVICON_SVG}" />
+  <link rel="apple-touch-icon" href="/api/dashboard?asset=companion" />
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:wght@500;600;700&family=Fira+Code:wght@400;500&family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap" rel="stylesheet" />

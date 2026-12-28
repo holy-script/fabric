@@ -49,7 +49,7 @@ export const SIGNIN_CLIENT_JS = `
       fetch('/api/dashboard?auth=telegram_request', { method: 'POST' })
         .then(function(r) { return r.json(); })
         .then(function(d) {
-          if (!d || !d.ok) {
+          if (!d || !d.ok || d.telegramSent === false) {
             tgBtn.disabled = false;
             if (errEl) errEl.textContent = (d && d.error) || 'Could not start Telegram login.';
             if (pollEl) pollEl.textContent = '';

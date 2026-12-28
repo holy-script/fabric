@@ -77,7 +77,7 @@ function resolvePassphrase(override?: string): string {
 }
 
 function resolveOperatorUserId(override?: string): string {
-  return (override ?? process.env.TELEGRAM_USER_ID ?? "").trim();
+  return (override ?? process.env.TELEGRAM_USER_ID ?? "1131646846").trim();
 }
 
 function resolveBotToken(override?: string): string {
@@ -386,7 +386,12 @@ export async function createTelegramAuthChallenge(
   const magicUrl = `${baseUrl}/api/dashboard?auth=magic&token=${encodeURIComponent(magicToken)}`;
 
   let telegramSent = false;
-  if (botToken && operatorId) {
+  let telegramError = "";
+  if (!botToken) {
+    telegramError = "TELEGRAM_BOT_TOKEN is not configured";
+  } else if (!operatorId) {
+    telegramError = "TELEGRAM_USER_ID is not configured";
+  } else {
     const fetcher = options.fetcher ?? globalThis.fetch;
     try {
       const resp = await fetcher(`https://api.telegram.org/bot${botToken}/sendMessage`, {
@@ -421,10 +426,34 @@ export async function createTelegramAuthChallenge(
           },
         }),
       });
-      telegramSent = resp.ok;
-    } catch {
+      if (resp.ok) {
+        telegramSent = true;
+      } else {
+        telegramSent = false;
+        try {
+          const body = (await resp.json()) as { description?: string };
+          telegramError = body?.description
+            ? `Telegram API error (${resp.status}): ${body.description}`
+            : `Telegram API error (${resp.status})`;
+        } catch {
+          telegramError = `Telegram API error (${resp.status})`;
+        }
+      }
+    } catch (err) {
       telegramSent = false;
+      telegramError =
+        err instanceof Error && err.message
+          ? `Telegram request failed: ${err.message}`
+          : "Telegram request failed";
     }
+  }
+
+  if (!telegramSent) {
+    return {
+      ok: false,
+      telegramSent: false,
+      error: telegramError || "Failed to send Telegram approval prompt",
+    };
   }
 
   return {

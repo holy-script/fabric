@@ -6,6 +6,7 @@ import {
   loadCockpitAsset,
 } from "../src/web/cockpit-api.js";
 import { mintCockpitSessionToken, SESSION_COOKIE_NAME } from "../src/web/cockpit-auth.js";
+import { renderMissionControlHtml, renderSignInHtml } from "../src/web/cockpit-ui.js";
 
 function createMockRes() {
   const headers: Record<string, string> = {};
@@ -154,5 +155,17 @@ describe("Phase 4 — Fabric HQ 6-Workspace Console & Cozy Assets", () => {
     const dRes = await executeCockpitAction("dream_run", {}, opts);
     expect(dRes.status).toBe(200);
     expect(dRes.body.ok).toBe(true);
+  });
+
+  test("includes Sunday Studio inline SVG favicon and apple-touch-icon in both shells", () => {
+    const signInHtml = renderSignInHtml();
+    const consoleHtml = renderMissionControlHtml();
+    for (const html of [signInHtml, consoleHtml]) {
+      expect(html).toContain('<link rel="icon" type="image/svg+xml" href="data:image/svg+xml,');
+      expect(html).toContain('<link rel="apple-touch-icon" href="/api/dashboard?asset=companion"');
+      expect(html).toContain("%231c1917");
+      expect(html).toContain("%23f6b092");
+    }
+    expect(signInHtml).toContain("d.telegramSent === false");
   });
 });
