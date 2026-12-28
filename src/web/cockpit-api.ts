@@ -20,7 +20,28 @@ import {
   getRecentTrades,
   getActiveSession,
   createTrade,
+  startSession,
+  clearSession,
+  createKnowledgeItem,
+  hasKnowledgeItemBySourceUrl,
 } from "../db/firestore.js";
+import {
+  isNotionConfigured,
+  queryNotionKnowledgeDatabase,
+  fetchNotionPageMarkdown,
+  syncKnowledgeItemToNotion,
+} from "../notion/client.js";
+import {
+  parseInstagramExport,
+  buildFallbackReelCard,
+  normalizeInstagramReelUrl,
+} from "../integrations/instagram/json-import.js";
+import { defaultCalendarService } from "../services/calendar.js";
+import {
+  SKILL_TREE_BRANCHES,
+  SKILL_TREE_SEED_NODES,
+  SKILL_TREE_SEED_EDGES,
+} from "../graph/seed-constellation.js";
 import { listSongs, listPlaylists, getRecentPlayback } from "../music/store.js";
 import { defaultStudyDeckRegistry } from "../modules/study-decks/registry.js";
 import { searchGraph, getOrLoadGraph } from "../graph/query.js";
@@ -546,11 +567,18 @@ export async function aggregateCockpitSnapshot(
   };
 }
 
-function summarizeTrades(trades: any[]) {
-  const nowMs = Date.now();
-  const startOfDay = new Date();
-  startOfDay.setHours(0, 0, 0, 0);
-  const dayStartMs = startOfDay.getTime();
+const IST_OFFSET_MS = 5.5 * 3600_000;
+
+export function getIstDayStartMs(nowMs: number = Date.now()): number {
+  const istNow = new Date(nowMs + IST_OFFSET_MS);
+  const y = istNow.getUTCFullYear();
+  const m = istNow.getUTCMonth();
+  const d = istNow.getUTCDate();
+  return Date.UTC(y, m, d) - IST_OFFSET_MS;
+}
+
+export function summarizeTrades(trades: any[], nowMs: number = Date.now()) {
+  const dayStartMs = getIstDayStartMs(nowMs);
   const weekAgoMs = nowMs - 7 * 86_400_000;
 
   let todayFocus = 0;
@@ -588,6 +616,31 @@ function summarizeTrades(trades: any[]) {
       factsCount: weekFacts,
     },
   };
+}
+
+function computeTodayCalendarFocusHours(events: any[], nowMs: number = Date.now()): number {
+  const dayStart = getIstDayStartMs(nowMs);
+  const dayEnd = dayStart + 86_400_000;
+  let totalMs = 0;
+  for (const ev of Array.isArray(events) ? events : []) {
+    const startMs = ev?.startTime ? Date.parse(ev.startTime) : NaN;
+    const endMs = ev?.endTime ? Date.parse(ev.endTime) : NaN;
+    if (!Number.isFinite(startMs) || !Number.isFinite(endMs) || endMs <= startMs) continue;
+    const title = String(ev.title || "").toLowerCase();
+    const cat = String(ev.category || "").toLowerCase();
+    const isFocusLike =
+      cat === "focus" ||
+      cat === "study" ||
+      cat === "trade" ||
+      /(focus|deep|study|work|sprint|build|code|iitm|review)/.test(title);
+    if (!isFocusLike) continue;
+    const overlapStart = Math.max(startMs, dayStart);
+    const overlapEnd = Math.min(endMs, dayEnd);
+    if (overlapEnd > overlapStart) {
+      totalMs += overlapEnd - overlapStart;
+    }
+  }
+  return Math.round((totalMs / 3_600_000) * 100) / 100;
 }
 
 export async function getCockpitViewData(
@@ -633,6 +686,11 @@ export async function getCockpitViewData(
 
       const tradesList = Array.isArray(recentTrades) ? recentTrades : [];
       const tradeSummary = summarizeTrades(tradesList);
+      const calendarEvents = Array.isArray(calendar?.payload) ? calendar.payload : [];
+      const todayCalendarFocusHours = computeTodayCalendarFocusHours(calendarEvents);
+      const activeElapsedMinutes = activeSession?.startedAt
+        ? Math.max(0, Math.round((Date.now() - new Date(activeSession.startedAt).getTime()) / 60_000))
+        : 0;
       const sonic = summarizeSonicMind(songs, playlists, recentPlayback);
 
       // Build unified chronological activity stream
@@ -706,6 +764,7 @@ export async function getCockpitViewData(
                   taskDescription: activeSession.taskDescription,
                   startedAt: activeSession.startedAt,
                   focusExpectedHours: activeSession.focusExpectedHours,
+                  elapsedMinutes: activeElapsedMinutes,
                 }
               : null,
             lastHumanSignalAt: (userState as any)?.lastHumanSignalAt ?? null,
@@ -716,12 +775,18 @@ export async function getCockpitViewData(
             averageEnergyDelta: userState?.averageEnergyDelta ?? 0,
           },
           trades: {
-            summary: tradeSummary,
+            summary: {
+              ...tradeSummary,
+              today: {
+                ...tradeSummary.today,
+                calendarFocusHours: todayCalendarFocusHours,
+              },
+            },
             recent: tradesList.slice(0, 10),
           },
           calendar: {
             available: Boolean(calendar?.available),
-            events: Array.isArray(calendar?.payload) ? calendar.payload.slice(0, 6) : [],
+            events: calendarEvents.slice(0, 6),
           },
           sonicMind: sonic,
           stream: stream.slice(0, 20),
@@ -765,26 +830,33 @@ export async function getCockpitViewData(
       const quadrant = (params.quadrant ?? "").trim().toLowerCase();
       const category = (params.category ?? "").trim().toLowerCase();
       const tag = (params.tag ?? "").trim().toLowerCase();
+      const sourceFilter = (params.source ?? "all").trim().toLowerCase();
       const limit = Math.max(1, Math.min(100, Number(params.limit || "24")));
       const offset = Math.max(0, Number(params.offset || "0"));
       const includeSuperseded = params.includeSuperseded !== "false";
       const errors: string[] = [];
+      const notionConfigured = isNotionConfigured();
+      const shouldQueryNotion = notionConfigured && sourceFilter !== "graph" && !skipFs;
 
-      const [searchRes, fullGraph, exploreRes] = await Promise.all([
-        withTimeout(
-          searchGraph(q || "focus flow systems", 120, { includeRecentOverlay: !skipFs }),
-          dbTimeoutMs,
-          { nodes: [], edges: [] } as any,
-          (e) => errors.push(e),
-          "searchGraph"
-        ),
-        withTimeout(
-          getOrLoadGraph(),
-          dbTimeoutMs,
-          { nodes: [], edges: [], clusters: [], metadata: {} } as any,
-          (e) => errors.push(e),
-          "getOrLoadGraph"
-        ),
+      const [searchRes, fullGraph, exploreRes, notionRes] = await Promise.all([
+        sourceFilter === "notion"
+          ? Promise.resolve({ nodes: [], edges: [] } as any)
+          : withTimeout(
+              searchGraph(q || "focus flow systems", 120, { includeRecentOverlay: !skipFs }),
+              dbTimeoutMs,
+              { nodes: [], edges: [] } as any,
+              (e) => errors.push(e),
+              "searchGraph"
+            ),
+        sourceFilter === "notion"
+          ? Promise.resolve({ nodes: [], edges: [], clusters: [], metadata: {} } as any)
+          : withTimeout(
+              getOrLoadGraph(),
+              dbTimeoutMs,
+              { nodes: [], edges: [], clusters: [], metadata: {} } as any,
+              (e) => errors.push(e),
+              "getOrLoadGraph"
+            ),
         baseUrl
           ? fetchCloudJson(
               baseUrl,
@@ -793,6 +865,15 @@ export async function getCockpitViewData(
               { timeoutMs, fetcher }
             )
           : Promise.resolve({ ok: false, status: 0, data: null, error: undefined as string | undefined }),
+        shouldQueryNotion
+          ? withTimeout(
+              queryNotionKnowledgeDatabase({ query: q || undefined, category: category || undefined, limit: 40 }),
+              Math.min(timeoutMs, 4500),
+              { items: [], nextCursor: null, hasMore: false },
+              (e) => errors.push(e),
+              "notionVault"
+            )
+          : Promise.resolve({ items: [], nextCursor: null, hasMore: false }),
       ]);
 
       if (baseUrl && !exploreRes.ok) {
@@ -800,43 +881,124 @@ export async function getCockpitViewData(
       }
 
       const sourceNodes = q ? searchRes.nodes || [] : fullGraph.nodes || [];
-      let items: Array<Record<string, any>> = sourceNodes.map((n: any) => {
-        const sourceUrl = String(n.properties?.sourceUrl || "");
-        const tgUrl =
-          getVaultTelegramUrl(sourceUrl) ||
-          String(n.properties?.telegramStreamUrl || n.properties?.telegramUrl || n.properties?.streamUrl || "");
-        return {
-          id: n.id,
-          title: n.label || n.title || n.id,
-          type: n.type || "concept",
-          description: n.description || "",
-          quadrant: String(n.properties?.quadrant || ""),
-          category: String(n.properties?.category || n.type || ""),
-          tags: Array.isArray(n.properties?.tags) ? n.properties.tags : [],
-          takeaway: String(n.properties?.actionableTakeaway || ""),
-          sourceUrl,
-          notionUrl: String(n.properties?.notionUrl || ""),
-          telegramUrl: tgUrl,
-          author: String(n.properties?.author || ""),
-        };
-      });
+      const graphItems: Array<Record<string, any>> =
+        sourceFilter === "notion"
+          ? []
+          : sourceNodes.map((n: any) => {
+              const sourceUrl = String(n.properties?.sourceUrl || "");
+              const tgUrl =
+                getVaultTelegramUrl(sourceUrl) ||
+                String(n.properties?.telegramStreamUrl || n.properties?.telegramUrl || n.properties?.streamUrl || "");
+              return {
+                id: n.id,
+                title: n.label || n.title || n.id,
+                type: n.type || "concept",
+                description: n.description || "",
+                quadrant: String(n.properties?.quadrant || ""),
+                category: String(n.properties?.category || n.type || ""),
+                tags: Array.isArray(n.properties?.tags) ? n.properties.tags : [],
+                takeaway: String(n.properties?.actionableTakeaway || ""),
+                sourceUrl,
+                notionUrl: String(n.properties?.notionUrl || ""),
+                telegramUrl: tgUrl,
+                author: String(n.properties?.author || ""),
+                source: "graph",
+              };
+            });
+
+      // Merge & deduplicate Notion live items with Graph items by normalized URL or title
+      const notionItems = Array.isArray(notionRes.items) ? notionRes.items : [];
+      const seenKeys = new Map<string, Record<string, any>>();
+      const normKey = (it: Record<string, any>) => {
+        const u = String(it.sourceUrl || "").trim().toLowerCase().replace(/\/+$/, "");
+        if (u) return `url:${u}`;
+        return `title:${String(it.title || "").trim().toLowerCase()}`;
+      };
+      let items: Array<Record<string, any>> = [];
+      for (const it of notionItems) {
+        const k = normKey(it);
+        seenKeys.set(k, it);
+        items.push(it);
+      }
+      for (const it of graphItems) {
+        const k = normKey(it);
+        const existing = seenKeys.get(k);
+        if (existing) {
+          existing.source = "both";
+          if (!existing.telegramUrl && it.telegramUrl) existing.telegramUrl = it.telegramUrl;
+          if (!existing.quadrant && it.quadrant) existing.quadrant = it.quadrant;
+          if (!existing.author && it.author) existing.author = it.author;
+        } else {
+          seenKeys.set(k, it);
+          items.push(it);
+        }
+      }
 
       if (quadrant) {
-        items = items.filter((it) => it.quadrant.toLowerCase() === quadrant);
+        items = items.filter((it) => String(it.quadrant || "").toLowerCase() === quadrant);
       }
       if (category) {
         items = items.filter(
-          (it) => it.category.toLowerCase() === category || it.type.toLowerCase() === category
+          (it) => String(it.category || "").toLowerCase() === category || String(it.type || "").toLowerCase() === category
         );
       }
       if (tag) {
         items = items.filter((it) =>
-          it.tags.some((t: string) => String(t).toLowerCase().includes(tag))
+          (it.tags || []).some((t: string) => String(t).toLowerCase().includes(tag))
         );
       }
 
       const total = items.length;
       const paged = items.slice(offset, offset + limit);
+
+      const rawExplore = (exploreRes.ok && exploreRes.data ? exploreRes.data : { nodes: [], edges: [] }) as {
+        nodes?: Array<Record<string, any>>;
+        edges?: Array<Record<string, any>>;
+      };
+      const liveNodes = Array.isArray(rawExplore.nodes) ? rawExplore.nodes : [];
+      const liveEdges = Array.isArray(rawExplore.edges) ? rawExplore.edges : [];
+      const branchById = new Map(SKILL_TREE_SEED_NODES.map((n) => [n.id, n.branch]));
+      const seededFallback = liveNodes.length < 1;
+
+      let mergedNodes: Array<Record<string, any>> = [];
+      let mergedEdges: Array<Record<string, any>> = [];
+      if (seededFallback) {
+        mergedNodes = SKILL_TREE_SEED_NODES.map((n) => ({
+          ...n,
+          sessions_count: 0,
+          seeded: true,
+        }));
+        mergedEdges = SKILL_TREE_SEED_EDGES.map((e) => ({
+          ...e,
+          superseded_at: null,
+          seeded: true,
+        }));
+      } else {
+        const nodeMap = new Map<string, Record<string, any>>();
+        for (const sn of SKILL_TREE_SEED_NODES) {
+          nodeMap.set(sn.id, { ...sn, sessions_count: 0, seeded: true });
+        }
+        for (const ln of liveNodes) {
+          const id = String(ln.id || "");
+          if (!id) continue;
+          const prev = nodeMap.get(id) || {};
+          nodeMap.set(id, {
+            ...prev,
+            ...ln,
+            branch: ln.branch || branchById.get(id) || "systems",
+            seeded: false,
+          });
+        }
+        mergedNodes = Array.from(nodeMap.values());
+        const edgeSeen = new Set<string>();
+        for (const e of [...liveEdges, ...SKILL_TREE_SEED_EDGES]) {
+          const k = `${e.source_id}::${e.relation}::${e.target_id}`;
+          if (!edgeSeen.has(k)) {
+            edgeSeen.add(k);
+            mergedEdges.push(e);
+          }
+        }
+      }
 
       return {
         status: 200,
@@ -847,12 +1009,18 @@ export async function getCockpitViewData(
           total,
           offset,
           limit,
-          source: q ? "searchGraph" : "fullGraph",
+          source: sourceFilter === "notion" ? "notion" : q ? "searchGraph" : "fullGraph",
+          notionConfigured,
+          notionCount: notionItems.length,
           items: paged,
           clusters: (fullGraph.clusters || []).slice(0, 24),
-          biTemporalGraph: exploreRes.ok
-            ? exploreRes.data
-            : { nodes: [], edges: [] },
+          biTemporalGraph: {
+            nodes: mergedNodes,
+            edges: mergedEdges,
+            branches: SKILL_TREE_BRANCHES,
+            seededFallback,
+            liveNodeCount: liveNodes.length,
+          },
           errors,
         },
       };
@@ -920,7 +1088,20 @@ export async function getCockpitViewData(
           withTimeout(listSongs(), dbTimeoutMs, [], (e) => errors.push(e), "listSongs"),
           withTimeout(listPlaylists(), dbTimeoutMs, [], (e) => errors.push(e), "listPlaylists"),
           withTimeout(getRecentPlayback(10), dbTimeoutMs, [], (e) => errors.push(e), "getRecentPlayback"),
-          withTimeout(readCalendarSensor({ fetcher }), timeoutMs, { available: false, payload: [] } as any, (e) => errors.push(e), "calendar"),
+          withTimeout(
+            defaultCalendarService
+              .fetchLiveEvents({
+                timeMin: new Date(getIstDayStartMs()),
+                timeMax: new Date(Date.now() + 7 * 86_400_000),
+                limit: 40,
+                fetcher,
+              })
+              .then((events) => ({ available: true, payload: events })),
+            timeoutMs,
+            { available: false, payload: [] } as any,
+            (e) => errors.push(e),
+            "calendar"
+          ),
         ]);
 
       const igSafety = validateInstagramCookieSafety(igSession);
@@ -1386,6 +1567,113 @@ export async function executeCockpitAction(
       };
     }
 
+    case "graph_seed_defaults": {
+      const missing = requireCloud();
+      if (missing) return missing;
+      let nodesUpserted = 0;
+      let edgesLinked = 0;
+      for (const node of SKILL_TREE_SEED_NODES) {
+        const nr = await fetchCloudJson(baseUrl, apiSecret, "/graph/node", {
+          method: "POST",
+          body: { ...node, recordHumanSignal: false },
+          timeoutMs,
+          fetcher,
+        });
+        if (nr.ok) nodesUpserted++;
+      }
+      for (const edge of SKILL_TREE_SEED_EDGES) {
+        const er = await fetchCloudJson(baseUrl, apiSecret, "/graph/edge", {
+          method: "POST",
+          body: { ...edge },
+          timeoutMs,
+          fetcher,
+        });
+        if (er.ok) edgesLinked++;
+      }
+      return {
+        status: 200,
+        body: {
+          ok: true,
+          nodesUpserted,
+          edgesLinked,
+          totalSeedNodes: SKILL_TREE_SEED_NODES.length,
+          totalSeedEdges: SKILL_TREE_SEED_EDGES.length,
+        },
+      };
+    }
+
+    case "graph_node_create": {
+      const id = String(payload.id || payload.title || "")
+        .toLowerCase()
+        .replace(/[^a-z0-9]+/g, "-")
+        .replace(/^-|-$/g, "")
+        .slice(0, 48);
+      const title = String(payload.title || "").trim();
+      if (!id || !title) {
+        return { status: 400, body: { ok: false, error: "Fields 'title' (and valid slug) are required" } };
+      }
+      const nodeBody = {
+        id,
+        title,
+        branch: String(payload.branch || "systems"),
+        state: String(payload.state || "incubating"),
+        level: Math.max(1, Math.min(3, Number(payload.level || 1))),
+        evolution_status: String(payload.evolution_status || "experiment"),
+        what_works: String(payload.what_works || ""),
+        failure_mode: String(payload.failure_mode || ""),
+        next_atom: String(payload.next_atom || "Spend 5 focused minutes exploring this node"),
+        tags: Array.isArray(payload.tags)
+          ? payload.tags
+          : String(payload.tags || "")
+              .split(",")
+              .map((t) => t.trim())
+              .filter(Boolean),
+        refs: [],
+        recordHumanSignal: false,
+      };
+      if (!baseUrl) {
+        return { status: 200, body: { ok: true, node: nodeBody, localOnly: true } };
+      }
+      const res = await fetchCloudJson(baseUrl, apiSecret, "/graph/node", {
+        method: "POST",
+        body: nodeBody,
+        timeoutMs,
+        fetcher,
+      });
+      return {
+        status: res.ok ? 201 : res.status || 502,
+        body: (res.data as Record<string, unknown>) ?? { ok: false, error: res.error },
+      };
+    }
+
+    case "graph_node_touch": {
+      const id = String(payload.id || "").trim();
+      if (!id) {
+        return { status: 400, body: { ok: false, error: "Field 'id' is required" } };
+      }
+      const touchedAt = new Date().toISOString();
+      if (!baseUrl) {
+        return { status: 200, body: { ok: true, id, last_touched_at: touchedAt, localOnly: true } };
+      }
+      const res = await fetchCloudJson(baseUrl, apiSecret, "/graph/node", {
+        method: "POST",
+        body: {
+          id,
+          increment_sessions: true,
+          last_touched_at: touchedAt,
+          recordHumanSignal: true,
+        },
+        timeoutMs,
+        fetcher,
+      });
+      return {
+        status: res.ok ? 200 : res.status || 502,
+        body: res.ok
+          ? { ok: true, id, last_touched_at: touchedAt, ...((res.data as Record<string, unknown>) || {}) }
+          : { ok: false, error: res.error },
+      };
+    }
+
     case "ooda_dry_run": {
       const missing = requireCloud();
       if (missing) return missing;
@@ -1518,6 +1806,326 @@ export async function executeCockpitAction(
     case "ig_resume": {
       await resumeInstagramPoller();
       return { status: 200, body: { ok: true, resumed: true } };
+    }
+
+    // ── Notion SDK Page Reader ──
+    case "notion_page_read": {
+      const pageIdOrUrl = String(payload.pageId || payload.notionUrl || payload.id || "").trim();
+      if (!pageIdOrUrl) {
+        return { status: 400, body: { ok: false, error: "Missing 'pageId' or 'notionUrl'" } };
+      }
+      const res = await fetchNotionPageMarkdown(pageIdOrUrl);
+      return { status: res.ok ? 200 : 404, body: res as unknown as Record<string, unknown> };
+    }
+
+    // ── Live Focus Session Timer ──
+    case "focus_session_start": {
+      const taskDescription = String(payload.taskDescription || payload.task || "Deep Focus Block").trim();
+      const focusExpectedHours = Math.max(0.25, Math.min(8, Number(payload.focusExpectedHours || 1)));
+      const startedAt = new Date();
+      if (!options.skipFirestore && process.env.FABRIC_SKIP_FIRESTORE !== "1") {
+        await startSession({
+          userId,
+          taskDescription,
+          startedAt,
+          focusExpectedHours,
+          tags: ["console", "focus-timer"],
+        });
+      }
+      await recordHumanSignal(userId, "focus_session_start").catch(() => {});
+      return {
+        status: 200,
+        body: {
+          ok: true,
+          activeSession: {
+            taskDescription,
+            startedAt: startedAt.toISOString(),
+            focusExpectedHours,
+            elapsedMinutes: 0,
+          },
+        },
+      };
+    }
+
+    case "focus_session_stop": {
+      const skipFs = Boolean(options.skipFirestore) || process.env.FABRIC_SKIP_FIRESTORE === "1";
+      const existing = skipFs ? null : await getActiveSession(userId).catch(() => null);
+      const startedMs = existing?.startedAt
+        ? new Date(existing.startedAt).getTime()
+        : payload.startedAt
+          ? Date.parse(String(payload.startedAt))
+          : Date.now() - 30 * 60_000;
+      const elapsedHours = Math.max(0.08, Math.round(((Date.now() - startedMs) / 3_600_000) * 100) / 100);
+      const desc = String(payload.summary || existing?.taskDescription || "Deep Focus Session").trim();
+      const tradeInput = {
+        userId,
+        timestamp: new Date(),
+        moduleName: "Focus Timer",
+        tradeType: "builder" as const,
+        focusActualHours: elapsedHours,
+        factsYield: desc.slice(0, 180),
+        fundsCost: 0,
+        fundsYield: 0,
+        energyDelta: Number(payload.energyDelta ?? 1),
+        tags: ["console", "focus-timer"],
+        notes: `Completed timed focus session (${Math.round(elapsedHours * 60)}m): ${desc}`,
+      };
+      if (!skipFs) {
+        await createTrade(tradeInput).catch(() => {});
+        await clearSession(userId).catch(() => {});
+      }
+      return {
+        status: 200,
+        body: { ok: true, elapsedHours, trade: tradeInput },
+      };
+    }
+
+    // ── Interactive Study Decks Runner ──
+    case "study_deck_load": {
+      const deckId = String(payload.deckId || payload.id || "").trim();
+      if (!deckId) {
+        return { status: 400, body: { ok: false, error: "Missing 'deckId'" } };
+      }
+      const deck = defaultStudyDeckRegistry.resolveDeck(deckId);
+      if (!deck) {
+        return { status: 404, body: { ok: false, error: `Study deck not found: ${deckId}` } };
+      }
+      const bank = defaultStudyDeckRegistry.loadDeckQuestions(deck.id) || {
+        title: deck.title,
+        questions: [],
+      };
+      return {
+        status: 200,
+        body: {
+          ok: true,
+          deck,
+          bank: {
+            title: bank.title,
+            total: bank.questions.length,
+            questions: bank.questions.slice(0, 60),
+          },
+        },
+      };
+    }
+
+    // ── Sensor Refresh (Cloud Brain + GitHub REST + Calendar) ──
+    case "sensor_refresh": {
+      const username = (process.env.GITHUB_USERNAME || "holy-script").trim();
+      const ghHeaders: Record<string, string> = {
+        Accept: "application/vnd.github+json",
+        "User-Agent": "Fabric-HQ-Console",
+      };
+      if (process.env.GITHUB_TOKEN) {
+        ghHeaders["Authorization"] = `Bearer ${process.env.GITHUB_TOKEN}`;
+      }
+
+      const [cloudRefresh, ghEvents, calEvents] = await Promise.all([
+        baseUrl
+          ? fetchCloudJson(baseUrl, apiSecret, "/sensors/refresh", {
+              method: "POST",
+              body: {},
+              timeoutMs: 6000,
+              fetcher,
+            })
+          : Promise.resolve({ ok: false, status: 0, data: null }),
+        withTimeout(
+          fetcher(`https://api.github.com/users/${encodeURIComponent(username)}/events/public?per_page=8`, {
+            headers: ghHeaders,
+          }).then(async (r) => (r.ok ? ((await r.json()) as any[]) : [])),
+          5000,
+          []
+        ),
+        withTimeout(
+          defaultCalendarService.fetchLiveEvents({
+            timeMin: new Date(getIstDayStartMs()),
+            timeMax: new Date(Date.now() + 7 * 86_400_000),
+            limit: 40,
+            fetcher,
+          }),
+          5000,
+          []
+        ),
+      ]);
+
+      const recentCommits = (Array.isArray(ghEvents) ? ghEvents : [])
+        .filter((e) => e?.type === "PushEvent" || e?.type === "PullRequestEvent" || e?.type === "CreateEvent")
+        .slice(0, 6)
+        .map((e) => ({
+          type: String(e.type),
+          repo: String(e.repo?.name || ""),
+          message:
+            e.type === "PushEvent"
+              ? String(e.payload?.commits?.[0]?.message || `${e.payload?.size || 1} commit(s)`)
+              : e.type === "PullRequestEvent"
+                ? String(e.payload?.pull_request?.title || "Pull request")
+                : String(e.payload?.ref || e.payload?.ref_type || "Created"),
+          at: String(e.created_at || new Date().toISOString()),
+        }));
+
+      return {
+        status: 200,
+        body: {
+          ok: true,
+          refreshedAt: new Date().toISOString(),
+          cloudRefreshed: Boolean(cloudRefresh.ok),
+          githubUsername: username,
+          recentCommits,
+          calendarEventsCount: calEvents.length,
+        },
+      };
+    }
+
+    // ── Instagram Saved Reels JSON Drag-and-Drop Batch Importer ──
+    case "ig_import_json_batch": {
+      const rawItems = payload.items;
+      if (!rawItems) {
+        return { status: 400, body: { ok: false, error: "Field 'items' is required" } };
+      }
+      const parsed = parseInstagramExport(rawItems).slice(0, 25);
+      const skipFs = Boolean(options.skipFirestore) || process.env.FABRIC_SKIP_FIRESTORE === "1";
+      let processed = 0;
+      let skippedDuplicates = 0;
+      let failed = 0;
+      const results: Array<{ url: string; title: string; quadrant: string; status: string }> = [];
+
+      const seenBatch = new Set<string>();
+      for (const item of parsed) {
+        const cleanUrl = normalizeInstagramReelUrl(item.url);
+        if (!cleanUrl) {
+          failed++;
+          continue;
+        }
+        if (seenBatch.has(cleanUrl)) {
+          skippedDuplicates++;
+          continue;
+        }
+        seenBatch.add(cleanUrl);
+
+        try {
+          const exists = skipFs ? false : await hasKnowledgeItemBySourceUrl(cleanUrl).catch(() => false);
+          if (exists) {
+            skippedDuplicates++;
+            results.push({ url: cleanUrl, title: item.title || cleanUrl, quadrant: "Facts", status: "duplicate" });
+            continue;
+          }
+
+          const card = buildFallbackReelCard({ ...item, url: cleanUrl });
+          const knowledgeItem = {
+            title: card.title,
+            category: card.category,
+            content: `${card.summary}\n\nSource: ${cleanUrl}`,
+            actionableTakeaway: card.actionableTakeaway,
+            tags: card.tags,
+            sourceUrl: cleanUrl,
+            author: card.author,
+            quadrant: card.quadrant,
+            timestamp: item.savedAt || new Date(),
+            createdBy: userId,
+          } as any;
+
+          if (!skipFs) {
+            await createKnowledgeItem(knowledgeItem);
+            if (isNotionConfigured()) {
+              await syncKnowledgeItemToNotion(knowledgeItem).catch(() => {});
+            }
+          }
+          processed++;
+          results.push({ url: cleanUrl, title: card.title, quadrant: card.quadrant, status: skipFs ? "dry_run" : "imported" });
+        } catch {
+          failed++;
+          results.push({ url: cleanUrl, title: item.title || cleanUrl, quadrant: "Facts", status: "failed" });
+        }
+      }
+
+      return {
+        status: 200,
+        body: {
+          ok: true,
+          processed,
+          skippedDuplicates,
+          failed,
+          totalReceived: parsed.length,
+          items: results,
+        },
+      };
+    }
+
+    // ── Embedded Calendar Block & Auto-Organizer ──
+    case "calendar_add_block": {
+      const title = String(payload.title || "").trim();
+      if (!title) {
+        return { status: 400, body: { ok: false, error: "Field 'title' is required" } };
+      }
+      const durationMinutes = Math.max(10, Math.min(480, Number(payload.durationMinutes || 60)));
+      const startTime = payload.startTime ? new Date(String(payload.startTime)) : new Date();
+      const category = (String(payload.category || "focus") as any) || "focus";
+      const event = await defaultCalendarService.blockTime({
+        title,
+        description: typeof payload.description === "string" ? payload.description : "Created from Fabric HQ",
+        startTime,
+        durationMinutes,
+        category,
+      });
+      return { status: 201, body: { ok: true, event } };
+    }
+
+    case "calendar_organize": {
+      const dayStart = getIstDayStartMs();
+      const dayEnd = dayStart + 86_400_000;
+      const existing = await defaultCalendarService
+        .fetchLiveEvents({ timeMin: new Date(dayStart), timeMax: new Date(dayEnd), limit: 40, fetcher })
+        .catch(() => []);
+      const busyRanges = existing
+        .map((ev) => [Date.parse(ev.startTime), Date.parse(ev.endTime)] as [number, number])
+        .filter(([s, e]) => Number.isFinite(s) && Number.isFinite(e) && e > s);
+
+      const candidateSlots: Array<{ hourIst: number; minIst: number; mins: number; title: string; category: "focus" | "study" | "break" | "review" }> = [
+        { hourIst: 9, minIst: 30, mins: 90, title: "Deep Focus Sprint (Morning)", category: "focus" },
+        { hourIst: 11, minIst: 15, mins: 20, title: "Reset & Walk Break", category: "break" },
+        { hourIst: 14, minIst: 0, mins: 60, title: "Study Deck Active Recall", category: "study" },
+        { hourIst: 16, minIst: 30, mins: 60, title: "Builder Output Block", category: "focus" },
+        { hourIst: 21, minIst: 30, mins: 20, title: "Evening 4F Reflection", category: "review" },
+      ];
+
+      const nowMs = Date.now();
+      const dryRun = payload.dryRun === true;
+      const planned: any[] = [];
+      for (const slot of candidateSlots) {
+        const sMs = dayStart + (slot.hourIst * 60 + slot.minIst) * 60_000;
+        const eMs = sMs + slot.mins * 60_000;
+        if (eMs <= nowMs) continue;
+        const overlaps = busyRanges.some(([bs, be]) => sMs < be && eMs > bs);
+        if (overlaps) continue;
+        if (dryRun) {
+          planned.push({
+            title: slot.title,
+            category: slot.category,
+            startTime: new Date(sMs).toISOString(),
+            endTime: new Date(eMs).toISOString(),
+            durationMinutes: slot.mins,
+          });
+        } else {
+          const ev = await defaultCalendarService.blockTime({
+            title: slot.title,
+            description: "Auto-organized balanced block from Fabric HQ",
+            startTime: new Date(sMs),
+            durationMinutes: slot.mins,
+            category: slot.category,
+          });
+          planned.push(ev);
+          busyRanges.push([sMs, eMs]);
+        }
+      }
+
+      return {
+        status: 200,
+        body: {
+          ok: true,
+          dryRun,
+          createdCount: dryRun ? 0 : planned.length,
+          blocks: planned,
+        },
+      };
     }
 
     default:

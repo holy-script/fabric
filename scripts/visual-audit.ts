@@ -7,6 +7,11 @@
 import fs from "fs";
 import { renderMissionControlHtml, renderSignInHtml } from "../src/web/cockpit-ui.js";
 import { loadCockpitAsset, buildServiceWorkerScript } from "../src/web/cockpit-api.js";
+import {
+  SKILL_TREE_BRANCHES,
+  SKILL_TREE_SEED_NODES,
+  SKILL_TREE_SEED_EDGES,
+} from "../src/graph/seed-constellation.js";
 
 const OUT_DIR = "/tmp/fabric-visual-audit";
 fs.mkdirSync(OUT_DIR, { recursive: true });
@@ -129,13 +134,10 @@ const MOCK_KNOWLEDGE = {
     { title: "Kintsugi Gold & Imperial Jade Contrast", quadrant: "Funds", type: "design", takeaway: "Burnished gold hairlines and emerald jade inner glazes bring luminous depth to obsidian lacquer.", sourceUrl: "#" },
   ],
   biTemporalGraph: {
-    nodes: [
-      { title: "4F Cybernetic Governor", state: "active", next_atom: "Calibrate excessive focus threshold > +3" },
-      { title: "QStash Single-Source Cron Policy", state: "active", next_atom: "Zero vercel.json crons invariant" },
-    ],
-    edges: [
-      { source_id: "jade_gold_ui", relation: "elevates", target_id: "operator_calm", superseded_at: null },
-    ],
+    seededFallback: true,
+    branches: SKILL_TREE_BRANCHES,
+    nodes: SKILL_TREE_SEED_NODES,
+    edges: SKILL_TREE_SEED_EDGES,
   },
 };
 
@@ -211,6 +213,43 @@ const server = Bun.serve({
       const action = url.searchParams.get("action");
       if (action === "twin_trigger_morning" || action === "twin_trigger_night_shift") {
         return Response.json(MOCK_MORNING_REPORT);
+      }
+      if (action === "workspace_read") {
+        return Response.json({
+          ok: true,
+          writable: true,
+          content: "# Fabric OS Constitution\n\n> Minimize cognitive dispersion across **Focus**, **Facts**, **Funds**, and **Feedback**.\n\n## Core Invariants\n- Upstash QStash only\n- **12/12** Vercel Hobby functions\n- Calm golden-celadon light mode\n\n| Pillar | Target |\n| --- | --- |\n| Focus | Deep Flow |\n| Facts | Grounded |\n",
+        });
+      }
+      if (action === "quest_artifact") {
+        return Response.json({
+          ok: true,
+          content: "# QStash Watchdog Audit\n\n- Verified exponential backoff\n- Added **dead-letter** escalation guard\n\n```ts\nconst retryDelay = Math.min(60_000, 1000 * 2 ** attempt);\n```\n",
+        });
+      }
+      if (action === "study_deck_load") {
+        return Response.json({
+          ok: true,
+          deck: { id: "cn", title: "Computer Networks — Quiz 1" },
+          bank: {
+            title: "Computer Networks",
+            total: 2,
+            questions: [
+              { num: "1", type: "MCQ", text: "Which layer handles **logical addressing** and routing?", options: ["A. Network Layer", "B. Data Link Layer", "C. Transport Layer", "D. Physical Layer"], correct: ["A"], answer: "A. Network Layer (IP addresses & routing)." },
+              { num: "2", type: "MCQ", text: "Which protocol uses a 3-way handshake?", options: ["A. UDP", "B. TCP", "C. ICMP", "D. ARP"], correct: ["B"], answer: "B. TCP (SYN, SYN-ACK, ACK)." },
+            ],
+          },
+        });
+      }
+      if (action === "calendar_organize") {
+        return Response.json({
+          ok: true,
+          dryRun: true,
+          blocks: [
+            { title: "Deep Focus Sprint (Morning)", category: "focus", durationMinutes: 90 },
+            { title: "Study Deck Active Recall", category: "study", durationMinutes: 60 },
+          ],
+        });
       }
       const auth = url.searchParams.get("auth");
       if (auth === "status") return Response.json({ authenticated: true, method: "cookie", expiresAt: iso(-43200) });
@@ -310,25 +349,89 @@ with sync_playwright() as p:
     page.screenshot(path=f"{out}/06-twin-dark.png", full_page=True)
     print("captured 06-twin-dark.png")
 
-    # 7. Knowledge Vault Dark
+    # 7. Knowledge Vault Light
+    page.click('#btnThemeToggle') # back to light
     page.click('[data-ws="knowledge"]')
     page.wait_for_timeout(650)
-    page.screenshot(path=f"{out}/07-knowledge-dark.png", full_page=True)
-    print("captured 07-knowledge-dark.png")
+    page.screenshot(path=f"{out}/07-knowledge-light.png", full_page=True)
+    print("captured 07-knowledge-light.png")
 
-    # 8. Memory & Journey Light
-    page.click('#btnThemeToggle') # light
+    # 8. Memory & Journey Light (with interactive Study Deck cards)
     page.click('[data-ws="memory"]')
     page.wait_for_timeout(650)
     page.screenshot(path=f"{out}/08-memory-light.png", full_page=True)
     print("captured 08-memory-light.png")
 
-    # 9. Ops & Logs Dark (new ops-banner + medallions!)
-    page.click('#btnThemeToggle') # dark
+    # 9. Ops & Logs Light (QStash presets, IG Dropzone, Embedded Calendar)
     page.click('[data-ws="ops"]')
     page.wait_for_timeout(650)
-    page.screenshot(path=f"{out}/09-ops-dark.png", full_page=True)
-    print("captured 09-ops-dark.png")
+    page.screenshot(path=f"{out}/09-ops-light.png", full_page=True)
+    print("captured 09-ops-light.png")
+
+    # 10. Ops & Logs Dark
+    page.click('#btnThemeToggle') # dark
+    page.wait_for_timeout(450)
+    page.screenshot(path=f"{out}/10-ops-dark.png", full_page=True)
+    print("captured 10-ops-dark.png")
+
+    # Verify Quest Inspector modal, Study Deck quiz modal, Brain File Markdown preview, and Tour spotlight
+    page.click('[data-ws="twin"]')
+    page.wait_for_timeout(400)
+    page.click('[data-wfile="/constitution.md"]')
+    page.wait_for_timeout(300)
+    md_html = page.inner_html('#workspaceEditorPreview')
+    assert "<h1>" in md_html and "<table>" in md_html, f"Markdown preview failed: {md_html}"
+    page.click('[data-qinspect="qstash-watchdog-audit"]')
+    page.wait_for_timeout(400)
+    page.screenshot(path=f"{out}/11-quest-inspector.png", full_page=False)
+    page.click('#btnCloseModal')
+
+    page.click('[data-ws="memory"]')
+    page.wait_for_timeout(400)
+    page.click('[data-deckstart="cn"]')
+    page.wait_for_timeout(350)
+    page.screenshot(path=f"{out}/12-study-quiz-modal.png", full_page=False)
+    page.click('#btnCloseModal')
+
+    page.click('#btnStartTour')
+    page.wait_for_timeout(350)
+    page.screenshot(path=f"{out}/13-tour-spotlight.png", full_page=False)
+    page.click('#btnTourClose')
+
+    # Verify banner image does NOT shift on pointermove, and DOES shift on scroll!
+    before_hover = page.evaluate("() => getComputedStyle(document.querySelector('.hero-banner img.bg-art')).transform")
+    page.mouse.move(200, 200)
+    page.wait_for_timeout(120)
+    page.mouse.move(1100, 400)
+    page.wait_for_timeout(180)
+    after_hover = page.evaluate("() => getComputedStyle(document.querySelector('.hero-banner img.bg-art')).transform")
+    assert before_hover == after_hover, f"Banner shifted on pointermove! {before_hover} != {after_hover}"
+    print("  pointermove invariance OK (zero hover shift)")
+
+    page.evaluate("() => window.scrollTo(0, 420)")
+    page.wait_for_timeout(450)
+    after_scroll = page.evaluate("() => getComputedStyle(document.querySelector('.hero-banner img.bg-art')).transform")
+    assert after_scroll != before_hover, f"Banner did not move on scroll! {before_hover} == {after_scroll}"
+    print("  scroll parallax transform delta OK")
+    page.screenshot(path=f"{out}/13-parallax-scroll.png", full_page=False)
+    print("captured 13-parallax-scroll.png")
+    page.evaluate("() => window.scrollTo(0, 0)")
+    page.wait_for_timeout(200)
+
+    # 3D Skill Tree Light & Dark Mode captures
+    page.click('[data-ws="knowledge"]')
+    page.wait_for_timeout(500)
+    page.click('#btnKbModeGraph')
+    page.wait_for_timeout(700)
+    page.click('#btnThemeToggle') # light
+    page.wait_for_timeout(400)
+    page.screenshot(path=f"{out}/11-skilltree-light.png", full_page=False)
+    print("captured 11-skilltree-light.png")
+
+    page.click('#btnThemeToggle') # dark
+    page.wait_for_timeout(400)
+    page.screenshot(path=f"{out}/12-skilltree-dark.png", full_page=False)
+    print("captured 12-skilltree-dark.png")
 
     # Also verify Settings banner loads cleanly
     page.click('[data-ws="settings"]')

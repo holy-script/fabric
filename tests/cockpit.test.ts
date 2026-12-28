@@ -45,11 +45,11 @@ describe("Phase 4 — Fabric HQ Sunday Studio SPA & Telegram Mini App", () => {
       expect(res.statusCode).toBe(200);
       expect(res.getHeaders()["content-type"]).toContain("text/html");
 
-      // Imperial Jade, Kintsugi Gold & Dehua Porcelain dual-mode palette
+      // Imperial Jade, Kintsugi Gold & Antique Golden-Celadon Porcelain dual-mode palette
       expect(html).toContain("#0B1210");
       expect(html).toContain("#111C19");
-      expect(html).toContain("#ECEAE3");
-      expect(html).toContain("#F2F0E8");
+      expect(html).toContain("#DCD8C9");
+      expect(html).toContain("#E5E1D2");
 
       // Fonts & Telegram Mini App SDK
       expect(html).toContain("Instrument Serif");

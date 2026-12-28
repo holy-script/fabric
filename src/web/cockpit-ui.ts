@@ -24,6 +24,10 @@ const MEDALLION = (slug: string, alt: string, size: "sm" | "" | "lg" = "") =>
 const ATMOSPHERE_HTML = `<div id="porcelainAtmosphere" aria-hidden="true">
   <svg class="mist-wisp w1" viewBox="0 0 520 140" fill="none" stroke="currentColor" stroke-width="1.4"><path d="M10 90c60-30 110 20 180-10s120-50 200-15 90 10 120-5"/><path d="M40 115c80-20 140 15 220-12s130-25 220-8" opacity="0.6"/></svg>
   <svg class="mist-wisp w2" viewBox="0 0 520 140" fill="none" stroke="currentColor" stroke-width="1.4"><path d="M15 70c70-25 130 22 210-12s110-38 210-10 70 12 80 4"/></svg>
+  <svg class="scroll-foliage sf-left" data-sf-speed="-95" data-sf-rot="10" data-sf-scale="1.18" viewBox="0 0 120 220" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M8 214C28 158 34 94 26 10" opacity="0.65"/><path d="M24 148c28-14 54-10 76-28-24 22-46 32-76 28Z" fill="currentColor" opacity="0.28"/><path d="M28 104c24-22 50-24 72-46-18 28-40 44-72 46Z" fill="currentColor" opacity="0.24"/><path d="M26 62c18-24 38-34 56-52-12 26-30 44-56 52Z" fill="currentColor" opacity="0.22"/></svg>
+  <svg class="scroll-foliage sf-right" data-sf-speed="110" data-sf-rot="-12" data-sf-scale="1.16" viewBox="0 0 130 220" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M122 214C96 154 92 92 102 8" opacity="0.62"/><path d="M100 156c-28-12-56-8-80-26 26 22 48 30 80 26Z" fill="currentColor" opacity="0.26"/><path d="M98 108c-26-20-52-20-76-44 20 26 44 42 76 44Z" fill="currentColor" opacity="0.22"/><path d="M102 58c-20-20-40-32-58-48 14 26 32 42 58 48Z" fill="currentColor" opacity="0.2"/></svg>
+  <svg class="scroll-foliage sf-petal-a" data-sf-speed="180" data-sf-rot="140" data-sf-x="-42" viewBox="0 0 32 32" fill="currentColor"><path d="M16 2c6 6 10 12 0 28C6 14 10 8 16 2Z" opacity="0.72"/></svg>
+  <svg class="scroll-foliage sf-petal-b" data-sf-speed="-150" data-sf-rot="-120" data-sf-x="54" viewBox="0 0 32 32" fill="currentColor"><path d="M16 2c7 5 9 13 0 28C7 15 9 7 16 2Z" opacity="0.68"/></svg>
   <span class="gold-mote" style="left:7%;width:6px;height:6px;animation-duration:18s;animation-delay:-2s;"></span>
   <span class="gold-mote" style="left:16%;width:4px;height:4px;animation-duration:24s;animation-delay:-9s;"></span>
   <span class="gold-mote" style="left:28%;width:5px;height:5px;animation-duration:21s;animation-delay:-5s;"></span>
@@ -35,6 +39,13 @@ const ATMOSPHERE_HTML = `<div id="porcelainAtmosphere" aria-hidden="true">
   <span class="gold-mote" style="left:94%;width:4px;height:4px;animation-duration:17s;animation-delay:-6s;"></span>
   <span class="gold-mote" style="left:33%;width:4px;height:4px;animation-duration:22s;animation-delay:-12s;"></span>
 </div>`;
+
+const BANNER_PARALLAX_LAYERS = `
+  <svg class="parallax-layer parallax-cloud" viewBox="0 0 360 90" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><path d="M12 60c38-20 74 14 120-8s82-32 140-8 56 8 76-4"/><path d="M40 76c52-16 90 10 144-10s84-16 144-4" opacity="0.65"/></svg>
+  <svg class="parallax-layer parallax-leaf-left" viewBox="0 0 140 120" fill="currentColor" aria-hidden="true"><path d="M-6 4c38 10 72 28 98 62-34-12-66-14-98-8Z" opacity="0.45"/><path d="M2 24c28 18 50 42 62 78-24-22-44-34-68-38Z" opacity="0.34"/></svg>
+  <svg class="parallax-layer parallax-leaf-right" viewBox="0 0 150 124" fill="currentColor" aria-hidden="true"><path d="M156 2c-40 10-76 30-104 64 36-12 68-14 104-8Z" opacity="0.46"/><path d="M148 26c-30 20-52 44-64 80 26-22 46-36 72-40Z" opacity="0.36"/></svg>
+  <svg class="parallax-layer parallax-grass" viewBox="0 0 600 40" preserveAspectRatio="none" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M20 40c4-14 10-22 18-30M44 40c-2-12-6-20-12-26M110 40c8-16 14-24 22-32M220 40c4-12 8-18 14-24M330 40c-4-14-10-22-16-28M440 40c6-16 12-24 20-32M520 40c-4-12-8-20-14-26M565 40c6-14 12-20 18-28" opacity="0.58"/></svg>
+`;
 
 // Bespoke minimalist East Asian line SVG icons (16/18px, zero emojis in chrome)
 const ICONS = {
@@ -78,6 +89,8 @@ const FONT_LINKS = `
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Fira+Code:wght@400;500&family=Instrument+Serif:ital@0;1&family=Space+Grotesk:wght@400;500;600;700&display=swap" rel="stylesheet" />
   <script src="https://telegram.org/js/telegram-web-app.js"></script>
+  <script defer src="https://cdn.jsdelivr.net/npm/gsap@3.12.5/dist/gsap.min.js"></script>
+  <script defer src="https://cdn.jsdelivr.net/npm/gsap@3.12.5/dist/ScrollTrigger.min.js"></script>
 `;
 
 export function renderSignInHtml(): string {
@@ -178,6 +191,9 @@ export function renderMissionControlHtml(): string {
       </nav>
 
       <div class="sidebar-footer">
+        <button id="btnSidebarTour" class="btn-sm btn-ghost" style="width:100%; justify-content:flex-start;" type="button">
+          ${ICONS.compass}<span>Studio Tour (15 stops)</span>
+        </button>
         <button id="btnCmdPalette" class="btn-sm" style="width:100%; justify-content:space-between;">
           <span style="display:inline-flex;align-items:center;gap:7px;">${ICONS.search}<span>Search &amp; Jump</span></span>
           <code style="font-size:10.5px; color:var(--gold);">⌘K</code>
@@ -198,6 +214,7 @@ export function renderMissionControlHtml(): string {
         </div>
         <div class="topbar-actions">
           <button id="btnInstallPwa" class="btn-sm btn-matcha" style="display:none;">${ICONS.download}<span>Install App</span></button>
+          <button id="btnStartTour" class="btn-sm" type="button">${ICONS.compass}<span>Studio Tour</span></button>
           <button id="btnRefreshActive" class="btn-sm">${ICONS.refresh}<span>Refresh</span></button>
           <button id="btnTopCmd" class="btn-sm btn-butter">${ICONS.search}<span>⌘K</span></button>
         </div>
@@ -206,7 +223,8 @@ export function renderMissionControlHtml(): string {
       <!-- 1. LOUNGE (Command Center) -->
       <section id="ws-overview" class="workspace-pane active">
         <div class="hero-banner">
-          <img class="bg-art" src="/api/dashboard?asset=lounge-banner&v=${ASSET_VER}" alt="Porcelain Tiger beneath ancient pine and bamboo" onerror="this.style.display='none'" />
+          <img class="bg-art" data-scroll-zoom="1.15" src="/api/dashboard?asset=lounge-banner&v=${ASSET_VER}" alt="Porcelain Tiger beneath ancient pine and bamboo" onerror="this.style.display='none'" />
+          ${BANNER_PARALLAX_LAYERS}
           ${CORNER_SVG("tl")}
           ${CORNER_SVG("tr")}
           ${CORNER_SVG("bl")}
@@ -229,38 +247,48 @@ export function renderMissionControlHtml(): string {
 
         <div class="grid-4" id="overviewKpis">
           <div class="kpi-card">
-            <div class="kpi-top"><div class="kicker">Focus Today</div>${MEDALLION("motif-lantern", "Temple Pavilion", "sm")}</div>
+            <div class="kpi-top"><div class="row" style="gap:6px;"><div class="kicker">Focus Today</div><button type="button" class="help-btn" data-help="Logged 4F focus hours since midnight IST (Asia/Kolkata) plus any calendar focus blocks & active timer.">?</button></div>${MEDALLION("motif-lantern", "Temple Pavilion", "sm")}</div>
             <div id="kpiTodayFocus" class="kpi-num">—</div>
             <div class="kpi-label" id="kpiTodayTrades">0 trades logged</div>
+            <div class="kpi-hint" id="kpiTodayCalHint">IST day boundary</div>
           </div>
           <div class="kpi-card">
-            <div class="kpi-top"><div class="kicker">7-Day Horizon</div>${MEDALLION("motif-mountain", "Kintsugi Jade Peaks", "sm")}</div>
+            <div class="kpi-top"><div class="row" style="gap:6px;"><div class="kicker">7-Day Horizon</div><button type="button" class="help-btn" data-help="Rolling 7-day total of logged focus hours and grounded facts acquired across trades.">?</button></div>${MEDALLION("motif-mountain", "Kintsugi Jade Peaks", "sm")}</div>
             <div id="kpiWeekFocus" class="kpi-num">—</div>
             <div class="kpi-label" id="kpiWeekFacts">0 facts acquired</div>
+            <div class="kpi-hint">Rolling 7-day output</div>
           </div>
           <div class="kpi-card">
-            <div class="kpi-top"><div class="kicker">Vitality Delta</div>${MEDALLION("motif-teacup", "Celadon Bamboo Grove", "sm")}</div>
+            <div class="kpi-top"><div class="row" style="gap:6px;"><div class="kicker">Vitality Delta</div><button type="button" class="help-btn" data-help="Average energy change per session on a -5 (depleted) to +5 (energized) Aristotelian scale.">?</button></div>${MEDALLION("motif-teacup", "Celadon Bamboo Grove", "sm")}</div>
             <div id="kpiEnergy" class="kpi-num">—</div>
             <div class="kpi-label">moving average</div>
+            <div class="kpi-hint">-5 to +5 energy scale</div>
           </div>
           <div class="kpi-card">
-            <div class="kpi-top"><div class="kicker">Voice Channel</div>${MEDALLION("motif-bell", "Crescent Moon Chime", "sm")}</div>
+            <div class="kpi-top"><div class="row" style="gap:6px;"><div class="kicker">Voice Channel</div><button type="button" class="help-btn" data-help="Controls spoken Deepgram Aura audio briefings sent alongside Telegram reports.">?</button></div>${MEDALLION("motif-bell", "Crescent Moon Chime", "sm")}</div>
             <div id="kpiVoice" class="kpi-num">ON</div>
-            <div class="between"><span class="kpi-label">Aura briefings</span><button id="btnToggleVoiceQuick" class="btn-sm" style="padding:3px 10px;">Toggle</button></div>
+            <div class="between"><span class="kpi-label">Telegram Audio</span><button id="btnToggleVoiceQuick" class="btn-sm" style="padding:3px 10px;">Toggle</button></div>
+            <div class="kpi-hint">Deepgram Aura-1 TTS</div>
           </div>
         </div>
 
         <div class="grid-2">
-          <div class="card card-accent-top">
+          <div id="loungeQuickLogCard" class="card card-accent-top">
             ${CORNER_SVG("tr")}
             <div class="card-title">
               <div class="card-title-left">${MEDALLION("motif-brush", "Calligraphy Scrolls", "")}<h3>Quick 4F Logger</h3></div>
-              <span class="chip peach">Trade</span>
+              <span class="chip peach" id="focusTimerChip">Idle</span>
             </div>
             <form id="quickLogForm" class="row">
               <input id="quickLogInput" type="text" placeholder="e.g. B1 F1 J15 or Shipped auth flow" style="flex:1; min-width:180px;" />
               <button type="submit" class="btn-matcha">${ICONS.check}<span>Log</span></button>
             </form>
+            <div class="row" style="margin-top:10px; gap:6px;">
+              <button type="button" class="btn-sm" data-quickpreset="30m Focus Sprint|0.5">+30m Focus</button>
+              <button type="button" class="btn-sm" data-quickpreset="Deep Work Block|1">+1h Deep Work</button>
+              <button type="button" class="btn-sm" data-quickpreset="Focused Study Block|0.75">+45m Study</button>
+              <button type="button" id="btnFocusTimerToggle" class="btn-sm btn-peri">${ICONS.ops}<span>Start Focus Timer</span></button>
+            </div>
             <div id="voicePlayerWrap" style="margin-top:14px; display:none;">
               <div class="row" style="justify-content:space-between; margin-bottom:6px;">
                 <span class="chip butter" id="voiceProviderBadge">deepgram-aura-1</span>
@@ -288,10 +316,17 @@ export function renderMissionControlHtml(): string {
         ${DIVIDER_HTML}
 
         <div class="grid-2">
-          <div class="card">
+          <div id="loungeStreamCard" class="card">
             <div class="card-title">
               <div class="card-title-left">${MEDALLION("motif-koi", "Celadon Koi Ripples", "")}<h3>Unified Activity Stream</h3></div>
               <span class="chip matcha">Live</span>
+            </div>
+            <div class="row" id="streamFilters" style="margin-bottom:10px; gap:6px;">
+              <button type="button" class="chip chip-filter active" data-sfilt="all">All</button>
+              <button type="button" class="chip chip-filter" data-sfilt="trade">Trades</button>
+              <button type="button" class="chip chip-filter" data-sfilt="cloud">Twin</button>
+              <button type="button" class="chip chip-filter" data-sfilt="cron">Crons</button>
+              <button type="button" class="chip chip-filter" data-sfilt="music">Music</button>
             </div>
             <div id="activityStream" class="stack" style="gap:10px;">Loading stream…</div>
           </div>
@@ -307,8 +342,9 @@ export function renderMissionControlHtml(): string {
 
       <!-- 2. DIGITAL TWIN -->
       <section id="ws-twin" class="workspace-pane">
-        <div class="ws-art-banner indigo">
-          <img class="ws-bg" src="/api/dashboard?asset=nightshift-moon&v=${ASSET_VER}" alt="White crane under crescent moon" onerror="this.style.display='none'" />
+        <div id="twinDeckBanner" class="ws-art-banner indigo">
+          <img class="ws-bg" data-scroll-zoom="1.14" src="/api/dashboard?asset=nightshift-moon&v=${ASSET_VER}" alt="White crane under crescent moon" onerror="this.style.display='none'" />
+          ${BANNER_PARALLAX_LAYERS}
           ${CORNER_SVG("tl")}
           ${CORNER_SVG("br")}
           <div class="ws-art-overlay"></div>
@@ -317,6 +353,7 @@ export function renderMissionControlHtml(): string {
               <span class="hanko-seal">双</span>
               <span class="kicker">Autonomous Night Shift · Cortex</span>
               <span id="twinNightModeBadge" class="chip butter" style="background:rgba(235,200,110,0.16); color:#F3D98C; border-color:rgba(235,200,110,0.45);">pending</span>
+              <button type="button" class="help-btn" data-help="The Digital Twin is your always-on Cloudflare Durable Object agent that runs overnight quests, OODA checks, and dream memory consolidation.">?</button>
             </div>
             <h2>Digital Twin Deck</h2>
             <div class="ws-banner-sub">Overnight quests, dialectical approvals, provider quotas &amp; path-jailed brain files.</div>
@@ -325,8 +362,10 @@ export function renderMissionControlHtml(): string {
               <button class="btn-sm" data-ns="swap" style="background:rgba(17,28,25,0.88); color:#F4F1E8; border-color:rgba(235,200,110,0.42);">Swap</button>
               <button class="btn-sm" data-ns="rest" style="background:rgba(17,28,25,0.88); color:#F4F1E8; border-color:rgba(235,200,110,0.42);">Rest</button>
               <button class="btn-sm" data-act="ooda_dry_run" style="background:rgba(17,28,25,0.88); color:#F4F1E8; border-color:rgba(235,200,110,0.42);">${ICONS.compass}<span>OODA</span></button>
+              <button type="button" class="help-btn" data-help="OODA Dry-Run simulates one Observe-Orient-Decide-Act tick without sending Telegram alerts or changing state.">?</button>
               <button id="btnTwinToggleVoice" class="btn-sm" style="background:rgba(17,28,25,0.88); color:#F4F1E8; border-color:rgba(235,200,110,0.42);">${ICONS.mic}<span>Voice</span></button>
               <button class="btn-sm btn-butter" data-act="dream_run">${ICONS.spark}<span>Run Dream</span></button>
+              <button type="button" class="help-btn" data-help="Dream Consolidation reviews recent trades, quests, and commits to synthesize new graph synapses and /memory/dream-latest.md.">?</button>
             </div>
           </div>
         </div>
@@ -353,7 +392,7 @@ export function renderMissionControlHtml(): string {
               <button id="btnTwinSpeakReport" class="btn-sm" data-act="voice_preview">${ICONS.mic}<span>Listen</span></button>
             </div>
           </div>
-          <div id="twinReportBody" class="report-reader-body">Select <strong>Morning Report</strong> or <strong>Night Shift</strong> above to read the full formatted report here.</div>
+          <div id="twinReportBody" class="report-reader-body md-rendered">Select <strong>Morning Report</strong> or <strong>Night Shift</strong> above to read the full formatted report here.</div>
           <div class="row" style="margin-top:18px; border-top:1px solid var(--glaze-line); padding-top:14px;">
             <button class="btn-sm btn-matcha" data-rfb="useful">${ICONS.check}<span>Useful</span></button>
             <button class="btn-sm" data-rfb="deeper">${ICONS.search}<span>Go Deeper</span></button>
@@ -363,7 +402,7 @@ export function renderMissionControlHtml(): string {
         </div>
 
         <div class="grid-2">
-          <div class="card">
+          <div id="twinQuestBoardCard" class="card">
             <div class="card-title">
               <div class="card-title-left">${MEDALLION("motif-lotus", "Porcelain Lotus", "sm")}<h3>Autonomous Quest Board</h3></div>
               <button id="btnNewQuest" class="btn-sm btn-peach">${ICONS.plus}<span>Quest</span></button>
@@ -373,14 +412,14 @@ export function renderMissionControlHtml(): string {
           <div class="stack">
             <div class="card">
               <div class="card-title">
-                <div class="card-title-left">${MEDALLION("motif-mountain", "Quota Peaks", "sm")}<h3>5-Provider Quota Radar</h3></div>
+                <div class="card-title-left">${MEDALLION("motif-mountain", "Quota Peaks", "sm")}<h3>5-Provider Quota Radar</h3><button type="button" class="help-btn" data-help="Tracks free-tier and daily utilization across Gemini, Groq, OpenRouter, Deepgram, and QStash so your Twin never hits hard limits.">?</button></div>
                 <span id="quotaSummaryChip" class="chip butter">—</span>
               </div>
               <div id="twinQuotas" class="stack" style="gap:12px;">Loading quotas…</div>
             </div>
             <div class="card">
               <div class="card-title">
-                <div class="card-title-left">${ICONS.shield}<h3>HITL Approval Queue</h3></div>
+                <div class="card-title-left">${ICONS.shield}<h3>HITL Approval Queue</h3><button type="button" class="help-btn" data-help="Human-In-The-Loop approvals: high-impact autonomous proposals wait here for your explicit Approve or Reject click.">?</button></div>
               </div>
               <div id="twinApprovals" class="stack" style="gap:10px;">No pending approvals.</div>
             </div>
@@ -388,21 +427,28 @@ export function renderMissionControlHtml(): string {
         </div>
 
         <div class="grid-2">
-          <div class="card">
+          <div id="twinBrainFilesCard" class="card">
             <div class="card-title">
               <div class="card-title-left">${MEDALLION("motif-brush", "Brain Files Brush", "sm")}<h3>Brain Files &amp; Editor</h3></div>
-              <span class="chip">Path-jailed</span>
+              <div class="seg-toggle" id="editorModeToggle">
+                <button type="button" class="active" data-edmode="preview">Preview</button>
+                <button type="button" data-edmode="split">Split</button>
+                <button type="button" data-edmode="raw">Raw Edit</button>
+              </div>
             </div>
             <div id="workspaceFilesList" class="row" style="margin-bottom:10px;"></div>
-            <div id="workspaceEditorStatus" style="font-size:12px; color:var(--muted); margin-bottom:8px;">Select a file above to read or edit.</div>
-            <textarea id="workspaceEditorArea" rows="10" style="width:100%;" placeholder="# Select /constitution.md, /sops/ooda.md, /memory/dream-latest.md..."></textarea>
+            <div id="workspaceEditorStatus" style="font-size:12px; color:var(--muted); margin-bottom:8px;">Select a file above to read formatted Markdown or edit.</div>
+            <div id="workspaceEditorWrap">
+              <div id="workspaceEditorPreview" class="md-preview-box md-rendered"><span style="color:var(--muted);">Formatted Markdown preview appears here when you select a Brain File.</span></div>
+              <textarea id="workspaceEditorArea" rows="11" style="width:100%; display:none;" placeholder="# Select /constitution.md, /sops/ooda.md, /memory/dream-latest.md..."></textarea>
+            </div>
             <div class="row" style="margin-top:10px; justify-content:flex-end;">
               <button id="btnSaveWorkspaceFile" class="btn-matcha btn-sm">${ICONS.check}<span>Save File</span></button>
             </div>
           </div>
           <div class="card">
             <div class="card-title">
-              <div class="card-title-left">${ICONS.spark}<h3>Hermes Skills &amp; Recent OODA</h3></div>
+              <div class="card-title-left">${ICONS.spark}<h3>Hermes Skills &amp; Recent OODA</h3><button type="button" class="help-btn" data-help="Reusable capabilities invoked by your Digital Twin during autonomous runs. Click any skill chip to inspect its purpose and usage.">?</button></div>
             </div>
             <div id="twinSkills" class="row" style="margin-bottom:12px;"></div>
             <div id="twinLogs" class="stack" style="gap:8px; max-height:280px; overflow-y:auto;">Loading logs…</div>
@@ -413,7 +459,8 @@ export function renderMissionControlHtml(): string {
       <!-- 3. KNOWLEDGE VAULT -->
       <section id="ws-knowledge" class="workspace-pane">
         <div class="ws-art-banner">
-          <img class="ws-bg" src="/api/dashboard?asset=vault-emblem&v=${ASSET_VER}" alt="Calligraphy scrolls, lotus, and plum blossoms" onerror="this.style.display='none'" />
+          <img class="ws-bg" data-scroll-zoom="1.14" src="/api/dashboard?asset=vault-emblem&v=${ASSET_VER}" alt="Calligraphy scrolls, lotus, and plum blossoms" onerror="this.style.display='none'" />
+          ${BANNER_PARALLAX_LAYERS}
           ${CORNER_SVG("tl")}
           ${CORNER_SVG("br")}
           <div class="ws-art-overlay"></div>
@@ -423,46 +470,94 @@ export function renderMissionControlHtml(): string {
               <span class="kicker">Curated Corpus · 3,840+ Artifacts</span>
             </div>
             <h2>Knowledge Vault</h2>
-            <div class="ws-banner-sub">Saved reels, synthesized concepts &amp; bi-temporal Cloud Graph edges.</div>
+            <div class="ws-banner-sub">Saved reels, Notion live notes &amp; 3D Exploratory Skill Tree Constellation.</div>
             <div class="row" style="margin-top:4px;">
               <button id="btnKbModeCards" class="btn-sm btn-peri" aria-pressed="true">Reels &amp; Cards</button>
-              <button id="btnKbModeGraph" class="btn-sm" aria-pressed="false">Bi-Temporal Graph</button>
+              <button id="btnKbModeGraph" class="btn-sm" aria-pressed="false">3D Skill Tree</button>
+              <button id="btnKbModeGraphList" class="btn-sm" aria-pressed="false">Bi-Temporal Graph</button>
             </div>
           </div>
         </div>
 
         <div id="kbCardsPane" class="stack">
-          <div class="card">
+          <div id="kbControlsCard" class="card">
             <div class="row" style="margin-bottom:12px;">
               ${MEDALLION("motif-lotus", "Knowledge Lotus", "sm")}
-              <input id="kbSearchInput" type="text" placeholder="Search reels, concepts, tags…" style="flex:1; min-width:220px;" />
+              <input id="kbSearchInput" type="text" placeholder="Search Notion pages, reels, concepts, tags…" style="flex:1; min-width:220px;" />
               <button id="btnKbSearch" class="btn-peach btn-sm">${ICONS.search}<span>Search</span></button>
               <span id="kbResultCount" class="chip butter">—</span>
             </div>
-            <div class="row" id="kbQuadrantFilters">
-              <button class="chip active" data-quad="">All</button>
-              <button class="chip" data-quad="Focus">Focus</button>
-              <button class="chip" data-quad="Facts">Facts</button>
-              <button class="chip" data-quad="Funds">Funds</button>
-              <button class="chip" data-quad="Feedback">Feedback</button>
+            <div class="between" style="gap:10px;">
+              <div class="row" id="kbQuadrantFilters">
+                <button class="chip chip-filter active" data-quad="">All</button>
+                <button class="chip chip-filter" data-quad="Focus">Focus</button>
+                <button class="chip chip-filter" data-quad="Facts">Facts</button>
+                <button class="chip chip-filter" data-quad="Funds">Funds</button>
+                <button class="chip chip-filter" data-quad="Feedback">Feedback</button>
+              </div>
+              <div class="row" id="kbSourceFilters">
+                <button class="chip chip-filter active" data-kbsource="all">All Sources</button>
+                <button class="chip chip-filter" data-kbsource="notion">Notion Live</button>
+                <button class="chip chip-filter" data-kbsource="graph">Graph / Firestore</button>
+              </div>
             </div>
           </div>
           <div id="kbResultsGrid" class="grid-3">Loading vault…</div>
         </div>
 
         <div id="kbGraphPane" class="card" style="display:none;">
-          <div class="card-title">
-            <div class="card-title-left">${ICONS.globe}<h3>Bi-Temporal Cloud Graph</h3></div>
-            <span class="chip peri">Active + Superseded</span>
+          <div class="card-title" style="flex-wrap:wrap; gap:10px;">
+            <div class="card-title-left">
+              ${ICONS.globe}
+              <h3>3D Exploratory Skill Tree &amp; Constellation</h3>
+              <span id="skillTreeCountChip" class="chip butter">25 nodes</span>
+            </div>
+            <div class="row" style="gap:6px;">
+              <div class="seg-toggle" id="kbGraphSubToggle">
+                <button type="button" class="active" data-gsub="3d">3D Skill Tree</button>
+                <button type="button" data-gsub="list">Bi-Temporal List</button>
+              </div>
+              <button type="button" id="btnSeedGraphNodes" class="btn-sm btn-butter">Sync 25 Seed Nodes</button>
+              <button type="button" id="btnAddGraphNode" class="btn-sm btn-matcha">${ICONS.plus}<span>Add Node</span></button>
+            </div>
           </div>
-          <div id="biTemporalNodes" class="stack" style="gap:10px;">Loading graph…</div>
+          <div class="row" id="skillTreeBranchFilters" style="margin-bottom:12px; gap:6px;">
+            <button type="button" class="chip chip-filter active" data-stbranch="all">All Branches</button>
+            <button type="button" class="chip chip-filter" data-stbranch="systems">Systems &amp; Build</button>
+            <button type="button" class="chip chip-filter" data-stbranch="academy">Academy &amp; Mind</button>
+            <button type="button" class="chip chip-filter" data-stbranch="vitality">Vitality &amp; Rituals</button>
+            <button type="button" class="chip chip-filter" data-stbranch="craft">Craft, Play &amp; Wonder</button>
+          </div>
+          <div id="kbSkillTree3DWrap" class="skilltree-shell">
+            <div class="skilltree-stage" id="skillTreeStage">
+              <canvas id="skillTreeCanvas"></canvas>
+              <div class="skilltree-hud">
+                <button type="button" id="btnStZoomIn" class="btn-sm" title="Zoom in">+</button>
+                <button type="button" id="btnStZoomOut" class="btn-sm" title="Zoom out">−</button>
+                <button type="button" id="btnStAutoOrbit" class="btn-sm btn-peri">Auto-Orbit: ON</button>
+                <button type="button" id="btnStReset" class="btn-sm">Reset View</button>
+              </div>
+              <div class="skilltree-legend">
+                <span><i class="st-dot" style="background:var(--gold);"></i> Core</span>
+                <span><i class="st-dot" style="background:var(--jade);"></i> Proven</span>
+                <span><i class="st-dot" style="background:var(--peri);"></i> Experiment</span>
+              </div>
+            </div>
+            <div id="skillTreeInspector" class="skilltree-inspector">
+              <div class="kicker">Node Inspector</div>
+              <h4 class="display-font" style="font-size:22px;margin:0;">Select a star node</h4>
+              <p style="margin:0;font-size:12.5px;color:var(--muted);">Drag to orbit 360°, scroll or pinch to zoom, and click any node to inspect what works, next 5-min atom, and connected habits.</p>
+            </div>
+          </div>
+          <div id="biTemporalNodes" class="stack" style="gap:10px; display:none;">Loading graph…</div>
         </div>
       </section>
 
       <!-- 4. MEMORY & JOURNEY -->
       <section id="ws-memory" class="workspace-pane">
         <div class="ws-art-banner koi">
-          <img class="ws-bg" src="/api/dashboard?asset=memory-banner&v=${ASSET_VER}" alt="Celadon bamboo stalks and koi pond" onerror="this.style.display='none'" />
+          <img class="ws-bg" data-scroll-zoom="1.14" src="/api/dashboard?asset=memory-banner&v=${ASSET_VER}" alt="Celadon bamboo stalks and koi pond" onerror="this.style.display='none'" />
+          ${BANNER_PARALLAX_LAYERS}
           ${CORNER_SVG("tl")}
           ${CORNER_SVG("br")}
           <div class="ws-art-overlay"></div>
@@ -479,28 +574,32 @@ export function renderMissionControlHtml(): string {
           </div>
         </div>
 
-        <div class="row" id="memDomainTabs">
-          <button class="chip active" data-dom="">All</button>
-          <button class="chip" data-dom="ops">ops</button>
-          <button class="chip" data-dom="vitality">vitality</button>
-          <button class="chip" data-dom="study">study</button>
-          <button class="chip" data-dom="business">business</button>
-          <button class="chip" data-dom="research">research</button>
-          <button class="chip" data-dom="core">core</button>
+        <div class="between" style="gap:10px;">
+          <div class="row" id="memDomainTabs">
+            <button class="chip chip-filter active" data-dom="">All</button>
+            <button class="chip chip-filter" data-dom="ops">ops</button>
+            <button class="chip chip-filter" data-dom="vitality">vitality</button>
+            <button class="chip chip-filter" data-dom="study">study</button>
+            <button class="chip chip-filter" data-dom="business">business</button>
+            <button class="chip chip-filter" data-dom="research">research</button>
+            <button class="chip chip-filter" data-dom="core">core</button>
+          </div>
+          <input id="memSearchInput" type="text" placeholder="Filter memory records…" style="min-width:210px;" />
         </div>
         <div id="memoryRecordsGrid" class="grid-2">Loading memory…</div>
-        <div class="card">
+        <div id="studyDecksCard" class="card">
           <div class="card-title">
-            <div class="card-title-left">${MEDALLION("motif-brush", "Study Scrolls", "sm")}<h3>Study Decks</h3></div>
+            <div class="card-title-left">${MEDALLION("motif-brush", "Study Scrolls", "sm")}<h3>Interactive Study Decks</h3><button type="button" class="help-btn" data-help="Active-recall flashcard and MCQ quizzes backed by your IITM BS & JLPT question banks. Log completed drills directly to Lounge!">?</button></div>
           </div>
-          <div id="studyDecksRow" class="row">Loading…</div>
+          <div id="studyDecksRow" class="grid-2" style="gap:12px;">Loading…</div>
         </div>
       </section>
 
       <!-- 5. OPS & LOGS -->
       <section id="ws-ops" class="workspace-pane">
         <div class="ws-art-banner ops">
-          <img class="ws-bg" src="/api/dashboard?asset=ops-banner&v=${ASSET_VER}" alt="Gilded celestial armillary sphere above kintsugi jade peaks" onerror="this.style.display='none'" />
+          <img class="ws-bg" data-scroll-zoom="1.14" src="/api/dashboard?asset=ops-banner&v=${ASSET_VER}" alt="Gilded celestial armillary sphere above kintsugi jade peaks" onerror="this.style.display='none'" />
+          ${BANNER_PARALLAX_LAYERS}
           ${CORNER_SVG("tl")}
           ${CORNER_SVG("br")}
           <div class="ws-art-overlay"></div>
@@ -518,24 +617,51 @@ export function renderMissionControlHtml(): string {
         </div>
 
         <div class="grid-2">
-          <div class="card">
+          <div id="opsCronsCard" class="card">
             <div class="card-title">
               <div class="card-title-left">${MEDALLION("motif-compass", "Celestial Crons", "sm")}<h3>QStash Crons &amp; Schedules</h3></div>
+              <button type="button" class="help-btn" data-help="Upstash QStash fires exact-second webhooks into Fabric HQ. Daytime prompt presets send gentle nudges to Telegram without interfering with Cloud Brain's 15m OODA loop.">?</button>
+            </div>
+            <div id="opsQstashBanner" class="card-soft" style="font-size:12px; color:var(--muted); margin-bottom:10px;">
+              <strong>QStash vs OODA:</strong> Use QStash for exact-time reminders &amp; daytime check-ins; Cloud Brain OODA handles quiet autonomous monitoring every 15m.
+            </div>
+            <div class="row" style="margin-bottom:12px; gap:6px;">
+              <button type="button" class="btn-sm" data-cronpreset="midday">+ Midday Focus (13:30 IST)</button>
+              <button type="button" class="btn-sm" data-cronpreset="afternoon">+ Afternoon Check-In (17:00 IST)</button>
+              <button type="button" class="btn-sm" data-cronpreset="hydration">+ Hydration (90m)</button>
+              <button type="button" class="btn-sm" data-cronpreset="evening">+ Evening 4F (21:30 IST)</button>
             </div>
             <div id="opsCronsList" class="stack" style="gap:10px;">Loading crons…</div>
           </div>
           <div class="stack">
-            <div class="card">
+            <div id="opsIgDropCard" class="card">
               <div class="card-title">
                 <div class="card-title-left">${ICONS.refresh}<h3>Instagram Saved Reels Sync</h3></div>
               </div>
               <div id="opsIgCard" class="stack" style="gap:10px;">Loading…</div>
+              <div id="igDropzone" class="dropzone" style="margin-top:12px;" role="button" tabindex="0">
+                <div style="font-weight:600; font-size:13px;">Drop <code>saved_posts.json</code> here</div>
+                <div style="font-size:11.5px; color:var(--muted); margin-top:4px;">or click to browse · client-side chunked for Vercel safety</div>
+                <input id="igFileInput" type="file" accept=".json,application/json" style="display:none;" />
+              </div>
+              <div id="igImportPanel" style="display:none; margin-top:10px;" class="stack">
+                <div class="between" style="font-size:12px;"><span id="igImportSummary">0 reels ready</span><span id="igImportPct" class="mono">0%</span></div>
+                <div class="meter"><span id="igImportBar" style="width:0%;"></span></div>
+                <div class="row" style="gap:6px;">
+                  <button type="button" id="btnIgImportBatch" class="btn-sm btn-matcha">Import Next Batch (15)</button>
+                  <button type="button" id="btnIgImportAuto" class="btn-sm btn-butter">Auto-Import All</button>
+                  <button type="button" id="btnIgImportClear" class="btn-sm btn-ghost">Clear</button>
+                </div>
+                <div id="igImportLog" style="font-size:11.5px; color:var(--muted);"></div>
+              </div>
             </div>
-            <div class="card">
+            <div id="opsSensorsCard" class="card">
               <div class="card-title">
                 <div class="card-title-left">${MEDALLION("motif-lantern", "Sensor Lantern", "sm")}<h3>Sensor Freshness</h3></div>
+                <button type="button" id="btnRefreshSensors" class="btn-sm">${ICONS.refresh}<span>Refresh Sensors</span></button>
               </div>
               <div id="opsSensorsList" class="stack" style="gap:8px;">Loading…</div>
+              <div id="opsGithubSummary" style="margin-top:8px; font-size:12px; color:var(--muted);"></div>
             </div>
           </div>
         </div>
@@ -546,9 +672,17 @@ export function renderMissionControlHtml(): string {
             </div>
             <div id="opsSonicList" class="stack" style="gap:8px;">Loading…</div>
           </div>
-          <div class="card">
+          <div id="opsCalendarCard" class="card">
             <div class="card-title">
-              <div class="card-title-left">${ICONS.calendar}<h3>Calendar Blocks</h3></div>
+              <div class="card-title-left">${ICONS.calendar}<h3>Embedded Calendar &amp; Organizer</h3></div>
+              <div class="row" style="gap:6px;">
+                <button type="button" id="btnCalAddBlock" class="btn-sm btn-matcha">${ICONS.plus}<span>Add Block</span></button>
+                <button type="button" id="btnCalOrganize" class="btn-sm btn-butter">Auto-Organize Day</button>
+                <button type="button" id="btnCalEmbedToggle" class="btn-sm">Embed GCal</button>
+              </div>
+            </div>
+            <div id="gcalEmbedWrap" style="display:none; margin-bottom:12px;">
+              <iframe id="gcalEmbedFrame" title="Google Calendar" style="width:100%; height:360px; border:1px solid var(--border); border-radius:8px; background:var(--surface);"></iframe>
             </div>
             <div id="opsCalendarList" class="stack" style="gap:8px;">Loading…</div>
           </div>
@@ -558,7 +692,8 @@ export function renderMissionControlHtml(): string {
       <!-- 6. SETTINGS & ACCESS -->
       <section id="ws-settings" class="workspace-pane">
         <div class="ws-art-banner">
-          <img class="ws-bg" src="/api/dashboard?asset=settings-banner&v=${ASSET_VER}" alt="Jade pavilion and kintsugi gold mist landscape" onerror="this.style.display='none'" />
+          <img class="ws-bg" data-scroll-zoom="1.14" src="/api/dashboard?asset=settings-banner&v=${ASSET_VER}" alt="Jade pavilion and kintsugi gold mist landscape" onerror="this.style.display='none'" />
+          ${BANNER_PARALLAX_LAYERS}
           ${CORNER_SVG("tl")}
           ${CORNER_SVG("br")}
           <div class="ws-art-overlay"></div>
@@ -630,6 +765,21 @@ export function renderMissionControlHtml(): string {
       <div class="kicker" style="margin-bottom:8px;">Command Palette</div>
       <input id="cmdInput" type="text" placeholder="Jump to workspace or run action…" style="width:100%; margin-bottom:12px;" />
       <div id="cmdList" class="stack" style="gap:6px;"></div>
+    </div>
+  </div>
+
+  <!-- In-App Guided Tour Overlay -->
+  <div id="tourBackdrop" class="tour-backdrop"></div>
+  <div id="tourCard" class="tour-card" role="dialog" aria-modal="false" aria-label="Studio Tour">
+    <div class="between" style="margin-bottom:6px;">
+      <span id="tourStepBadge" class="chip butter">Step 1 / 14</span>
+      <button id="btnTourClose" class="btn-ghost btn-sm" type="button">Finish</button>
+    </div>
+    <h4 id="tourTitle" class="display-font" style="font-size:23px; margin:0 0 6px;">Welcome to Fabric HQ</h4>
+    <p id="tourBody" style="margin:0 0 14px; font-size:13px; color:var(--muted); line-height:1.55;"></p>
+    <div class="between">
+      <button id="btnTourPrev" class="btn-sm" type="button">Back</button>
+      <button id="btnTourNext" class="btn-sm btn-matcha" type="button">Next</button>
     </div>
   </div>
 

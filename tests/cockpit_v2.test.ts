@@ -62,7 +62,7 @@ describe("Phase 4 — Fabric HQ 6-Workspace Console & Cozy Assets", () => {
       expect(html).toContain("Instrument Serif");
       expect(html).toContain("Space Grotesk");
       expect(html).toContain("#0B1210");
-      expect(html).toContain("#ECEAE3");
+      expect(html).toContain("#DCD8C9");
       expect(html).toContain('id="ws-overview"');
       expect(html).toContain('id="ws-twin"');
       expect(html).toContain('id="ws-knowledge"');
