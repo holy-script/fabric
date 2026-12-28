@@ -91,7 +91,10 @@ export interface InstagramSettings {
   sessionId?: string;
   dsUserId?: string;
   csrfToken?: string;
+  rawCookieHeader?: string;
   username?: string;
+  pausedUntil?: string | null;
+  pausedReason?: string | null;
   updatedAt?: admin.firestore.Timestamp | Date;
   lastSyncAt?: admin.firestore.Timestamp | Date;
   totalSynced?: number;
@@ -558,6 +561,9 @@ async function updateUserStateOnTrade(
   const currentAvgEnergy = state.averageEnergyDelta || 0;
   const newAvgEnergy = currentAvgEnergy * (1 - alpha) + trade.energyDelta * alpha;
 
+  const nowIso = new Date().toISOString();
+  const signalDetail = `trade:${trade.moduleName}:${trade.tradeType}`;
+
   await userStatesCollection.doc(userId).set(
     {
       totalFocusHours: Math.round(newFocus * 100) / 100,
@@ -565,10 +571,31 @@ async function updateUserStateOnTrade(
       totalFundsSpent: Math.round(newSpent * 100) / 100,
       totalFundsYield: Math.round(newYield * 100) / 100,
       averageEnergyDelta: Math.round(newAvgEnergy * 10) / 10,
+      lastHumanSignalAt: nowIso,
+      lastHumanSignalDetail: signalDetail,
       updatedAt: admin.firestore.FieldValue.serverTimestamp(),
     },
     { merge: true }
   );
+
+  // Forward trade telemetry + human signal to Cloud Brain (non-blocking)
+  import("../services/cloud-bridge.js")
+    .then(({ forwardHumanSignal, forwardSensorReading }) => {
+      forwardHumanSignal({ kind: "trade", detail: signalDetail }).catch(() => {});
+      forwardSensorReading({
+        source: "4f_trade",
+        payload: {
+          moduleName: trade.moduleName,
+          tradeType: trade.tradeType,
+          focusActualHours: trade.focusActualHours,
+          energyDelta: trade.energyDelta,
+          factsYield: trade.factsYield,
+          tags: trade.tags || [],
+        },
+        ttlMinutes: 360,
+      }).catch(() => {});
+    })
+    .catch(() => {});
 }
 
 // Helper: Query recent trades

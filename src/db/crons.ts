@@ -77,6 +77,7 @@ export interface CronJobRecord {
   jobType: CronJobType;
   message: string;
   channel: CronChannel;
+  deliverAsVoice?: boolean;
   contextSources?: string[];
   condition?: string | null;
   webhookUrl?: string | null;

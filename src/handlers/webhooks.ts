@@ -7,6 +7,7 @@ import { ingestFociTelemetry, getFociBridgeState } from "../integrations/foci/br
 import { decodeFociPacket } from "../integrations/foci/protocol.js";
 import type { FociTelemetryPacket } from "../integrations/foci/types.js";
 import { forwardSensorReading } from "../services/cloud-bridge.js";
+import { recordHumanSignal } from "../services/copilot.js";
 
 const bot = new Bot(config.telegramToken);
 
@@ -421,6 +422,7 @@ Provide a concise, 1-2 sentence engineering-focused synthesis. No fluff or conve
       };
 
       const tradeId = await createTrade(trade);
+      recordHumanSignal(tradeUserId, "github_push").catch(() => {});
       forwardSensorReading({
         source: "github",
         payload: {
@@ -528,6 +530,7 @@ Provide a concise, 1-2 sentence engineering-focused synthesis. No fluff or conve
       };
 
       const tradeId = await createTrade(trade);
+      recordHumanSignal(tradeUserId, "github_push").catch(() => {});
       forwardSensorReading({
         source: "github",
         payload: {
@@ -629,6 +632,7 @@ Provide a concise, 1-2 sentence engineering-focused synthesis. No fluff.`;
       };
 
       const tradeId = await createTrade(trade);
+      recordHumanSignal(tradeUserId, "github_pr").catch(() => {});
       forwardSensorReading({
         source: "github",
         payload: {

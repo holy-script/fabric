@@ -334,6 +334,9 @@ describe("Phase 1.5 — Autonomous Quest Engine & Morning Twin Report", () => {
     expect(card.html).toContain("Overnight Digital Twin Report");
     expect(card.html).toContain("IITM BS End-Term PYQ Sprint");
     expect(card.inlineKeyboard.inline_keyboard[0][0].callback_data).toBe(
+      "twin:fb:useful:iitm-endterm-pyq-sprint"
+    );
+    expect(card.inlineKeyboard.inline_keyboard[1][0].callback_data).toBe(
       "cp:quest:push:iitm-endterm-pyq-sprint"
     );
   });

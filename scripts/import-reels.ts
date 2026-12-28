@@ -3,7 +3,8 @@ import fs from "fs";
 import path from "path";
 import { GoogleGenerativeAI } from "@google/generative-ai";
 import { config } from "../src/config/env.js";
-import { createKnowledgeItem } from "../src/db/firestore.js";
+import { createKnowledgeItem, hasKnowledgeItemBySourceUrl } from "../src/db/firestore.js";
+import { normalizeInstagramReelUrl } from "../src/integrations/instagram/saved-poller.js";
 import { isNotionConfigured, syncKnowledgeItemToNotion } from "../src/notion/client.js";
 import type { KnowledgeCategory, KnowledgeItem } from "../src/db/types.js";
 
@@ -143,9 +144,9 @@ export function parseInstagramExport(rawJson: any): ParsedReelItem[] {
     if (!url || typeof url !== "string") return;
     if (!url.includes("instagram.com/")) return;
 
-    // Normalize URL to https://www.instagram.com/reel/CODE/ or /p/CODE/
-    const cleanUrl = url.split("?")[0].replace(/\/+$/, "") + "/";
-    if (seenUrls.has(cleanUrl)) return;
+    // Normalize URL to canonical https://www.instagram.com/reel/CODE/ or /p/CODE/
+    const cleanUrl = normalizeInstagramReelUrl(url);
+    if (!cleanUrl || seenUrls.has(cleanUrl)) return;
     seenUrls.add(cleanUrl);
 
     let savedAt: Date | undefined;
@@ -566,12 +567,34 @@ Examples:
   const checkpoint = loadCheckpoint();
   const alreadyProcessed = checkpoint.processedUrls;
 
-  // Filter out already processed items
-  let pendingPosts = allPosts.filter((p) => !alreadyProcessed[p.url]);
+  // Filter out already processed items (local checkpoint + canonical Firestore dedup)
+  const pendingPostsAll: ParsedReelItem[] = [];
+  let firestoreSkipped = 0;
+  for (const p of allPosts) {
+    const canonical = normalizeInstagramReelUrl(p.url);
+    if (alreadyProcessed[canonical] || alreadyProcessed[p.url]) {
+      continue;
+    }
+    if (syncFirestore && !dryRun) {
+      try {
+        const existsRemote = await hasKnowledgeItemBySourceUrl(canonical);
+        if (existsRemote) {
+          firestoreSkipped++;
+          continue;
+        }
+      } catch {
+        // Graceful fallback when Firestore is offline
+      }
+    }
+    pendingPostsAll.push({ ...p, url: canonical });
+  }
+  let pendingPosts = pendingPostsAll;
   const previouslySkipped = allPosts.length - pendingPosts.length;
 
   if (previouslySkipped > 0) {
-    console.log(`⏩ Checkpoint: Found ${previouslySkipped} already processed post(s).`);
+    console.log(
+      `⏩ Dedup: Skipped ${previouslySkipped} already-ingested post(s) (${firestoreSkipped} matched in Firestore).`
+    );
   }
 
   if (limit && limit > 0 && limit < pendingPosts.length) {

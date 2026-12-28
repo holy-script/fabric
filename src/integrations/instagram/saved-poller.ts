@@ -24,7 +24,40 @@ export interface InstagramSessionData {
   sessionId: string;
   dsUserId?: string;
   csrfToken?: string;
+  rawCookieHeader?: string;
 }
+
+export interface InstagramCookieSafetyResult {
+  safe: boolean;
+  missing: string[];
+  warning?: string;
+}
+
+export interface InstagramPauseStatus {
+  paused: boolean;
+  pausedUntil?: string | null;
+  pausedReason?: string | null;
+}
+
+export interface FetchSavedReelsOptions {
+  maxPages?: number;
+  enableGraphqlFallback?: boolean;
+  jitterMaxMs?: number;
+  fetcher?: typeof fetch;
+  onChallenge?: (reason: string, pausedUntil: string) => Promise<void>;
+  skipPauseCheck?: boolean;
+}
+
+const DEFAULT_PAUSE_HOURS = 72;
+const PRESERVED_COOKIE_KEYS = new Set([
+  "sessionid",
+  "ds_user_id",
+  "csrftoken",
+  "mid",
+  "ig_did",
+  "rur",
+  "datr",
+]);
 
 const BROWSER_USER_AGENT =
   "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36";
@@ -36,6 +69,7 @@ const VAULT_TRACKER_FILE = path.resolve(process.cwd(), ".telegram_vault_tracker.
 
 /**
  * Parses a cookie string or extracts components from raw session inputs.
+ * Preserves full browser cookies (sessionid, ds_user_id, csrftoken, mid, ig_did, rur, datr) verbatim.
  */
 export function parseCookieString(raw: string): InstagramSessionData {
   const trimmed = raw.trim();
@@ -43,16 +77,23 @@ export function parseCookieString(raw: string): InstagramSessionData {
   let sessionId = "";
   let dsUserId: string | undefined;
   let csrfToken: string | undefined;
+  const preservedPairs: string[] = [];
 
   if (trimmed.includes(";") || trimmed.includes("=")) {
     const parts = trimmed.split(";");
     for (const part of parts) {
-      const [k, ...v] = part.trim().split("=");
-      const key = k?.trim().toLowerCase();
-      const val = v.join("=").trim();
+      const eqIdx = part.indexOf("=");
+      if (eqIdx === -1) continue;
+      const rawKey = part.slice(0, eqIdx).trim();
+      const key = rawKey.toLowerCase();
+      const val = part.slice(eqIdx + 1).trim();
+      if (!val) continue;
       if (key === "sessionid") sessionId = val;
       else if (key === "ds_user_id") dsUserId = val;
       else if (key === "csrftoken") csrfToken = val;
+      if (PRESERVED_COOKIE_KEYS.has(key)) {
+        preservedPairs.push(`${rawKey}=${val}`);
+      }
     }
   } else {
     sessionId = trimmed;
@@ -67,11 +108,46 @@ export function parseCookieString(raw: string): InstagramSessionData {
     }
   }
 
-  return { sessionId, dsUserId, csrfToken };
+  const rawCookieHeader =
+    preservedPairs.length > 0 ? preservedPairs.join("; ") + ";" : undefined;
+
+  return { sessionId, dsUserId, csrfToken, rawCookieHeader };
+}
+
+/**
+ * Validates that an Instagram session has genuine browser cookies required for safe polling.
+ * Refuses synthetic/missing csrftoken or ds_user_id tokens.
+ */
+export function validateInstagramCookieSafety(
+  session: InstagramSessionData | null | undefined
+): InstagramCookieSafetyResult {
+  if (!session || !session.sessionId?.trim()) {
+    return {
+      safe: false,
+      missing: ["sessionid", "ds_user_id", "csrftoken"],
+      warning: "Missing Instagram sessionid cookie.",
+    };
+  }
+  const missing: string[] = [];
+  if (!session.dsUserId?.trim()) missing.push("ds_user_id");
+  if (!session.csrfToken?.trim() || session.csrfToken.trim() === "ig_csrf_token") {
+    missing.push("csrftoken");
+  }
+  if (missing.length > 0) {
+    return {
+      safe: false,
+      missing,
+      warning: `Unsafe Instagram cookie for automated polling: missing real ${missing.join(
+        ", "
+      )}. Paste the full browser Cookie header via /syncig session <cookie_header>.`,
+    };
+  }
+  return { safe: true, missing: [] };
 }
 
 /**
  * Constructs realistic Cookie header for Instagram Web API requests.
+ * Never injects a hardcoded fake csrftoken fallback.
  */
 export function buildCookieHeader(
   sessionId: string,
@@ -79,21 +155,76 @@ export function buildCookieHeader(
   csrfToken?: string
 ): string {
   const trimmed = sessionId.trim();
+  const parsed = parseCookieString(trimmed);
+
+  // If caller pasted a full browser cookie string containing sessionid, preserve it verbatim
   if (trimmed.includes(";") && trimmed.toLowerCase().includes("sessionid=")) {
-    return trimmed;
+    return parsed.rawCookieHeader || trimmed;
   }
 
-  const parsed = parseCookieString(trimmed);
   const finalSessionId = parsed.sessionId || trimmed;
   const finalUserId = dsUserId || parsed.dsUserId || "";
-  const finalCsrf = csrfToken || parsed.csrfToken || "ig_csrf_token";
+  const finalCsrf = csrfToken || parsed.csrfToken || "";
 
   let header = `sessionid=${finalSessionId};`;
   if (finalUserId) {
     header += ` ds_user_id=${finalUserId};`;
   }
-  header += ` csrftoken=${finalCsrf};`;
+  if (finalCsrf && finalCsrf !== "ig_csrf_token") {
+    header += ` csrftoken=${finalCsrf};`;
+  }
   return header;
+}
+
+/**
+ * Checks whether the Instagram cookie poller circuit-breaker is currently paused.
+ */
+export async function getInstagramPauseStatus(
+  now = new Date()
+): Promise<InstagramPauseStatus> {
+  try {
+    const settings = await getInstagramSettings();
+    if (!settings?.pausedUntil) {
+      return { paused: false, pausedUntil: null, pausedReason: null };
+    }
+    const untilMs = Date.parse(settings.pausedUntil);
+    if (Number.isFinite(untilMs) && untilMs > now.getTime()) {
+      return {
+        paused: true,
+        pausedUntil: settings.pausedUntil,
+        pausedReason: settings.pausedReason || "challenge_detected",
+      };
+    }
+    return { paused: false, pausedUntil: null, pausedReason: null };
+  } catch {
+    return { paused: false, pausedUntil: null, pausedReason: null };
+  }
+}
+
+/**
+ * Trips the 72h circuit-breaker pause in Firestore settings/instagram.
+ */
+export async function tripInstagramCircuitBreaker(
+  reason: string,
+  hours = DEFAULT_PAUSE_HOURS,
+  now = new Date()
+): Promise<string> {
+  const pausedUntil = new Date(now.getTime() + hours * 3_600_000).toISOString();
+  await setInstagramSettings({
+    pausedUntil,
+    pausedReason: reason,
+  }).catch(() => {});
+  return pausedUntil;
+}
+
+/**
+ * Clears the Instagram poller circuit-breaker pause so automated polling can resume.
+ */
+export async function resumeInstagramPoller(): Promise<void> {
+  await setInstagramSettings({
+    pausedUntil: null,
+    pausedReason: null,
+  });
 }
 
 /**
@@ -112,11 +243,12 @@ export async function getStoredInstagramSession(): Promise<InstagramSessionData 
   try {
     const settings = await getInstagramSettings();
     if (settings?.sessionId) {
-      const parsed = parseCookieString(settings.sessionId);
+      const parsed = parseCookieString(settings.rawCookieHeader || settings.sessionId);
       return {
         sessionId: parsed.sessionId || settings.sessionId,
         dsUserId: settings.dsUserId || parsed.dsUserId,
         csrfToken: settings.csrfToken || parsed.csrfToken,
+        rawCookieHeader: settings.rawCookieHeader || parsed.rawCookieHeader,
       };
     }
   } catch (err) {
@@ -142,6 +274,7 @@ export async function saveStoredInstagramSession(
     sessionId: parsed.sessionId,
     dsUserId: parsed.dsUserId,
     csrfToken: parsed.csrfToken,
+    ...(parsed.rawCookieHeader ? { rawCookieHeader: parsed.rawCookieHeader } : {}),
     ...(username ? { username } : {}),
   });
 
@@ -228,22 +361,55 @@ export function parseInstagramItem(item: any): SavedReelItem | null {
 }
 
 /**
- * Fetches saved reels/posts from Instagram Web API.
- * Endpoint: https://www.instagram.com/api/v1/feed/saved/posts/
- *
- * @param sessionId - Instagram sessionid cookie or full cookie string
- * @param maxItems - Maximum number of items to fetch (default: 20)
- * @returns Array of parsed reel items
+ * Fetches saved reels/posts from Instagram Web API with ban-safe guards:
+ * - Refuses synthetic/incomplete cookies lacking real csrftoken or ds_user_id
+ * - Enforces single-request cap by default (maxPages = 1, enableGraphqlFallback = false)
+ * - Adds small random jitter in production
+ * - Trips 72h circuit-breaker pause on 302/401/403/429/checkpoint/login responses
  */
 export async function fetchNewSavedReels(
   sessionId: string,
-  maxItems = 20
+  maxItems = 20,
+  options: FetchSavedReelsOptions = {}
 ): Promise<SavedReelItem[]> {
-  const cookieHeader = buildCookieHeader(sessionId);
+  const parsed = parseCookieString(sessionId);
+  const safety = validateInstagramCookieSafety(parsed);
+  if (!safety.safe) {
+    throw new Error(safety.warning || "Unsafe Instagram cookie configuration.");
+  }
+
+  if (!options.skipPauseCheck) {
+    const pauseStatus = await getInstagramPauseStatus();
+    if (pauseStatus.paused) {
+      throw new Error(
+        `challenge_detected: Instagram poller is paused until ${pauseStatus.pausedUntil} (${pauseStatus.pausedReason}). Run /syncig resume after refreshing cookies.`
+      );
+    }
+  }
+
+  const maxPages = Math.max(1, options.maxPages ?? 1);
+  const enableGraphqlFallback = options.enableGraphqlFallback ?? false;
+  const jitterMaxMs =
+    options.jitterMaxMs ?? (process.env.NODE_ENV === "test" ? 0 : 4000);
+  const fetcher = options.fetcher ?? globalThis.fetch;
+
+  if (jitterMaxMs > 0) {
+    const delayMs = Math.floor(Math.random() * jitterMaxMs);
+    if (delayMs > 0) {
+      await new Promise((r) => setTimeout(r, delayMs));
+    }
+  }
+
+  const cookieHeader = buildCookieHeader(
+    parsed.rawCookieHeader || sessionId,
+    parsed.dsUserId,
+    parsed.csrfToken
+  );
 
   const headers: Record<string, string> = {
     "User-Agent": BROWSER_USER_AGENT,
     "X-IG-App-ID": INSTAGRAM_APP_ID,
+    "X-CSRFToken": parsed.csrfToken!,
     "X-Requested-With": "XMLHttpRequest",
     "Accept": "*/*",
     "Accept-Language": "en-US,en;q=0.9",
@@ -258,38 +424,56 @@ export async function fetchNewSavedReels(
   const seenCodes = new Set<string>();
   let nextMaxId: string | undefined;
   let hasMore = true;
+  let pagesFetched = 0;
 
-  while (results.length < maxItems && hasMore) {
+  const tripAndThrow = async (reason: string): Promise<never> => {
+    const pausedUntil = options.onChallenge
+      ? new Date(Date.now() + DEFAULT_PAUSE_HOURS * 3_600_000).toISOString()
+      : await tripInstagramCircuitBreaker(reason);
+    if (options.onChallenge) {
+      await options.onChallenge(reason, pausedUntil);
+    }
+    throw new Error(
+      `challenge_detected: ${reason}. Poller paused for 72h until ${pausedUntil}. Refresh cookies and run /syncig resume.`
+    );
+  };
+
+  while (results.length < maxItems && hasMore && pagesFetched < maxPages) {
     const url = new URL("https://www.instagram.com/api/v1/feed/saved/posts/");
     if (nextMaxId) {
       url.searchParams.set("max_id", nextMaxId);
     }
 
+    pagesFetched += 1;
     let response: Response;
     try {
-      response = await fetch(url.toString(), {
+      response = await fetcher(url.toString(), {
         headers,
+        redirect: "manual",
         signal: AbortSignal.timeout(15000),
       });
     } catch (err: any) {
-      // If primary endpoint failed on network, try GraphQL fallback
       console.warn("Primary Instagram saved endpoint error:", err.message);
       break;
     }
 
-    if (response.status === 401 || response.status === 403 || response.redirected) {
-      throw new Error(
-        `Instagram authentication failed (${response.status}). Session ID may be expired or invalid. Please update with /syncig session <sessionid>`
+    if (
+      response.status === 302 ||
+      response.status === 401 ||
+      response.status === 403 ||
+      response.status === 429 ||
+      response.redirected
+    ) {
+      await tripAndThrow(
+        `Instagram returned HTTP ${response.status}${response.redirected ? " (redirected)" : ""}`
       );
     }
 
     const contentType = response.headers.get("content-type") || "";
     if (!contentType.includes("application/json")) {
       const text = await response.text();
-      if (text.includes("login") || text.includes("checkpoint")) {
-        throw new Error(
-          "Instagram returned login/checkpoint challenge. Please refresh your sessionid from a logged-in browser."
-        );
+      if (/login|checkpoint_required|login_required|challenge/i.test(text)) {
+        await tripAndThrow("Instagram returned HTML login/checkpoint challenge");
       }
       throw new Error(
         `Instagram returned unexpected response format: ${contentType || "unknown"}`
@@ -297,6 +481,13 @@ export async function fetchNewSavedReels(
     }
 
     const data = (await response.json()) as any;
+    if (
+      data?.message === "checkpoint_required" ||
+      data?.message === "login_required" ||
+      data?.challenge
+    ) {
+      await tripAndThrow(`Instagram API challenge: ${data.message || "checkpoint"}`);
+    }
 
     const rawItems: any[] = Array.isArray(data.items)
       ? data.items
@@ -309,10 +500,10 @@ export async function fetchNewSavedReels(
     }
 
     for (const raw of rawItems) {
-      const parsed = parseInstagramItem(raw);
-      if (parsed && !seenCodes.has(parsed.code)) {
-        seenCodes.add(parsed.code);
-        results.push(parsed);
+      const parsedItem = parseInstagramItem(raw);
+      if (parsedItem && !seenCodes.has(parsedItem.code)) {
+        seenCodes.add(parsedItem.code);
+        results.push(parsedItem);
         if (results.length >= maxItems) break;
       }
     }
@@ -321,8 +512,8 @@ export async function fetchNewSavedReels(
     hasMore = Boolean(data.more_available && nextMaxId);
   }
 
-  // GraphQL fallback if primary returned 0 items
-  if (results.length === 0) {
+  // GraphQL fallback is disabled by default to enforce strict single-request daily cap
+  if (results.length === 0 && enableGraphqlFallback) {
     try {
       const gqlResults = await fetchSavedPostsViaGraphQL(cookieHeader, maxItems);
       for (const item of gqlResults) {

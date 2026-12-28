@@ -50,4 +50,28 @@ export default {
     const brain = await getAgentByName(env.FABRIC_BRAIN, "primary");
     return brain.fetch(request);
   },
+
+  async scheduled(
+    _controller: ScheduledController,
+    env: FabricBrainEnv,
+    ctx: ExecutionContext
+  ): Promise<void> {
+    ctx.waitUntil(
+      (async () => {
+        const brain = await getAgentByName(env.FABRIC_BRAIN, "primary");
+        const headers: Record<string, string> = {
+          "Content-Type": "application/json",
+        };
+        if (env.FABRIC_API_SECRET) {
+          headers["Authorization"] = `Bearer ${env.FABRIC_API_SECRET}`;
+        }
+        await brain.fetch(
+          new Request("http://internal/internal/alarm", {
+            method: "POST",
+            headers,
+          })
+        );
+      })()
+    );
+  },
 };

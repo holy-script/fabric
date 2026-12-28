@@ -180,3 +180,207 @@ export async function steerCloudQuest(
     options
   );
 }
+
+export interface TwinNightShiftPayload {
+  action: "approve" | "swap" | "rest" | "custom";
+  customTitle?: string;
+  customGoal?: string;
+}
+
+export async function sendTwinNightShiftAction(
+  payload: TwinNightShiftPayload,
+  options: CloudBridgeOptions = {}
+): Promise<CloudBridgeResult & { data?: Record<string, unknown> }> {
+  const { baseUrl, apiSecret } = resolveBridgeConfig(options);
+  if (!baseUrl) {
+    return { sent: false, reason: "unconfigured" };
+  }
+  const fetcher = options.fetcher ?? globalThis.fetch;
+  const timeoutMs = options.timeoutMs ?? 4000;
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), timeoutMs);
+  try {
+    const headers: Record<string, string> = { "Content-Type": "application/json" };
+    if (apiSecret) headers["Authorization"] = `Bearer ${apiSecret}`;
+    const resp = await fetcher(`${baseUrl}/twin/night-shift`, {
+      method: "POST",
+      headers,
+      body: JSON.stringify(payload),
+      signal: controller.signal,
+    });
+    const data = (await resp.json().catch(() => undefined)) as
+      | Record<string, unknown>
+      | undefined;
+    if (!resp.ok) {
+      return {
+        sent: false,
+        status: resp.status,
+        reason: "http_error",
+        error: `Cloud Brain HTTP ${resp.status}`,
+        data,
+      };
+    }
+    return { sent: true, status: resp.status, reason: "ok", data };
+  } catch (err) {
+    return {
+      sent: false,
+      reason: "error",
+      error: err instanceof Error ? err.message : String(err),
+    };
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+export async function sendTwinFeedback(
+  payload: { rating: "useful" | "deeper" | "pivot"; questSlug?: string },
+  options: CloudBridgeOptions = {}
+): Promise<CloudBridgeResult & { data?: Record<string, unknown> }> {
+  const { baseUrl, apiSecret } = resolveBridgeConfig(options);
+  if (!baseUrl) {
+    return { sent: false, reason: "unconfigured" };
+  }
+  const fetcher = options.fetcher ?? globalThis.fetch;
+  const timeoutMs = options.timeoutMs ?? 4000;
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), timeoutMs);
+  try {
+    const headers: Record<string, string> = { "Content-Type": "application/json" };
+    if (apiSecret) headers["Authorization"] = `Bearer ${apiSecret}`;
+    const resp = await fetcher(`${baseUrl}/twin/feedback`, {
+      method: "POST",
+      headers,
+      body: JSON.stringify(payload),
+      signal: controller.signal,
+    });
+    const data = (await resp.json().catch(() => undefined)) as
+      | Record<string, unknown>
+      | undefined;
+    if (!resp.ok) {
+      return {
+        sent: false,
+        status: resp.status,
+        reason: "http_error",
+        error: `Cloud Brain HTTP ${resp.status}`,
+        data,
+      };
+    }
+    return { sent: true, status: resp.status, reason: "ok", data };
+  } catch (err) {
+    return {
+      sent: false,
+      reason: "error",
+      error: err instanceof Error ? err.message : String(err),
+    };
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+export async function triggerTwinQuestStep(
+  params: { questId?: string; dryRun?: boolean; force?: boolean } = {},
+  options: CloudBridgeOptions = {}
+): Promise<CloudBridgeResult & { data?: Record<string, unknown> }> {
+  const { baseUrl, apiSecret } = resolveBridgeConfig(options);
+  if (!baseUrl) {
+    return { sent: false, reason: "unconfigured" };
+  }
+  const fetcher = options.fetcher ?? globalThis.fetch;
+  const timeoutMs = options.timeoutMs ?? 15000;
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), timeoutMs);
+  try {
+    const headers: Record<string, string> = { "Content-Type": "application/json" };
+    if (apiSecret) headers["Authorization"] = `Bearer ${apiSecret}`;
+    const resp = await fetcher(`${baseUrl}/quests/run`, {
+      method: "POST",
+      headers,
+      body: JSON.stringify({ force: true, ...params }),
+      signal: controller.signal,
+    });
+    const data = (await resp.json().catch(() => undefined)) as
+      | Record<string, unknown>
+      | undefined;
+    if (!resp.ok) {
+      return {
+        sent: false,
+        status: resp.status,
+        reason: "http_error",
+        error: `Cloud Brain HTTP ${resp.status}`,
+        data,
+      };
+    }
+    return { sent: true, status: resp.status, reason: "ok", data };
+  } catch (err) {
+    return {
+      sent: false,
+      reason: "error",
+      error: err instanceof Error ? err.message : String(err),
+    };
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+export async function setCloudVoiceBriefings(
+  enabled: boolean,
+  options: CloudBridgeOptions = {}
+): Promise<CloudBridgeResult> {
+  return sendToCloudBrain("/twin/voice-settings", { enabled }, options, "POST");
+}
+
+export interface CloudVoiceResult {
+  ok: boolean;
+  buffer?: Buffer;
+  mimeType?: string;
+  filename?: string;
+  provider?: string;
+  error?: string;
+}
+
+export async function synthesizeCloudVoice(
+  params: { text: string; speaker?: string },
+  options: CloudBridgeOptions = {}
+): Promise<CloudVoiceResult> {
+  const { baseUrl, apiSecret } = resolveBridgeConfig(options);
+  if (!baseUrl) {
+    return { ok: false, error: "Cloud Brain URL unconfigured" };
+  }
+  const fetcher = options.fetcher ?? globalThis.fetch;
+  const timeoutMs = options.timeoutMs ?? 12000;
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), timeoutMs);
+  try {
+    const headers: Record<string, string> = { "Content-Type": "application/json" };
+    if (apiSecret) headers["Authorization"] = `Bearer ${apiSecret}`;
+    const resp = await fetcher(`${baseUrl}/voice/speak`, {
+      method: "POST",
+      headers,
+      body: JSON.stringify(params),
+      signal: controller.signal,
+    });
+    if (!resp.ok) {
+      const errText = await resp.text().catch(() => resp.statusText);
+      return { ok: false, error: `Cloud Voice HTTP ${resp.status}: ${errText.slice(0, 120)}` };
+    }
+    const arrayBuf = await resp.arrayBuffer();
+    const buffer = Buffer.from(arrayBuf);
+    if (buffer.length === 0) {
+      return { ok: false, error: "Cloud Voice returned empty audio" };
+    }
+    const mimeType = resp.headers.get("content-type") || "audio/mpeg";
+    const provider = resp.headers.get("x-fabric-voice-provider") || "cloud-deepgram-aura";
+    const ext = mimeType.includes("wav") ? "wav" : mimeType.includes("ogg") ? "ogg" : "mp3";
+    return {
+      ok: true,
+      buffer,
+      mimeType,
+      filename: `fabric_briefing.${ext}`,
+      provider,
+    };
+  } catch (err) {
+    return { ok: false, error: err instanceof Error ? err.message : String(err) };
+  } finally {
+    clearTimeout(timer);
+  }
+}

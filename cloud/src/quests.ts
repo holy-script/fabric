@@ -613,11 +613,112 @@ export class QuestEngine {
   }
 }
 
+export function buildNightShiftPromptCard(params: {
+  quests: QuestRecord[];
+  freshSensors: Array<{ source: string; payload?: unknown }>;
+  quotaSnapshot: QuotaSnapshot;
+}): { html: string; inlineKeyboard: TelegramInlineKeyboard; spokenText: string } {
+  const top = params.quests
+    .filter((q) => q.status === "active" || q.status === "queued")
+    .slice(0, 2);
+
+  const sensorLabels = params.freshSensors.map((s) => s.source).slice(0, 4);
+  const sensorLine =
+    sensorLabels.length > 0
+      ? `Fresh signals: <code>${escapeHtml(sensorLabels.join(", "))}</code>`
+      : "No fresh sensors yet today.";
+
+  const questLines =
+    top.length > 0
+      ? top.map(
+          (q, idx) =>
+            `${idx + 1}. <b>${escapeHtml(q.title)}</b> (P${q.priority})\n   <i>${escapeHtml(
+              q.goal.slice(0, 110)
+            )}</i>`
+        )
+      : ["<i>No active/queued quests found. Tap Custom Task to assign one.</i>"];
+
+  const html = [
+    `<b>Night-Shift Handoff</b> · <code>${params.quotaSnapshot.aggregateBurnPct}% quota used</code>`,
+    `<blockquote>${sensorLine} — Ready for tonight's autonomous runs before 08:00 IST.</blockquote>`,
+    ...questLines,
+  ].join("\n");
+
+  const spokenQuests =
+    top.length > 0
+      ? top.map((q) => q.title).join(", and ")
+      : "no active quests queued yet";
+  const spokenText =
+    `Night-shift check-in. You have ${params.quotaSnapshot.aggregateBurnPct} percent daily quota used. ` +
+    `Tonight I propose working on ${spokenQuests}. ` +
+    `Tap Approve Night Shift, Swap Quest, Custom Task, or Rest Tonight.`;
+
+  const inlineKeyboard: TelegramInlineKeyboard = {
+    inline_keyboard: [
+      [
+        {
+          text: "✅ Approve Night Shift",
+          callback_data: "twin:night:approve",
+          style: "success",
+        },
+        {
+          text: "🔄 Swap Quest",
+          callback_data: "twin:night:swap",
+          style: "primary",
+        },
+      ],
+      [
+        {
+          text: "✍️ Custom Task",
+          callback_data: "twin:night:custom",
+        },
+        {
+          text: "🌙 Rest Tonight",
+          callback_data: "twin:night:rest",
+        },
+      ],
+    ],
+  };
+
+  return { html, inlineKeyboard, spokenText };
+}
+
 export function buildMorningTwinReportCard(params: {
   runs: QuestRunRecord[];
   questsById: Map<string, QuestRecord>;
   quotaSnapshot: QuotaSnapshot;
-}): { html: string; inlineKeyboard: TelegramInlineKeyboard; primarySlug: string } {
+  idleReason?: string;
+}): {
+  html: string;
+  inlineKeyboard: TelegramInlineKeyboard;
+  primarySlug: string;
+  spokenText: string;
+} {
+  if (params.runs.length === 0) {
+    const reasonText =
+      params.idleReason || "No eligible quest ran overnight (quota cap, rest mode, or spacing gate).";
+    const html = [
+      `<b>Overnight Digital Twin Report</b>`,
+      `<blockquote>0 overnight runs · Daily Quota Burn: <b>${params.quotaSnapshot.aggregateBurnPct}%</b></blockquote>`,
+      `<i>${escapeHtml(reasonText)}</i>`,
+    ].join("\n");
+    const spokenText =
+      `Good morning. Your Digital Twin recorded zero overnight runs. ${reasonText} ` +
+      `Tap Run 1 Step Now whenever you want me to kick off an autonomous step.`;
+    const inlineKeyboard: TelegramInlineKeyboard = {
+      inline_keyboard: [
+        [
+          {
+            text: "⚡ Run 1 Step Now",
+            callback_data: "twin:run:now",
+            style: "primary",
+          },
+        ],
+      ],
+    };
+    return { html, inlineKeyboard, primarySlug: "none", spokenText };
+  }
+
   const lines = params.runs.slice(0, 5).map((r) => {
     const q = params.questsById.get(r.quest_id);
     const title = escapeHtml(q?.title ?? r.quest_id);
@@ -626,8 +727,7 @@ export function buildMorningTwinReportCard(params: {
     return `• <b>${title}</b>${score}\n  <i>${sum}</i>`;
   });
 
-  const primaryQuest =
-    params.runs.length > 0 ? params.questsById.get(params.runs[0].quest_id) : undefined;
+  const primaryQuest = params.questsById.get(params.runs[0].quest_id);
   const primarySlug = (primaryQuest?.slug ?? "iitm-endterm-pyq-sprint").slice(0, 32);
 
   const html = [
@@ -636,18 +736,35 @@ export function buildMorningTwinReportCard(params: {
     ...lines,
   ].join("\n");
 
+  const firstSummary = (params.runs[0].summary ?? "artifact updated").slice(0, 160);
+  const spokenText =
+    `Good morning. Overnight your Digital Twin completed ${params.runs.length} autonomous step${
+      params.runs.length === 1 ? "" : "s"
+    }. Top highlight: ${primaryQuest?.title ?? "your active quest"} — ${firstSummary}. ` +
+    `Use the buttons to mark it Useful, Go Deeper, or Pivot.`;
+
   const inlineKeyboard: TelegramInlineKeyboard = {
     inline_keyboard: [
       [
         {
-          text: "🚀 Keep Pushing",
-          callback_data: `cp:quest:push:${primarySlug}`,
+          text: "👍 Useful",
+          callback_data: `twin:fb:useful:${primarySlug}`,
           style: "success",
         },
         {
-          text: "🔀 Next Quest",
-          callback_data: `cp:quest:next:${primarySlug}`,
+          text: "🔍 Go Deeper",
+          callback_data: `twin:fb:deeper:${primarySlug}`,
           style: "primary",
+        },
+        {
+          text: "↪️ Pivot",
+          callback_data: `twin:fb:pivot:${primarySlug}`,
+        },
+      ],
+      [
+        {
+          text: "🚀 Keep Pushing",
+          callback_data: `cp:quest:push:${primarySlug}`,
         },
         {
           text: "⏸️ Pause",
@@ -657,5 +774,5 @@ export function buildMorningTwinReportCard(params: {
     ],
   };
 
-  return { html, inlineKeyboard, primarySlug };
+  return { html, inlineKeyboard, primarySlug, spokenText };
 }

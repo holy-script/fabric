@@ -8,7 +8,7 @@
  * and triggers QStash next-run wakeup sync.
  */
 
-import { Bot, InlineKeyboard } from "grammy";
+import { Bot, InlineKeyboard, InputFile } from "grammy";
 import { GoogleGenerativeAI } from "@google/generative-ai";
 import { config } from "../../config/env.js";
 import {
@@ -59,12 +59,21 @@ import {
   isTimestampAllowed,
 } from "./parser.js";
 import type { QStashSyncResult } from "./qstash.js";
+import {
+  generateSpokenBriefingAudio,
+  type SpokenBriefingAudioResult,
+} from "../tts.js";
 
 export type TelegramSender = (
   userId: string,
   text: string,
   replyMarkup?: InlineKeyboard,
   parseMode?: "Markdown" | "HTML"
+) => Promise<void>;
+export type VoiceBriefingSender = (
+  userId: string,
+  audio: SpokenBriefingAudioResult,
+  caption?: string
 ) => Promise<void>;
 export type SmsSender = (to: string, text: string) => Promise<void>;
 export type PromptGenerator = (prompt: string, job: CronJobRecord) => Promise<string>;
@@ -80,6 +89,8 @@ export interface CronDispatchOptions {
   storeOptions?: CronStoreOptions;
   bot?: Bot | { api: Bot["api"] };
   telegramSender?: TelegramSender;
+  voiceBriefingSender?: VoiceBriefingSender;
+  voiceSynthesizer?: (text: string) => Promise<SpokenBriefingAudioResult>;
   smsSender?: SmsSender;
   promptGenerator?: PromptGenerator;
   conditionEvaluator?: ConditionEvaluator;
@@ -1028,6 +1039,29 @@ export async function executeInstagramSyncJob(
   };
 }
 
+const VOICE_BRIEFING_PROMPT_KEY_RE =
+  /(dawn_ignition|morning_briefing|evening_pivot|twilight_winddown|daily_briefing|night_shift)/i;
+
+/**
+ * Determines whether a cron job should also deliver a spoken Telegram voice note.
+ */
+export function shouldDeliverVoiceBriefing(job: CronJobRecord): boolean {
+  if (job.deliverAsVoice === true) return true;
+  if (job.deliverAsVoice === false) return false;
+  if (
+    job.jobType === "briefing" ||
+    job.jobType === "heartbeat_dawn" ||
+    job.jobType === "heartbeat_midday" ||
+    job.jobType === "heartbeat_twilight"
+  ) {
+    return true;
+  }
+  if (job.jobType === "prompt" && VOICE_BRIEFING_PROMPT_KEY_RE.test(job.key || "")) {
+    return true;
+  }
+  return false;
+}
+
 export async function executeCronJob(
   job: CronJobRecord,
   options: CronDispatchOptions = {}
@@ -1287,6 +1321,47 @@ export async function executeCronJob(
       if ((job.channel === "telegram" || job.channel === "both") && !alreadySentViaHeartbeatHelper) {
         await telegramSender(job.userId, telegramText, replyMarkup, telegramParseMode);
         deliveredChannels.push("telegram");
+      }
+
+      // Non-blocking spoken voice briefing attachment for high-value daily briefings
+      if (
+        (job.channel === "telegram" || job.channel === "both") &&
+        shouldDeliverVoiceBriefing(job) &&
+        telegramText.trim().length > 0
+      ) {
+        let voiceEnabled = true;
+        try {
+          if (options.userState !== undefined) {
+            voiceEnabled = options.userState?.voiceBriefings !== false;
+          } else if (process.env.FABRIC_SKIP_FIRESTORE !== "1") {
+            const state = await withFastTimeout(getUserState(job.userId), 1200);
+            voiceEnabled = (state as any)?.voiceBriefings !== false;
+          }
+        } catch {
+          voiceEnabled = true;
+        }
+
+        if (voiceEnabled) {
+          try {
+            const synth = options.voiceSynthesizer ?? ((t: string) => generateSpokenBriefingAudio(t));
+            const audio = await synth(telegramText);
+            const sendVoice: VoiceBriefingSender =
+              options.voiceBriefingSender ??
+              (async (uid, a, caption) => {
+                await bot.api.sendVoice(uid, new InputFile(a.buffer, a.filename), {
+                  caption,
+                  parse_mode: "Markdown",
+                });
+              });
+            await sendVoice(job.userId, audio, `🎙️ *${job.title}* · \`${audio.provider}\``);
+            deliveredChannels.push("voice");
+          } catch (vErr: any) {
+            console.warn(
+              `[CronScheduler] Spoken voice briefing failed for '${job.key}' (text already delivered):`,
+              vErr?.message || String(vErr)
+            );
+          }
+        }
       }
 
       if (job.channel === "sms" || job.channel === "both") {

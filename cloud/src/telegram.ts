@@ -319,3 +319,57 @@ export async function sendTelegramHtmlCard(params: {
     return { sent: false, error: err instanceof Error ? err.message : String(err) };
   }
 }
+
+export async function sendTelegramVoiceNote(params: {
+  botToken: string;
+  chatId: string;
+  audioBytes: Uint8Array;
+  filename?: string;
+  mimeType?: string;
+  caption?: string;
+  inlineKeyboard?: TelegramInlineKeyboard;
+  fetcher?: typeof fetch;
+}): Promise<{
+  sent: boolean;
+  method?: "sendVoice" | "sendAudio";
+  error?: string;
+}> {
+  const fetcher = params.fetcher ?? globalThis.fetch;
+  const filename = params.filename || "fabric_briefing.mp3";
+  const mimeType = params.mimeType || "audio/mpeg";
+
+  const upload = async (endpoint: "sendVoice" | "sendAudio", fieldName: "voice" | "audio") => {
+    const form = new FormData();
+    form.append("chat_id", params.chatId);
+    const ab = params.audioBytes.buffer.slice(
+      params.audioBytes.byteOffset,
+      params.audioBytes.byteOffset + params.audioBytes.byteLength
+    ) as ArrayBuffer;
+    const blob = new Blob([ab], { type: mimeType });
+    form.append(fieldName, blob, filename);
+    if (params.caption) {
+      form.append("caption", params.caption.slice(0, 1024));
+      form.append("parse_mode", "HTML");
+    }
+    if (params.inlineKeyboard) {
+      form.append("reply_markup", JSON.stringify(params.inlineKeyboard));
+    }
+    return fetcher(`https://api.telegram.org/bot${params.botToken}/${endpoint}`, {
+      method: "POST",
+      body: form,
+    });
+  };
+
+  try {
+    const r1 = await upload("sendVoice", "voice");
+    if (r1.ok) return { sent: true, method: "sendVoice" };
+
+    // Fallback to sendAudio if Telegram rejects codec/container on sendVoice
+    const r2 = await upload("sendAudio", "audio");
+    if (r2.ok) return { sent: true, method: "sendAudio" };
+
+    return { sent: false, error: `Telegram voice/audio failed (HTTP ${r1.status}/${r2.status})` };
+  } catch (err) {
+    return { sent: false, error: err instanceof Error ? err.message : String(err) };
+  }
+}

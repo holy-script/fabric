@@ -20,9 +20,11 @@ import {
   buildApprovalInlineKeyboard,
   buildInlineKeyboardForDecision,
   sendTelegramHtmlCard,
+  sendTelegramVoiceNote,
   synthesizeOodaCard,
   type TelegramInlineKeyboard,
 } from "./telegram.js";
+import { synthesizeSpeechCloud } from "./voice.js";
 import {
   CloudflareWorkspaceAdapter,
   type R2BucketLike,
@@ -39,6 +41,7 @@ import { planWithApprovalHarness } from "./think.js";
 import { LlmRouter } from "./llm_router.js";
 import {
   buildMorningTwinReportCard,
+  buildNightShiftPromptCard,
   QuestEngine,
   type QuestKind,
   type QuestStatus,
@@ -61,6 +64,7 @@ export interface FabricBrainEnv extends Cloudflare.Env {
   GOOGLE_CALENDAR_ICS_URL?: string;
   FABRIC_VERCEL_URL?: string;
   ENABLE_CRON_WATCHDOG?: string;
+  VOICE_BRIEFINGS_ENABLED?: string;
 }
 
 export interface FabricBrainState {
@@ -72,6 +76,9 @@ export interface FabricBrainState {
   lastCuratedAt?: string | null;
   lastQuestRunAt?: string | null;
   lastMorningReportAt?: string | null;
+  lastNightShiftPromptAt?: string | null;
+  nightShiftMode?: "approved" | "rest" | "pending";
+  voiceBriefingsEnabled?: boolean;
 }
 
 export interface OodaExecutionResult {
@@ -122,6 +129,9 @@ export class FabricBrainAgent extends Agent<FabricBrainEnv, FabricBrainState> {
     lastCuratedAt: null,
     lastQuestRunAt: null,
     lastMorningReportAt: null,
+    lastNightShiftPromptAt: null,
+    nightShiftMode: "pending",
+    voiceBriefingsEnabled: true,
   };
 
   private _graph?: PropertyGraph;
@@ -311,12 +321,120 @@ export class FabricBrainAgent extends Agent<FabricBrainEnv, FabricBrainState> {
   async runOodaAlarm(): Promise<void> {
     const now = new Date();
     await this.executeOodaTick({ dryRun: false, now });
+    await this.sendNightShiftPromptIfDue(now);
     await this.runAutonomousQuestIfDue(now);
     await this.sendMorningTwinReportIfDue(now);
     await this.runNightlyMaintenanceIfDue(now);
   }
 
+  private isVoiceBriefingsEnabled(): boolean {
+    if (this.env.VOICE_BRIEFINGS_ENABLED === "false" || this.env.VOICE_BRIEFINGS_ENABLED === "0") {
+      return false;
+    }
+    return this.state.voiceBriefingsEnabled !== false;
+  }
+
+  private async maybeSendSpokenBriefing(
+    spokenText: string,
+    caption?: string
+  ): Promise<{ sent: boolean; provider?: string; error?: string }> {
+    if (!this.isVoiceBriefingsEnabled()) return { sent: false };
+    if (!this.env.TELEGRAM_BOT_TOKEN || !this.env.TELEGRAM_USER_ID) return { sent: false };
+    try {
+      const tts = await synthesizeSpeechCloud({
+        text: spokenText,
+        env: this.env,
+        speaker: "orion",
+      });
+      if (!tts.ok || !tts.audioBytes) {
+        return { sent: false, error: tts.error };
+      }
+      const sendRes = await sendTelegramVoiceNote({
+        botToken: this.env.TELEGRAM_BOT_TOKEN,
+        chatId: this.env.TELEGRAM_USER_ID,
+        audioBytes: tts.audioBytes,
+        filename: tts.filename,
+        mimeType: tts.mimeType,
+        caption,
+      });
+      return { sent: sendRes.sent, provider: tts.provider, error: sendRes.error };
+    } catch (err) {
+      return { sent: false, error: err instanceof Error ? err.message : String(err) };
+    }
+  }
+
+  private isNightShiftResting(now: Date): boolean {
+    if (this.state.nightShiftMode !== "rest") return false;
+    const timezone = this.env.TIMEZONE ?? "Asia/Kolkata";
+    const { hour, minute } = getLocalTimeParts(now, timezone);
+    const localMinutes = hour * 60 + minute;
+    // Rest mode holds from evening prompt until 07:30 IST next morning
+    return localMinutes >= 21 * 60 || localMinutes < 7 * 60 + 30;
+  }
+
+  private async sendNightShiftPromptIfDue(
+    now: Date,
+    options: { force?: boolean; dryRun?: boolean } = {}
+  ): Promise<{ triggered: boolean; sent: boolean; html?: string; voiceSent?: boolean; reason?: string }> {
+    const timezone = this.env.TIMEZONE ?? "Asia/Kolkata";
+    if (!options.force) {
+      const { hour, minute } = getLocalTimeParts(now, timezone);
+      const localMinutes = hour * 60 + minute;
+      // 21:45 - 22:45 IST window (before 23:00 quiet hours)
+      if (localMinutes < 21 * 60 + 45 || localMinutes > 22 * 60 + 45) {
+        return { triggered: false, sent: false, reason: "outside_window" };
+      }
+      const lastMs = this.state.lastNightShiftPromptAt
+        ? Date.parse(this.state.lastNightShiftPromptAt)
+        : NaN;
+      const hoursSince = Number.isFinite(lastMs)
+        ? (now.getTime() - lastMs) / 3_600_000
+        : Infinity;
+      if (hoursSince < 16) {
+        return { triggered: false, sent: false, reason: "already_sent_today" };
+      }
+    }
+
+    this.quests.ensureStarterQuests(now);
+    const card = buildNightShiftPromptCard({
+      quests: this.quests.listQuests(20),
+      freshSensors: this.graph.getFreshSensors(now),
+      quotaSnapshot: this.llmRouter.getQuotaSnapshot(now),
+    });
+
+    if (options.dryRun) {
+      return { triggered: true, sent: false, html: card.html, reason: "dry_run" };
+    }
+
+    if (!this.env.TELEGRAM_BOT_TOKEN || !this.env.TELEGRAM_USER_ID) {
+      return { triggered: true, sent: false, html: card.html, reason: "telegram_unconfigured" };
+    }
+
+    const sendRes = await sendTelegramHtmlCard({
+      botToken: this.env.TELEGRAM_BOT_TOKEN,
+      chatId: this.env.TELEGRAM_USER_ID,
+      html: card.html,
+      inlineKeyboard: card.inlineKeyboard,
+    });
+    let voiceSent = false;
+    if (sendRes.sent) {
+      this.setState({
+        ...this.state,
+        lastNightShiftPromptAt: now.toISOString(),
+        nightShiftMode: "pending",
+      });
+      const vRes = await this.maybeSendSpokenBriefing(
+        card.spokenText,
+        "🎙️ Night-Shift Handoff"
+      );
+      voiceSent = vRes.sent;
+    }
+    return { triggered: true, sent: sendRes.sent, html: card.html, voiceSent };
+  }
+
   private async runAutonomousQuestIfDue(now: Date): Promise<void> {
+    if (this.isNightShiftResting(now)) return;
+
     const lastMs = this.state.lastQuestRunAt ? Date.parse(this.state.lastQuestRunAt) : NaN;
     const elapsedMs = Number.isFinite(lastMs) ? now.getTime() - lastMs : Infinity;
     if (elapsedMs < 45 * 60_000) return;
@@ -335,45 +453,99 @@ export class FabricBrainAgent extends Agent<FabricBrainEnv, FabricBrainState> {
     }
   }
 
-  private async sendMorningTwinReportIfDue(now: Date): Promise<void> {
-    if (!this.env.TELEGRAM_BOT_TOKEN || !this.env.TELEGRAM_USER_ID) return;
+  private async sendMorningTwinReportIfDue(
+    now: Date,
+    options: { force?: boolean; dryRun?: boolean } = {}
+  ): Promise<{ triggered: boolean; sent: boolean; html?: string; voiceSent?: boolean; runsCount?: number; reason?: string }> {
     const timezone = this.env.TIMEZONE ?? "Asia/Kolkata";
-    const { hour, minute } = getLocalTimeParts(now, timezone);
-    const localMinutes = hour * 60 + minute;
-    // 08:00 - 09:30 local time window
-    if (localMinutes < 8 * 60 || localMinutes > 9 * 60 + 30) return;
+    if (!options.force) {
+      const { hour, minute } = getLocalTimeParts(now, timezone);
+      const localMinutes = hour * 60 + minute;
+      // 08:00 - 09:30 local time window
+      if (localMinutes < 8 * 60 || localMinutes > 9 * 60 + 30) {
+        return { triggered: false, sent: false, reason: "outside_window" };
+      }
 
-    const lastReportMs = this.state.lastMorningReportAt
-      ? Date.parse(this.state.lastMorningReportAt)
-      : NaN;
-    const hoursSinceLast = Number.isFinite(lastReportMs)
-      ? (now.getTime() - lastReportMs) / 3_600_000
-      : Infinity;
-    if (hoursSinceLast < 16) return;
+      const lastReportMs = this.state.lastMorningReportAt
+        ? Date.parse(this.state.lastMorningReportAt)
+        : NaN;
+      const hoursSinceLast = Number.isFinite(lastReportMs)
+        ? (now.getTime() - lastReportMs) / 3_600_000
+        : Infinity;
+      if (hoursSinceLast < 16) {
+        return { triggered: false, sent: false, reason: "already_sent_today" };
+      }
+    }
 
+    this.quests.ensureStarterQuests(now);
     const recentRuns = this.quests.listRunsSince(this.state.lastMorningReportAt ?? null, 10);
-    if (recentRuns.length === 0) return;
+    const allQuests = this.quests.listQuests(100);
+    const questsById = new Map(allQuests.map((q) => [q.id, q]));
+    const quotaSnapshot = this.llmRouter.getQuotaSnapshot(now);
+    const hasHeadroom = quotaSnapshot.providers.some((p) => p.backgroundHeadroomOpen);
+    const idleReason =
+      this.state.nightShiftMode === "rest"
+        ? "Rested overnight at your request."
+        : !hasHeadroom
+        ? "All background LLM providers hit the 80% daily quota safety cap."
+        : "No eligible quest completed overnight (check /quests or run 1 step manually).";
+
+    const card = buildMorningTwinReportCard({
+      runs: recentRuns,
+      questsById,
+      quotaSnapshot,
+      idleReason: recentRuns.length === 0 ? idleReason : undefined,
+    });
+
+    if (options.dryRun) {
+      return {
+        triggered: true,
+        sent: false,
+        html: card.html,
+        runsCount: recentRuns.length,
+        reason: "dry_run",
+      };
+    }
+
+    if (!this.env.TELEGRAM_BOT_TOKEN || !this.env.TELEGRAM_USER_ID) {
+      return {
+        triggered: true,
+        sent: false,
+        html: card.html,
+        runsCount: recentRuns.length,
+        reason: "telegram_unconfigured",
+      };
+    }
 
     try {
-      const allQuests = this.quests.listQuests(100);
-      const questsById = new Map(allQuests.map((q) => [q.id, q]));
-      const quotaSnapshot = this.llmRouter.getQuotaSnapshot(now);
-      const card = buildMorningTwinReportCard({
-        runs: recentRuns,
-        questsById,
-        quotaSnapshot,
-      });
       const sendRes = await sendTelegramHtmlCard({
         botToken: this.env.TELEGRAM_BOT_TOKEN,
         chatId: this.env.TELEGRAM_USER_ID,
         html: card.html,
         inlineKeyboard: card.inlineKeyboard,
       });
+      let voiceSent = false;
       if (sendRes.sent) {
-        this.setState({ ...this.state, lastMorningReportAt: now.toISOString() });
+        this.setState({
+          ...this.state,
+          lastMorningReportAt: now.toISOString(),
+          nightShiftMode: "pending",
+        });
+        const vRes = await this.maybeSendSpokenBriefing(
+          card.spokenText,
+          "🎙️ Morning Digital Twin Debrief"
+        );
+        voiceSent = vRes.sent;
       }
+      return {
+        triggered: true,
+        sent: sendRes.sent,
+        html: card.html,
+        voiceSent,
+        runsCount: recentRuns.length,
+      };
     } catch {
-      // Non-fatal morning report error
+      return { triggered: true, sent: false, runsCount: recentRuns.length, reason: "send_error" };
     }
   }
 
@@ -568,6 +740,9 @@ export class FabricBrainAgent extends Agent<FabricBrainEnv, FabricBrainState> {
         quotaBurnPct: quotaSnapshot.aggregateBurnPct,
         lastQuestRunAt: this.state.lastQuestRunAt ?? null,
         lastMorningReportAt: this.state.lastMorningReportAt ?? null,
+        lastNightShiftPromptAt: this.state.lastNightShiftPromptAt ?? null,
+        nightShiftMode: this.state.nightShiftMode ?? "pending",
+        voiceBriefingsEnabled: this.isVoiceBriefingsEnabled(),
         codeModeEnabled: Boolean(this.env.LOADER),
         r2SpilloverEnabled: Boolean(this.env.FABRIC_ARTIFACTS),
       });
@@ -1171,6 +1346,137 @@ export class FabricBrainAgent extends Agent<FabricBrainEnv, FabricBrainState> {
             404
           );
         }
+      }
+
+      if (method === "POST" && path === "/internal/alarm") {
+        await this.runOodaAlarm();
+        return jsonResponse({
+          ok: true,
+          ranAt: new Date().toISOString(),
+          lastOodaAt: this.state.lastOodaAt,
+          lastOodaAction: this.state.lastOodaAction,
+          lastQuestRunAt: this.state.lastQuestRunAt ?? null,
+          lastMorningReportAt: this.state.lastMorningReportAt ?? null,
+          lastNightShiftPromptAt: this.state.lastNightShiftPromptAt ?? null,
+          nightShiftMode: this.state.nightShiftMode ?? "pending",
+        });
+      }
+
+      if (method === "POST" && path === "/voice/speak") {
+        const body = (await request.json().catch(() => ({}))) as {
+          text?: string;
+          speaker?: string;
+        };
+        if (!body?.text || !body.text.trim()) {
+          return jsonResponse({ ok: false, error: "Field 'text' is required" }, 400);
+        }
+        const tts = await synthesizeSpeechCloud({
+          text: body.text,
+          env: this.env,
+          speaker: body.speaker,
+        });
+        if (!tts.ok || !tts.audioBytes) {
+          return jsonResponse({ ok: false, error: tts.error ?? "TTS synthesis failed" }, 502);
+        }
+        return new Response(tts.audioBytes as BodyInit, {
+          status: 200,
+          headers: {
+            "Content-Type": tts.mimeType || "audio/mpeg",
+            "X-Fabric-Voice-Provider": tts.provider || "unknown",
+            "Cache-Control": "no-store",
+          },
+        });
+      }
+
+      if (method === "POST" && path === "/twin/voice-settings") {
+        const body = (await request.json().catch(() => ({}))) as { enabled?: boolean };
+        const enabled = body.enabled !== false;
+        this.setState({ ...this.state, voiceBriefingsEnabled: enabled });
+        return jsonResponse({ ok: true, voiceBriefingsEnabled: enabled });
+      }
+
+      if (method === "POST" && path === "/twin/night-shift") {
+        const body = (await request.json().catch(() => ({}))) as {
+          action?: "approve" | "swap" | "rest" | "custom";
+          customTitle?: string;
+          customGoal?: string;
+        };
+        this.quests.ensureStarterQuests();
+        const action = body.action;
+        if (action === "approve") {
+          this.setState({ ...this.state, nightShiftMode: "approved" });
+          return jsonResponse({ ok: true, nightShiftMode: "approved" });
+        }
+        if (action === "rest") {
+          this.setState({ ...this.state, nightShiftMode: "rest" });
+          return jsonResponse({ ok: true, nightShiftMode: "rest" });
+        }
+        if (action === "swap") {
+          const active = this.quests.listQuests(10).find((q) => q.status === "active" || q.status === "queued");
+          const swapped = active ? this.quests.rotateToNextQuest(active.slug) : null;
+          this.setState({ ...this.state, nightShiftMode: "approved" });
+          return jsonResponse({ ok: true, nightShiftMode: "approved", quest: swapped });
+        }
+        if (action === "custom") {
+          const title = (body.customTitle || body.customGoal || "Custom Overnight Task").trim().slice(0, 80);
+          const goal = (body.customGoal || title).trim();
+          const slug = `custom-${Date.now().toString(36)}`;
+          const quest = this.quests.upsertQuest({
+            slug,
+            title,
+            kind: "deep_research",
+            goal,
+            status: "active",
+            priority: 10,
+          });
+          this.setState({ ...this.state, nightShiftMode: "approved" });
+          return jsonResponse({ ok: true, nightShiftMode: "approved", quest }, 201);
+        }
+        return jsonResponse(
+          { ok: false, error: "Field 'action' must be one of approve | swap | rest | custom" },
+          400
+        );
+      }
+
+      if (method === "POST" && path === "/twin/feedback") {
+        const body = (await request.json().catch(() => ({}))) as {
+          rating?: "useful" | "deeper" | "pivot";
+          questSlug?: string;
+        };
+        const rating = body.rating;
+        if (rating !== "useful" && rating !== "deeper" && rating !== "pivot") {
+          return jsonResponse(
+            { ok: false, error: "Field 'rating' must be useful | deeper | pivot" },
+            400
+          );
+        }
+        this.quests.ensureStarterQuests();
+        let updatedQuest = null;
+        if (rating === "deeper" && body.questSlug) {
+          updatedQuest = this.quests.boostQuestPriority(body.questSlug);
+        } else if (rating === "pivot" && body.questSlug) {
+          updatedQuest = this.quests.rotateToNextQuest(body.questSlug);
+        }
+        this.graph.recordInteraction(`twin_fb_${rating}`, body.questSlug ?? null);
+        return jsonResponse({ ok: true, rating, quest: updatedQuest });
+      }
+
+      if (method === "POST" && path === "/twin/night-shift/trigger") {
+        const body = (await request.json().catch(() => ({}))) as { dryRun?: boolean };
+        const res = await this.sendNightShiftPromptIfDue(new Date(), {
+          force: true,
+          dryRun: body.dryRun === true,
+        });
+        return jsonResponse({ ok: true, ...res });
+      }
+
+      if (method === "POST" && path === "/twin/morning-report/trigger") {
+        const body = (await request.json().catch(() => ({}))) as { dryRun?: boolean };
+        const res = await this.sendMorningTwinReportIfDue(new Date(), {
+          force: true,
+          dryRun: body.dryRun === true,
+        });
+        return jsonResponse({ ok: true, ...res });
       }
 
       if (method === "POST" && path === "/think/plan") {

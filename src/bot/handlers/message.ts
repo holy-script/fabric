@@ -2,7 +2,7 @@ import type { Context } from "grammy";
 import { InlineKeyboard, InputFile } from "grammy";
 import fs from "fs";
 import path from "path";
-import { getActiveSession, createTrade, setVaultChannelId, getUserState } from "../../db/firestore.js";
+import { getActiveSession, createTrade, setVaultChannelId, getUserState, userStatesCollection } from "../../db/firestore.js";
 import { parseTradeWithGemini } from "../../ai/gemini.js";
 import { generateSocraticChallenge } from "../../ai/challenger.js";
 import { findMediaUrl } from "../../media/extractor.js";
@@ -11,6 +11,7 @@ import { extractGoogleAiModeShare } from "../../services/sharegoogle.js";
 import { processUserReflectionNote } from "../commands/reflect.js";
 import { classifyMessageIntent, answerConversationalQuery } from "../../ai/conversation.js";
 import { generateSpeechAudio } from "../../services/tts.js";
+import { sendTwinNightShiftAction } from "../../services/cloud-bridge.js";
 import {
   parseShorthandOrOverride,
   recordHumanSignal,
@@ -19,8 +20,69 @@ import {
   generateCoPilotSwap,
   pickCoPilotWildcard,
 } from "../../services/copilot.js";
+import type { Trade } from "../../db/types.js";
 
 const ENV_PATH = path.resolve(process.cwd(), ".env");
+const pendingTwinCustomTasks = new Set<string>();
+
+export async function setPendingTwinCustomTask(userId: string, pending: boolean): Promise<void> {
+  if (pending) pendingTwinCustomTasks.add(userId);
+  else pendingTwinCustomTasks.delete(userId);
+  if (process.env.FABRIC_SKIP_FIRESTORE !== "1") {
+    await userStatesCollection
+      .doc(userId)
+      .set({ pendingTwinCustomTask: pending }, { merge: true })
+      .catch(() => {});
+  }
+}
+
+export async function isPendingTwinCustomTask(userId: string): Promise<boolean> {
+  if (pendingTwinCustomTasks.has(userId)) return true;
+  if (process.env.FABRIC_SKIP_FIRESTORE === "1") return false;
+  try {
+    const state = await getUserState(userId);
+    return Boolean(state?.pendingTwinCustomTask);
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Derives a compact, structured 4F Trade from a shorthand check-in (`B1 F1 J15...`).
+ */
+export function buildTradeFromCheckin(
+  userId: string,
+  summary: string,
+  tokens: string[]
+): Omit<Trade, "id"> {
+  const lowerTokens = tokens.map((t) => t.toLowerCase());
+  const blockCount = lowerTokens.filter((t) => /^b\d+/.test(t)).length || 0;
+  const focusCount = lowerTokens.filter((t) => /^f\d+/.test(t)).length || 0;
+  const estimatedHours = Math.max(
+    0.25,
+    Math.min(6, Math.round(((blockCount * 0.75 + focusCount * 0.5) || 0.5) * 100) / 100)
+  );
+  const safeTags = Array.from(
+    new Set([
+      "checkin",
+      "daily-bet",
+      ...lowerTokens.map((t) => t.replace(/[^a-z0-9_-]/g, "")).filter(Boolean).slice(0, 6),
+    ])
+  );
+  return {
+    userId,
+    timestamp: new Date(),
+    moduleName: "Daily Bets",
+    tradeType: "builder",
+    focusActualHours: estimatedHours,
+    factsYield: `Check-in: ${summary.slice(0, 140)}`,
+    fundsCost: 0,
+    fundsYield: 0,
+    energyDelta: 1,
+    tags: safeTags,
+    notes: summary,
+  };
+}
 
 export async function handleNaturalMessage(ctx: Context) {
   const userId = ctx.from?.id.toString();
@@ -61,7 +123,31 @@ export async function handleNaturalMessage(ctx: Context) {
     return;
   }
 
-  // 2. Check if user is actively reflecting on a knowledge card
+  // 2. Check if user is submitting a custom overnight Digital Twin task
+  if (await isPendingTwinCustomTask(userId)) {
+    await setPendingTwinCustomTask(userId, false);
+    const title = text.trim().slice(0, 80);
+    const res = await sendTwinNightShiftAction({
+      action: "custom",
+      customTitle: title,
+      customGoal: text.trim(),
+    });
+    if (res.sent) {
+      await ctx.reply(
+        `🌙 *Custom Night-Shift Task Queued!*\n\n` +
+          `*Task:* ${title}\n` +
+          `_Your Digital Twin will prioritize this overnight and report back in the morning debrief._`,
+        { parse_mode: "Markdown" }
+      );
+    } else {
+      await ctx.reply(
+        `⚠️ Could not reach Cloud Brain to queue custom task (${res.error ?? res.reason ?? "unconfigured"}).`
+      );
+    }
+    return;
+  }
+
+  // 2b. Check if user is actively reflecting on a knowledge card
   const reflectionResult = await processUserReflectionNote(userId, text);
   if (reflectionResult) {
     const challenge = await generateSocraticChallenge(
@@ -135,9 +221,18 @@ export async function handleNaturalMessage(ctx: Context) {
     if (copilotParsed.kind === "checkin") {
       await recordHumanSignal(userId, "shorthand_checkin");
       const logRes = await appendDailyBetLog(copilotParsed.summary);
+      let tradeSuffix = "";
+      try {
+        const trade = buildTradeFromCheckin(userId, copilotParsed.summary, copilotParsed.tokens);
+        const tradeId = await createTrade(trade);
+        tradeSuffix = `\n⚡ *4F Trade Logged:* \`#${tradeId.slice(-6)}\` (+${trade.focusActualHours}h Focus)`;
+      } catch (tErr) {
+        console.warn("Shorthand check-in trade write warning:", tErr);
+        tradeSuffix = `\n⚠️ _Check-in saved to memory, but 4F trade write failed._`;
+      }
       await ctx.reply(
         `📝 *Check-in Recorded* (\`ops/daily_bet_log_active\`, ${logRes.lineCount} active entries)\n` +
-          `\`${copilotParsed.summary}\``,
+          `\`${copilotParsed.summary}\`${tradeSuffix}`,
         { parse_mode: "Markdown" }
       );
       return;
@@ -219,10 +314,21 @@ export async function handleNaturalMessage(ctx: Context) {
       );
     } catch (error) {
       console.error("Natural message processing error:", error);
-      // Fallback to conversation if trade parsing fails
+      const errMsg = error instanceof Error ? error.message : "unknown error";
+      // Fallback to conversation if trade parsing fails, but never drop trade errors silently
       const turn = await answerConversationalQuery(userId, text);
-      await ctx.api.editMessageText(ctx.chat!.id, statusMsg.message_id, turn.text, {
-        parse_mode: "Markdown",
+      const warningPrefix = `⚠️ Couldn't log 4F trade automatically (${errMsg.slice(0, 120)}).\n\n`;
+      await ctx.api.editMessageText(
+        ctx.chat!.id,
+        statusMsg.message_id,
+        warningPrefix + turn.text,
+        { parse_mode: "Markdown" }
+      ).catch(async () => {
+        await ctx.api.editMessageText(
+          ctx.chat!.id,
+          statusMsg.message_id,
+          (warningPrefix + turn.text).replace(/[*_`]/g, "")
+        );
       });
     }
     return;

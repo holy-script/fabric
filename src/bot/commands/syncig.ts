@@ -5,6 +5,9 @@ import {
   saveStoredInstagramSession,
   verifyInstagramSession,
   isReelAlreadyIngested,
+  getInstagramPauseStatus,
+  resumeInstagramPoller,
+  validateInstagramCookieSafety,
 } from "../../integrations/instagram/saved-poller.js";
 import {
   ingestSavedReel,
@@ -112,6 +115,16 @@ export async function handleSyncIg(ctx: Context) {
     return;
   }
 
+  // 1b. /syncig resume — clear circuit-breaker pause after cookie refresh
+  if (subCommand === "resume") {
+    await resumeInstagramPoller();
+    await ctx.reply(
+      `▶️ *Instagram Poller Resumed*\n\nCircuit-breaker pause cleared. Run \`/syncig status\` to verify cookie safety.`,
+      { parse_mode: "Markdown" }
+    );
+    return;
+  }
+
   // 2. /syncig status
   if (subCommand === "status") {
     const checkingMsg = await ctx.reply("🔍 *Checking Instagram & Vault status...*", {
@@ -120,6 +133,8 @@ export async function handleSyncIg(ctx: Context) {
 
     try {
       const session = await getStoredInstagramSession();
+      const pauseStatus = await getInstagramPauseStatus();
+      const safety = validateInstagramCookieSafety(session);
       const checkpoint = loadCheckpoint();
       const vaultTracker = loadVaultTracker();
       const channelId = (await getVaultChannelId(userId)) || config.telegramVaultChannelId;
@@ -138,9 +153,13 @@ export async function handleSyncIg(ctx: Context) {
         }
       }
 
-      const sessionStatus = session?.sessionId
-        ? `🟢 Active (\`${maskSession(session.sessionId)}\`)`
-        : `🔴 Not Configured (Run \`/syncig session <id>\`)`;
+      const sessionStatus = !session?.sessionId
+        ? `🔴 Not Configured (Run \`/syncig session <cookie_header>\`)`
+        : pauseStatus.paused
+        ? `🟠 Paused until \`${pauseStatus.pausedUntil}\` (${cleanMarkdown(pauseStatus.pausedReason || "challenge_detected")})`
+        : safety.safe
+        ? `🟢 Active & Hardened (\`${maskSession(session.sessionId)}\`)`
+        : `🟡 Missing ${safety.missing.join(", ")} (paste full Cookie header)`;
 
       await ctx.api.editMessageText(
         ctx.chat!.id,
@@ -154,8 +173,9 @@ export async function handleSyncIg(ctx: Context) {
           `• Telegram Video Vault: *${totalVault}* full videos archived\n` +
           `• Last Checkpoint Update: \`${checkpoint.lastUpdated || "N/A"}\`\n\n` +
           `*Commands:*\n` +
-          `• \`/syncig\` — Trigger auto-sync for recent saves\n` +
-          `• \`/syncig session <id>\` — Update Instagram session cookie\n` +
+          `• \`/syncig\` — Trigger auto-sync (1-request ban-safe cap)\n` +
+          `• \`/syncig resume\` — Clear circuit-breaker pause\n` +
+          `• \`/syncig session <cookie>\` — Update full browser cookie header\n` +
           `• \`/setchannel <id>\` — Connect private vault channel`,
         { parse_mode: "Markdown" }
       );

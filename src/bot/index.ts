@@ -54,12 +54,35 @@ import { handleNaturalMessage } from "./handlers/message.js";
 import { handleVoiceMessage } from "./handlers/voice.js";
 import { handleCallbackQuery } from "./handlers/callbacks.js";
 import { setVaultChannelId } from "../db/firestore.js";
+import { recordHumanSignal } from "../services/copilot.js";
 
 export function createBot() {
   const bot = new Bot(config.telegramToken);
 
   // Deduplicate updates to prevent webhook timeout retry storms (e.g. 3x audio transcription)
   bot.use(deduplicateUpdates);
+
+  // Global non-blocking human-signal middleware so every interaction resets idle clock
+  bot.use(async (ctx, next) => {
+    const userId = ctx.from?.id?.toString();
+    if (userId) {
+      let detail = "telegram_update";
+      if (ctx.callbackQuery?.data) {
+        detail = `tg_cb:${ctx.callbackQuery.data.slice(0, 48)}`;
+      } else if (ctx.message?.voice) {
+        detail = "tg_voice";
+      } else if (ctx.message?.text) {
+        const trimmed = ctx.message.text.trim();
+        if (trimmed.startsWith("/")) {
+          detail = `tg_cmd:${trimmed.split(/\s+/)[0].slice(0, 32)}`;
+        } else {
+          detail = "tg_text";
+        }
+      }
+      recordHumanSignal(userId, detail).catch(() => {});
+    }
+    return next();
+  });
 
   // Register bot commands menu in Telegram
   bot.api

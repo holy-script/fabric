@@ -969,6 +969,68 @@ export async function handleCallbackQuery(ctx: Context) {
     } catch (err: any) {
       await ctx.reply(`❌ Snooze failed: ${err?.message || String(err)}`);
     }
+  } else if (data === "twin:night:approve" || data === "twin:night:swap" || data === "twin:night:rest" || data === "twin:night:custom") {
+    const action = data.split(":")[2] as "approve" | "swap" | "rest" | "custom";
+    if (action === "custom") {
+      const { setPendingTwinCustomTask } = await import("./message.js");
+      await setPendingTwinCustomTask(userId, true);
+      await ctx.reply(
+        `✍️ *Custom Overnight Task*\n\nSend a short text message with the task or research goal you want your Digital Twin to execute tonight.`,
+        { parse_mode: "Markdown" }
+      );
+      return;
+    }
+    const { sendTwinNightShiftAction } = await import("../../services/cloud-bridge.js");
+    const res = await sendTwinNightShiftAction({ action });
+    if (!res.sent) {
+      await ctx.reply(
+        `⚠️ *Night-Shift update failed:* ${res.error ?? res.reason ?? "Cloud Brain unreachable"}`,
+        { parse_mode: "Markdown" }
+      );
+      return;
+    }
+    const msgMap = {
+      approve: "✅ *Night Shift Approved.* Your Digital Twin will run autonomous steps overnight and debrief you at 08:00 IST.",
+      swap: "🔄 *Primary Quest Swapped.* Tonight's focus rotated to the next queued quest.",
+      rest: "🌙 *Rest Mode Active.* Your Digital Twin will stand down until 07:30 IST.",
+    };
+    await ctx.reply(msgMap[action], { parse_mode: "Markdown" });
+  } else if (data.startsWith("twin:fb:")) {
+    const parts = data.split(":");
+    const rating = parts[2] as "useful" | "deeper" | "pivot";
+    const questSlug = parts.slice(3).join(":").trim() || undefined;
+    const { sendTwinFeedback } = await import("../../services/cloud-bridge.js");
+    const res = await sendTwinFeedback({ rating, questSlug });
+    if (!res.sent) {
+      await ctx.reply(
+        `⚠️ *Twin feedback failed:* ${res.error ?? res.reason ?? "Cloud Brain unreachable"}`,
+        { parse_mode: "Markdown" }
+      );
+      return;
+    }
+    const labelMap: Record<string, string> = {
+      useful: "👍 Logged *Useful* feedback for your Digital Twin.",
+      deeper: `🔍 *Go Deeper* queued${questSlug ? ` for \`${questSlug}\`` : ""} (priority boosted).`,
+      pivot: `↪️ *Pivot* recorded${questSlug ? ` from \`${questSlug}\`` : ""} (rotated to next quest).`,
+    };
+    await ctx.reply(labelMap[rating] || "✅ Feedback recorded.", { parse_mode: "Markdown" });
+  } else if (data === "twin:run:now") {
+    const { triggerTwinQuestStep } = await import("../../services/cloud-bridge.js");
+    await ctx.reply("⚡ *Running 1 Digital Twin step now...*", { parse_mode: "Markdown" });
+    const res = await triggerTwinQuestStep({ force: true });
+    if (!res.sent) {
+      await ctx.reply(
+        `⚠️ *Run failed:* ${res.error ?? res.reason ?? "Cloud Brain unreachable"}`,
+        { parse_mode: "Markdown" }
+      );
+      return;
+    }
+    const summary = String((res.data as any)?.summary ?? (res.data as any)?.reason ?? "Step completed.");
+    const questTitle = String((res.data as any)?.quest?.title ?? "Autonomous Quest");
+    await ctx.reply(
+      `✅ *Digital Twin Step Complete:* *${questTitle}*\n\n_${summary.slice(0, 320)}_`,
+      { parse_mode: "Markdown" }
+    );
   } else if (data.startsWith("cron:r:")) {
     const key = data.slice("cron:r:".length);
     const { triggerCronJobNow } = await import("../../services/crons/scheduler.js");

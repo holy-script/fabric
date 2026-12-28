@@ -111,5 +111,12 @@ export interface UserState {
   lastAudit?: Date;
   updatedAt: Date;
   latestBiometrics?: any;
+  lastHumanSignalAt?: string;
+  lastHumanSignalDetail?: string;
+  busyUntil?: string;
+  voiceMode?: boolean;
+  voiceName?: string;
+  voiceBriefings?: boolean;
+  pendingTwinCustomTask?: boolean;
 }
 
