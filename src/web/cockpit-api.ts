@@ -58,6 +58,17 @@ export const COCKPIT_ASSET_ALLOWLIST = new Set([
   "vault-emblem",
   "nightshift-moon",
   "memory-banner",
+  "ops-banner",
+  "settings-banner",
+  "motif-lantern",
+  "motif-mountain",
+  "motif-teacup",
+  "motif-bell",
+  "motif-brush",
+  "motif-seal",
+  "motif-koi",
+  "motif-lotus",
+  "motif-compass",
   "icon-192",
   "icon-512",
 ]);
@@ -65,14 +76,14 @@ export const COCKPIT_ASSET_ALLOWLIST = new Set([
 export function buildWebAppManifest(): string {
   return JSON.stringify(
     {
-      name: "Fabric HQ — Porcelain & Celadon",
+      name: "Fabric HQ — Imperial Jade & Porcelain",
       short_name: "Fabric HQ",
       description: "Autonomous Aristotelian Digital Twin & Personal Command Console",
       start_url: "/dashboard",
       scope: "/",
       display: "standalone",
-      background_color: "#EBE7DF",
-      theme_color: "#1B467C",
+      background_color: "#ECEAE3",
+      theme_color: "#16684E",
       orientation: "portrait-primary",
       icons: [
         {
@@ -104,18 +115,29 @@ export function buildWebAppManifest(): string {
 }
 
 export function buildServiceWorkerScript(): string {
-  return `// Fabric HQ Service Worker (Porcelain & Celadon PWA)
-const CACHE_NAME = 'fabric-hq-shell-v3';
+  return `// Fabric HQ Service Worker (Imperial Jade, Kintsugi Gold & Porcelain PWA)
+const CACHE_NAME = 'fabric-hq-shell-v4';
 const APP_SHELL = [
   '/dashboard',
   '/manifest.webmanifest',
   '/icon-192.png',
   '/icon-512.png',
-  '/api/dashboard?asset=companion&v=porcelain3',
-  '/api/dashboard?asset=lounge-banner&v=porcelain3',
-  '/api/dashboard?asset=vault-emblem&v=porcelain3',
-  '/api/dashboard?asset=nightshift-moon&v=porcelain3',
-  '/api/dashboard?asset=memory-banner&v=porcelain3'
+  '/api/dashboard?asset=companion&v=jade4',
+  '/api/dashboard?asset=lounge-banner&v=jade4',
+  '/api/dashboard?asset=vault-emblem&v=jade4',
+  '/api/dashboard?asset=nightshift-moon&v=jade4',
+  '/api/dashboard?asset=memory-banner&v=jade4',
+  '/api/dashboard?asset=ops-banner&v=jade4',
+  '/api/dashboard?asset=settings-banner&v=jade4',
+  '/api/dashboard?asset=motif-lantern&v=jade4',
+  '/api/dashboard?asset=motif-mountain&v=jade4',
+  '/api/dashboard?asset=motif-teacup&v=jade4',
+  '/api/dashboard?asset=motif-bell&v=jade4',
+  '/api/dashboard?asset=motif-brush&v=jade4',
+  '/api/dashboard?asset=motif-seal&v=jade4',
+  '/api/dashboard?asset=motif-koi&v=jade4',
+  '/api/dashboard?asset=motif-lotus&v=jade4',
+  '/api/dashboard?asset=motif-compass&v=jade4'
 ];
 
 self.addEventListener('install', (event) => {

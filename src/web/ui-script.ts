@@ -13,7 +13,7 @@ export const SIGNIN_CLIENT_JS = `
   var tBtn = document.getElementById('btnThemeToggle');
   function syncThemeBtn() {
     if (!tBtn) return;
-    tBtn.textContent = root.getAttribute('data-theme') === 'light' ? 'Midnight Lacquer' : 'Porcelain Light';
+    tBtn.textContent = root.getAttribute('data-theme') === 'light' ? 'Jade Lacquer' : 'Porcelain Light';
   }
   syncThemeBtn();
   if (tBtn) tBtn.addEventListener('click', function() {
@@ -203,7 +203,7 @@ export const CONSOLE_CLIENT_JS = `
   var tBtn = document.getElementById('btnThemeToggle');
   function syncThemeBtn() {
     if (!tBtn) return;
-    tBtn.textContent = root.getAttribute('data-theme') === 'light' ? 'Midnight' : 'Porcelain';
+    tBtn.textContent = root.getAttribute('data-theme') === 'light' ? 'Jade Lacquer' : 'Porcelain';
   }
   syncThemeBtn();
   if (tBtn) tBtn.addEventListener('click', function() {
@@ -919,6 +919,87 @@ export const CONSOLE_CLIENT_JS = `
       closeModal();
     });
     return true;
+  }
+
+  // ── Living Motion: Pointer/Scroll Parallax, Kintsugi Glaze Sheen, Seal Ripple & Tiger Companion ──
+  var reduceMotion = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+  function triggerSealRipple(el, ev) {
+    if (reduceMotion || !el) return;
+    try {
+      var rect = el.getBoundingClientRect();
+      var ring = document.createElement('span');
+      ring.className = 'seal-ripple-ring';
+      var x = ev && typeof ev.clientX === 'number' ? (ev.clientX - rect.left) : (rect.width / 2);
+      var y = ev && typeof ev.clientY === 'number' ? (ev.clientY - rect.top) : (rect.height / 2);
+      ring.style.left = x + 'px';
+      ring.style.top = y + 'px';
+      el.appendChild(ring);
+      setTimeout(function() { if (ring.parentNode) ring.remove(); }, 650);
+    } catch (e) {}
+  }
+
+  document.body.addEventListener('click', function(ev) {
+    var btn = ev.target.closest('button, .btn');
+    if (btn && (btn.matches('.btn-peach, .btn-matcha, .btn-peri, .btn-butter, [data-ns], [data-rfb], [data-act]'))) {
+      triggerSealRipple(btn, ev);
+    }
+  }, true);
+
+  if (!reduceMotion) {
+    var pxRaf = 0;
+    var targetPx = 0, targetPy = 0, scrollPy = 0;
+    function applyParallax() {
+      pxRaf = 0;
+      document.querySelectorAll('.hero-banner img.bg-art, .ws-art-banner img.ws-bg').forEach(function(img) {
+        img.style.setProperty('--px', targetPx.toFixed(1) + 'px');
+        img.style.setProperty('--py', (targetPy + scrollPy).toFixed(1) + 'px');
+      });
+    }
+    window.addEventListener('pointermove', function(ev) {
+      targetPx = ((ev.clientX / Math.max(1, window.innerWidth)) - 0.5) * -14;
+      targetPy = ((ev.clientY / Math.max(1, window.innerHeight)) - 0.5) * -8;
+      if (!pxRaf) pxRaf = requestAnimationFrame(applyParallax);
+      var card = ev.target && ev.target.closest ? ev.target.closest('.card, .kpi-card, .report-reader, .kb-card') : null;
+      if (card) {
+        var r = card.getBoundingClientRect();
+        card.style.setProperty('--mx', (ev.clientX - r.left).toFixed(0) + 'px');
+        card.style.setProperty('--my', (ev.clientY - r.top).toFixed(0) + 'px');
+      }
+    }, { passive: true });
+    window.addEventListener('scroll', function() {
+      scrollPy = Math.max(-10, Math.min(10, window.scrollY * -0.02));
+      if (!pxRaf) pxRaf = requestAnimationFrame(applyParallax);
+    }, { passive: true });
+  }
+
+  // Interactive Guardian Tiger Companion whisper reflections
+  var COMPANION_WHISPERS = [
+    'Quiet brush, steady breath. Protect your first 90 minutes.',
+    'The Golden Mean rests between haste and hesitation.',
+    'Kintsugi gold honors iteration — ship the refined cut.',
+    'One grounded fact outweighs ten scattered feeds.',
+    'Check your shoulders, unclench your jaw, breathe low.'
+  ];
+  var whisperIdx = 0, whisperTimer = null;
+  var orbEl = document.getElementById('companionOrb');
+  var whisperEl = document.getElementById('companionWhisper');
+  function showCompanionWhisper() {
+    if (!orbEl || !whisperEl) return;
+    orbEl.classList.remove('speaking');
+    void orbEl.offsetWidth;
+    orbEl.classList.add('speaking');
+    var msg = COMPANION_WHISPERS[whisperIdx % COMPANION_WHISPERS.length];
+    whisperIdx++;
+    whisperEl.textContent = msg;
+    whisperEl.classList.add('show');
+    if (whisperTimer) clearTimeout(whisperTimer);
+    whisperTimer = setTimeout(function() { whisperEl.classList.remove('show'); }, 4200);
+  }
+  if (orbEl) {
+    orbEl.addEventListener('click', showCompanionWhisper);
+    orbEl.addEventListener('keydown', function(ev) {
+      if (ev.key === 'Enter' || ev.key === ' ') { ev.preventDefault(); showCompanionWhisper(); }
+    });
   }
 
   // Boot Workspace (hash deep-link or share target or Lounge)

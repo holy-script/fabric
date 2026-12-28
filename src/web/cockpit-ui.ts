@@ -1,22 +1,40 @@
 /**
- * Fabric HQ — East Asian Porcelain & Celadon HTML Renderer
+ * Fabric HQ — Imperial Jade, Kintsugi Gold & Dehua White Porcelain HTML Renderer
  *
  * Exports:
- * - renderSignInHtml(): Framed porcelain gallery Sign-In Lounge
- * - renderMissionControlHtml(): Full 6-workspace museum-grade Command Console
+ * - renderSignInHtml(): Framed porcelain-jade-gold sanctuary Sign-In Lounge
+ * - renderMissionControlHtml(): Full 6-workspace living Command Console
  */
 
 import { SUNDAY_STUDIO_CSS } from "./ui-styles.js";
 import { CONSOLE_CLIENT_JS, SIGNIN_CLIENT_JS } from "./ui-script.js";
 
-const ASSET_VER = "porcelain3";
+const ASSET_VER = "jade4";
 
-const FAVICON_SVG = `<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'><rect width='64' height='64' rx='10' fill='%23EBE7DF'/><rect x='5' y='5' width='54' height='54' rx='6' fill='none' stroke='%231B467C' stroke-width='2'/><path d='M20 18h24v7H28v6h13v7H28v10h-8V18z' fill='%23161E2C'/><rect x='40' y='40' width='12' height='12' rx='2' fill='%23A33127'/></svg>`;
+const FAVICON_SVG = `<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'><rect width='64' height='64' rx='10' fill='%230B1210'/><rect x='5' y='5' width='54' height='54' rx='6' fill='none' stroke='%23EBC86E' stroke-width='2.2'/><path d='M20 18h24v7H28v6h13v7H28v10h-8V18z' fill='%23F4F1E8'/><rect x='40' y='40' width='12' height='12' rx='2' fill='%235CE0B2'/></svg>`;
 
 const CORNER_SVG = (cls: string) =>
-  `<svg class="corner-ornament ${cls}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.3" aria-hidden="true"><path d="M1 16V4a3 3 0 0 1 3-3h12"/><path d="M5 12V6a1 1 0 0 1 1-1h6" opacity="0.6"/></svg>`;
+  `<svg class="corner-ornament ${cls}" viewBox="0 0 28 28" fill="none" stroke="currentColor" stroke-width="1.4" aria-hidden="true"><path d="M1 19V5a4 4 0 0 1 4-4h14"/><path d="M5 14V7a2 2 0 0 1 2-2h7" opacity="0.72"/><path d="M1 10l4 2 2 4" opacity="0.55"/></svg>`;
 
-const DIVIDER_HTML = `<div class="porcelain-divider" aria-hidden="true"><svg viewBox="0 0 48 16" fill="none" stroke="currentColor" stroke-width="1.1"><path d="M2 8h10c3 0 5-5 12-5s9 5 12 5h10"/><circle cx="24" cy="8" r="2" fill="currentColor" opacity="0.6"/><path d="M18 8c2 2.5 4 3.5 6 3.5s4-1 6-3.5" opacity="0.6"/></svg></div>`;
+const DIVIDER_HTML = `<div class="porcelain-divider" aria-hidden="true"><svg viewBox="0 0 56 16" fill="none" stroke="currentColor" stroke-width="1.2"><path d="M2 8h13c3 0 5-5 13-5s10 5 13 5h13"/><circle cx="28" cy="8" r="2.2" fill="currentColor" opacity="0.85"/><path d="M20 8c2.5 2.8 5 4 8 4s5.5-1.2 8-4" opacity="0.7"/></svg></div>`;
+
+const MEDALLION = (slug: string, alt: string, size: "sm" | "" | "lg" = "") =>
+  `<div class="motif-medallion${size ? " " + size : ""}"><img src="/api/dashboard?asset=${slug}&v=${ASSET_VER}" alt="${alt}" onerror="this.parentElement.style.display='none'" /></div>`;
+
+const ATMOSPHERE_HTML = `<div id="porcelainAtmosphere" aria-hidden="true">
+  <svg class="mist-wisp w1" viewBox="0 0 520 140" fill="none" stroke="currentColor" stroke-width="1.4"><path d="M10 90c60-30 110 20 180-10s120-50 200-15 90 10 120-5"/><path d="M40 115c80-20 140 15 220-12s130-25 220-8" opacity="0.6"/></svg>
+  <svg class="mist-wisp w2" viewBox="0 0 520 140" fill="none" stroke="currentColor" stroke-width="1.4"><path d="M15 70c70-25 130 22 210-12s110-38 210-10 70 12 80 4"/></svg>
+  <span class="gold-mote" style="left:7%;width:6px;height:6px;animation-duration:18s;animation-delay:-2s;"></span>
+  <span class="gold-mote" style="left:16%;width:4px;height:4px;animation-duration:24s;animation-delay:-9s;"></span>
+  <span class="gold-mote" style="left:28%;width:5px;height:5px;animation-duration:21s;animation-delay:-5s;"></span>
+  <span class="gold-mote" style="left:41%;width:7px;height:7px;animation-duration:26s;animation-delay:-14s;"></span>
+  <span class="gold-mote" style="left:54%;width:4px;height:4px;animation-duration:19s;animation-delay:-3s;"></span>
+  <span class="gold-mote" style="left:67%;width:6px;height:6px;animation-duration:23s;animation-delay:-11s;"></span>
+  <span class="gold-mote" style="left:76%;width:5px;height:5px;animation-duration:20s;animation-delay:-7s;"></span>
+  <span class="gold-mote" style="left:88%;width:7px;height:7px;animation-duration:25s;animation-delay:-15s;"></span>
+  <span class="gold-mote" style="left:94%;width:4px;height:4px;animation-duration:17s;animation-delay:-6s;"></span>
+  <span class="gold-mote" style="left:33%;width:4px;height:4px;animation-duration:22s;animation-delay:-12s;"></span>
+</div>`;
 
 // Bespoke minimalist East Asian line SVG icons (16/18px, zero emojis in chrome)
 const ICONS = {
@@ -51,7 +69,7 @@ const ICONS = {
 const FONT_LINKS = `
   <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,${FAVICON_SVG}" />
   <link rel="manifest" href="/manifest.webmanifest" />
-  <meta name="theme-color" content="#1B467C" />
+  <meta name="theme-color" content="#16684E" />
   <meta name="apple-mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-status-bar-style" content="default" />
   <meta name="apple-mobile-web-app-title" content="Fabric HQ" />
@@ -68,26 +86,31 @@ export function renderSignInHtml(): string {
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
-  <title>Fabric HQ — Porcelain Studio</title>
+  <title>Fabric HQ — Imperial Jade &amp; Porcelain Studio</title>
   ${FONT_LINKS}
   <style>${SUNDAY_STUDIO_CSS}</style>
 </head>
 <body>
+  ${ATMOSPHERE_HTML}
   <div class="signin-wrap">
     <div class="signin-card">
       ${CORNER_SVG("tl")}
       ${CORNER_SVG("tr")}
       ${CORNER_SVG("bl")}
       ${CORNER_SVG("br")}
-      <div class="signin-art">
-        <img src="/api/dashboard?asset=companion&v=${ASSET_VER}" alt="Qinghua Tiger Medallion" onerror="this.style.display='none'" />
+      <div class="signin-medallions">
+        ${MEDALLION("motif-lotus", "Porcelain Lotus Medallion", "lg")}
+        <div class="signin-art">
+          <img src="/api/dashboard?asset=companion&v=${ASSET_VER}" alt="Porcelain Tiger Medallion" onerror="this.style.display='none'" />
+        </div>
+        ${MEDALLION("motif-compass", "Gilded Celestial Armillary", "lg")}
       </div>
       <div class="kicker" style="margin-bottom:8px;">Aristotelian Digital Twin Console</div>
       <h1 class="display-font" style="font-size:44px; line-height:1.05; display:flex; align-items:center; justify-content:center; gap:10px;">
         <span>Fabric HQ</span><span class="hanko-seal hanko-seal-lg" title="Fabric Seal">織</span>
       </h1>
       <p style="color:var(--muted); margin:10px 0 26px; font-size:13.5px; line-height:1.6;">
-        Porcelain &amp; Celadon private sanctuary. Zero secrets stored in your browser — authenticated via an encrypted 30-day session cookie.
+        Imperial Jade, Kintsugi Gold &amp; White Porcelain sanctuary. Zero secrets in your browser — encrypted 30-day session cookie.
       </p>
 
       <div class="stack" style="gap:12px;">
@@ -102,13 +125,13 @@ export function renderSignInHtml(): string {
 
         <form id="passphraseForm" class="stack" style="gap:10px;">
           <input id="passphraseInput" type="password" placeholder="Operator passphrase" autocomplete="current-password" />
-          <button type="submit" class="btn-peach" style="width:100%; padding:11px 18px;">Enter Studio</button>
+          <button type="submit" class="btn-butter" style="width:100%; padding:11px 18px;">Enter Studio</button>
         </form>
         <div id="signinError" style="color:var(--danger); font-size:12.5px; min-height:16px;"></div>
       </div>
 
       <div style="margin-top:20px; padding-top:14px; border-top:1px solid var(--glaze-line); display:flex; justify-content:center;">
-        <button id="btnThemeToggle" class="btn-ghost btn-sm" type="button">Midnight Lacquer</button>
+        <button id="btnThemeToggle" class="btn-ghost btn-sm" type="button">Jade Lacquer</button>
       </div>
     </div>
   </div>
@@ -123,21 +146,23 @@ export function renderMissionControlHtml(): string {
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
-  <title>Fabric HQ — Porcelain &amp; Celadon Console</title>
+  <title>Fabric HQ — Imperial Jade &amp; Porcelain Console</title>
   ${FONT_LINKS}
   <style>${SUNDAY_STUDIO_CSS}</style>
 </head>
 <body>
+  ${ATMOSPHERE_HTML}
   <div class="app-shell">
     <!-- Persistent Left Sidebar -->
     <aside class="sidebar">
       <div class="brand-row">
-        <div class="companion-orb">
-          <img src="/api/dashboard?asset=companion&v=${ASSET_VER}" alt="Fabric Seal" onerror="this.style.display='none'" />
+        <div id="companionOrb" class="companion-orb" role="button" tabindex="0" title="Click for a studio reflection">
+          <img src="/api/dashboard?asset=companion&v=${ASSET_VER}" alt="Guardian Tiger Medallion" onerror="this.style.display='none'" />
         </div>
+        <div id="companionWhisper" class="companion-whisper" aria-live="polite"></div>
         <div>
           <div class="brand-title">Fabric HQ <span class="hanko-seal" style="width:20px;height:20px;font-size:11px;">織</span></div>
-          <div class="brand-sub">Porcelain Studio</div>
+          <div class="brand-sub">Jade &amp; Gold Studio</div>
         </div>
       </div>
 
@@ -155,10 +180,10 @@ export function renderMissionControlHtml(): string {
       <div class="sidebar-footer">
         <button id="btnCmdPalette" class="btn-sm" style="width:100%; justify-content:space-between;">
           <span style="display:inline-flex;align-items:center;gap:7px;">${ICONS.search}<span>Search &amp; Jump</span></span>
-          <code style="font-size:10.5px; color:var(--muted);">⌘K</code>
+          <code style="font-size:10.5px; color:var(--gold);">⌘K</code>
         </button>
         <div class="row" style="justify-content:space-between; gap:6px;">
-          <button id="btnThemeToggle" class="btn-ghost btn-sm" type="button">Midnight</button>
+          <button id="btnThemeToggle" class="btn-ghost btn-sm" type="button">Jade Lacquer</button>
           <button id="btnLogout" class="btn-ghost btn-sm" type="button">Sign out</button>
         </div>
       </div>
@@ -169,20 +194,22 @@ export function renderMissionControlHtml(): string {
       <div class="topbar">
         <div class="row" style="gap:10px;">
           <span class="status-pill"><span id="cloudDot" class="status-dot"></span><span id="cloudStatusText">Cloud Brain</span></span>
-          <span id="signalPill" class="chip">Checking pulse…</span>
+          <span id="signalPill" class="chip butter">Checking pulse…</span>
         </div>
         <div class="topbar-actions">
           <button id="btnInstallPwa" class="btn-sm btn-matcha" style="display:none;">${ICONS.download}<span>Install App</span></button>
           <button id="btnRefreshActive" class="btn-sm">${ICONS.refresh}<span>Refresh</span></button>
-          <button id="btnTopCmd" class="btn-sm btn-peri">${ICONS.search}<span>⌘K</span></button>
+          <button id="btnTopCmd" class="btn-sm btn-butter">${ICONS.search}<span>⌘K</span></button>
         </div>
       </div>
 
       <!-- 1. LOUNGE (Command Center) -->
       <section id="ws-overview" class="workspace-pane active">
         <div class="hero-banner">
-          <img class="bg-art" src="/api/dashboard?asset=lounge-banner&v=${ASSET_VER}" alt="Qinghua Tiger beneath pine and bamboo" onerror="this.style.display='none'" />
+          <img class="bg-art" src="/api/dashboard?asset=lounge-banner&v=${ASSET_VER}" alt="Porcelain Tiger beneath ancient pine and bamboo" onerror="this.style.display='none'" />
           ${CORNER_SVG("tl")}
+          ${CORNER_SVG("tr")}
+          ${CORNER_SVG("bl")}
           ${CORNER_SVG("br")}
           <div class="hero-overlay"></div>
           <div class="hero-content">
@@ -194,30 +221,30 @@ export function renderMissionControlHtml(): string {
             <p id="heroSub" class="hero-sub">Quiet brush, grounded focus, deliberate leverage. Your Aristotelian Digital Twin is standing by.</p>
             <div class="row" style="margin-top:6px;">
               <button class="btn-peach btn-sm" data-act="silence_60">${ICONS.quiet}<span>Silence 1h</span></button>
-              <button class="btn-peri btn-sm" data-act="voice_preview">${ICONS.mic}<span>Test Voice</span></button>
-              <button class="btn-sm" data-act="ooda_dry_run">${ICONS.compass}<span>Dry-Run OODA</span></button>
+              <button class="btn-matcha btn-sm" data-act="voice_preview">${ICONS.mic}<span>Test Voice</span></button>
+              <button class="btn-butter btn-sm" data-act="ooda_dry_run">${ICONS.compass}<span>Dry-Run OODA</span></button>
             </div>
           </div>
         </div>
 
         <div class="grid-4" id="overviewKpis">
           <div class="kpi-card">
-            <div class="kicker">Focus Today</div>
+            <div class="kpi-top"><div class="kicker">Focus Today</div>${MEDALLION("motif-lantern", "Temple Pavilion", "sm")}</div>
             <div id="kpiTodayFocus" class="kpi-num">—</div>
             <div class="kpi-label" id="kpiTodayTrades">0 trades logged</div>
           </div>
           <div class="kpi-card">
-            <div class="kicker">7-Day Horizon</div>
+            <div class="kpi-top"><div class="kicker">7-Day Horizon</div>${MEDALLION("motif-mountain", "Kintsugi Jade Peaks", "sm")}</div>
             <div id="kpiWeekFocus" class="kpi-num">—</div>
             <div class="kpi-label" id="kpiWeekFacts">0 facts acquired</div>
           </div>
           <div class="kpi-card">
-            <div class="kicker">Vitality Delta</div>
+            <div class="kpi-top"><div class="kicker">Vitality Delta</div>${MEDALLION("motif-teacup", "Celadon Bamboo Grove", "sm")}</div>
             <div id="kpiEnergy" class="kpi-num">—</div>
             <div class="kpi-label">moving average</div>
           </div>
           <div class="kpi-card">
-            <div class="kicker">Voice Channel</div>
+            <div class="kpi-top"><div class="kicker">Voice Channel</div>${MEDALLION("motif-bell", "Crescent Moon Chime", "sm")}</div>
             <div id="kpiVoice" class="kpi-num">ON</div>
             <div class="between"><span class="kpi-label">Aura briefings</span><button id="btnToggleVoiceQuick" class="btn-sm" style="padding:3px 10px;">Toggle</button></div>
           </div>
@@ -225,8 +252,9 @@ export function renderMissionControlHtml(): string {
 
         <div class="grid-2">
           <div class="card card-accent-top">
+            ${CORNER_SVG("tr")}
             <div class="card-title">
-              <div class="card-title-left">${ICONS.bolt}<h3>Quick 4F Logger</h3></div>
+              <div class="card-title-left">${MEDALLION("motif-brush", "Calligraphy Scrolls", "")}<h3>Quick 4F Logger</h3></div>
               <span class="chip peach">Trade</span>
             </div>
             <form id="quickLogForm" class="row">
@@ -242,8 +270,9 @@ export function renderMissionControlHtml(): string {
           </div>
 
           <div class="card card-accent-top">
+            ${CORNER_SVG("tr")}
             <div class="card-title">
-              <div class="card-title-left">${ICONS.twin}<h3>Night Shift &amp; Quiet Controls</h3></div>
+              <div class="card-title-left">${MEDALLION("motif-seal", "Guardian Tiger Crest", "")}<h3>Night Shift &amp; Quiet Controls</h3></div>
               <span class="chip peri" id="nightModeBadge">pending</span>
             </div>
             <div class="row">
@@ -261,15 +290,15 @@ export function renderMissionControlHtml(): string {
         <div class="grid-2">
           <div class="card">
             <div class="card-title">
-              <div class="card-title-left">${ICONS.stream}<h3>Unified Activity Stream</h3></div>
+              <div class="card-title-left">${MEDALLION("motif-koi", "Celadon Koi Ripples", "")}<h3>Unified Activity Stream</h3></div>
               <span class="chip matcha">Live</span>
             </div>
             <div id="activityStream" class="stack" style="gap:10px;">Loading stream…</div>
           </div>
           <div class="card">
             <div class="card-title">
-              <div class="card-title-left">${ICONS.music}<h3>FabricPipe &amp; Schedule</h3></div>
-              <span id="ambientMoodChip" class="chip peri">—</span>
+              <div class="card-title-left">${MEDALLION("motif-compass", "Gilded Celestial Compass", "")}<h3>FabricPipe &amp; Schedule</h3></div>
+              <span id="ambientMoodChip" class="chip butter">—</span>
             </div>
             <div id="overviewMusicCal" class="stack" style="gap:10px;">Loading…</div>
           </div>
@@ -280,22 +309,24 @@ export function renderMissionControlHtml(): string {
       <section id="ws-twin" class="workspace-pane">
         <div class="ws-art-banner indigo">
           <img class="ws-bg" src="/api/dashboard?asset=nightshift-moon&v=${ASSET_VER}" alt="White crane under crescent moon" onerror="this.style.display='none'" />
+          ${CORNER_SVG("tl")}
+          ${CORNER_SVG("br")}
           <div class="ws-art-overlay"></div>
           <div class="ws-art-content">
             <div class="row" style="gap:8px;">
               <span class="hanko-seal">双</span>
               <span class="kicker">Autonomous Night Shift · Cortex</span>
-              <span id="twinNightModeBadge" class="chip peri" style="background:rgba(139,184,255,0.16); color:#CFE0FF; border-color:rgba(139,184,255,0.35);">pending</span>
+              <span id="twinNightModeBadge" class="chip butter" style="background:rgba(235,200,110,0.16); color:#F3D98C; border-color:rgba(235,200,110,0.45);">pending</span>
             </div>
             <h2>Digital Twin Deck</h2>
             <div class="ws-banner-sub">Overnight quests, dialectical approvals, provider quotas &amp; path-jailed brain files.</div>
             <div class="row" style="margin-top:4px;">
               <button class="btn-sm btn-matcha" data-ns="approve">${ICONS.check}<span>Approve</span></button>
-              <button class="btn-sm" data-ns="swap" style="background:rgba(21,28,43,0.85); color:#EFECE4; border-color:rgba(139,184,255,0.35);">Swap</button>
-              <button class="btn-sm" data-ns="rest" style="background:rgba(21,28,43,0.85); color:#EFECE4; border-color:rgba(139,184,255,0.35);">Rest</button>
-              <button class="btn-sm" data-act="ooda_dry_run" style="background:rgba(21,28,43,0.85); color:#EFECE4; border-color:rgba(139,184,255,0.35);">${ICONS.compass}<span>OODA</span></button>
-              <button id="btnTwinToggleVoice" class="btn-sm" style="background:rgba(21,28,43,0.85); color:#EFECE4; border-color:rgba(139,184,255,0.35);">${ICONS.mic}<span>Voice</span></button>
-              <button class="btn-sm btn-peri" data-act="dream_run">${ICONS.spark}<span>Run Dream</span></button>
+              <button class="btn-sm" data-ns="swap" style="background:rgba(17,28,25,0.88); color:#F4F1E8; border-color:rgba(235,200,110,0.42);">Swap</button>
+              <button class="btn-sm" data-ns="rest" style="background:rgba(17,28,25,0.88); color:#F4F1E8; border-color:rgba(235,200,110,0.42);">Rest</button>
+              <button class="btn-sm" data-act="ooda_dry_run" style="background:rgba(17,28,25,0.88); color:#F4F1E8; border-color:rgba(235,200,110,0.42);">${ICONS.compass}<span>OODA</span></button>
+              <button id="btnTwinToggleVoice" class="btn-sm" style="background:rgba(17,28,25,0.88); color:#F4F1E8; border-color:rgba(235,200,110,0.42);">${ICONS.mic}<span>Voice</span></button>
+              <button class="btn-sm btn-butter" data-act="dream_run">${ICONS.spark}<span>Run Dream</span></button>
             </div>
           </div>
         </div>
@@ -303,9 +334,11 @@ export function renderMissionControlHtml(): string {
         <div id="twinReportReader" class="report-reader">
           ${CORNER_SVG("tl")}
           ${CORNER_SVG("tr")}
+          ${CORNER_SVG("bl")}
+          ${CORNER_SVG("br")}
           <div class="between">
-            <div class="row" style="gap:10px;">
-              <span class="hanko-seal">報</span>
+            <div class="row" style="gap:12px;">
+              ${MEDALLION("motif-seal", "Morning Debrief Seal", "lg")}
               <div>
                 <div class="kicker">Debrief Dispatch</div>
                 <h3 class="display-font" style="font-size:26px; line-height:1.1;">Morning &amp; Overnight Report Reader</h3>
@@ -332,7 +365,7 @@ export function renderMissionControlHtml(): string {
         <div class="grid-2">
           <div class="card">
             <div class="card-title">
-              <div class="card-title-left">${ICONS.compass}<h3>Autonomous Quest Board</h3></div>
+              <div class="card-title-left">${MEDALLION("motif-lotus", "Porcelain Lotus", "sm")}<h3>Autonomous Quest Board</h3></div>
               <button id="btnNewQuest" class="btn-sm btn-peach">${ICONS.plus}<span>Quest</span></button>
             </div>
             <div id="twinQuests" class="stack" style="gap:10px;">Loading quests…</div>
@@ -340,7 +373,7 @@ export function renderMissionControlHtml(): string {
           <div class="stack">
             <div class="card">
               <div class="card-title">
-                <div class="card-title-left">${ICONS.radar}<h3>5-Provider Quota Radar</h3></div>
+                <div class="card-title-left">${MEDALLION("motif-mountain", "Quota Peaks", "sm")}<h3>5-Provider Quota Radar</h3></div>
                 <span id="quotaSummaryChip" class="chip butter">—</span>
               </div>
               <div id="twinQuotas" class="stack" style="gap:12px;">Loading quotas…</div>
@@ -357,7 +390,7 @@ export function renderMissionControlHtml(): string {
         <div class="grid-2">
           <div class="card">
             <div class="card-title">
-              <div class="card-title-left">${ICONS.file}<h3>Brain Files &amp; Editor</h3></div>
+              <div class="card-title-left">${MEDALLION("motif-brush", "Brain Files Brush", "sm")}<h3>Brain Files &amp; Editor</h3></div>
               <span class="chip">Path-jailed</span>
             </div>
             <div id="workspaceFilesList" class="row" style="margin-bottom:10px;"></div>
@@ -381,6 +414,8 @@ export function renderMissionControlHtml(): string {
       <section id="ws-knowledge" class="workspace-pane">
         <div class="ws-art-banner">
           <img class="ws-bg" src="/api/dashboard?asset=vault-emblem&v=${ASSET_VER}" alt="Calligraphy scrolls, lotus, and plum blossoms" onerror="this.style.display='none'" />
+          ${CORNER_SVG("tl")}
+          ${CORNER_SVG("br")}
           <div class="ws-art-overlay"></div>
           <div class="ws-art-content">
             <div class="row" style="gap:8px;">
@@ -399,9 +434,10 @@ export function renderMissionControlHtml(): string {
         <div id="kbCardsPane" class="stack">
           <div class="card">
             <div class="row" style="margin-bottom:12px;">
+              ${MEDALLION("motif-lotus", "Knowledge Lotus", "sm")}
               <input id="kbSearchInput" type="text" placeholder="Search reels, concepts, tags…" style="flex:1; min-width:220px;" />
               <button id="btnKbSearch" class="btn-peach btn-sm">${ICONS.search}<span>Search</span></button>
-              <span id="kbResultCount" class="chip">—</span>
+              <span id="kbResultCount" class="chip butter">—</span>
             </div>
             <div class="row" id="kbQuadrantFilters">
               <button class="chip active" data-quad="">All</button>
@@ -427,6 +463,8 @@ export function renderMissionControlHtml(): string {
       <section id="ws-memory" class="workspace-pane">
         <div class="ws-art-banner koi">
           <img class="ws-bg" src="/api/dashboard?asset=memory-banner&v=${ASSET_VER}" alt="Celadon bamboo stalks and koi pond" onerror="this.style.display='none'" />
+          ${CORNER_SVG("tl")}
+          ${CORNER_SVG("br")}
           <div class="ws-art-overlay"></div>
           <div class="ws-art-content">
             <div class="row" style="gap:8px;">
@@ -453,7 +491,7 @@ export function renderMissionControlHtml(): string {
         <div id="memoryRecordsGrid" class="grid-2">Loading memory…</div>
         <div class="card">
           <div class="card-title">
-            <div class="card-title-left">${ICONS.vault}<h3>Study Decks</h3></div>
+            <div class="card-title-left">${MEDALLION("motif-brush", "Study Scrolls", "sm")}<h3>Study Decks</h3></div>
           </div>
           <div id="studyDecksRow" class="row">Loading…</div>
         </div>
@@ -461,21 +499,28 @@ export function renderMissionControlHtml(): string {
 
       <!-- 5. OPS & LOGS -->
       <section id="ws-ops" class="workspace-pane">
-        <div class="card card-accent-top between">
-          <div class="row" style="gap:10px;">
-            <span class="hanko-seal hanko-seal-lg">律</span>
-            <div>
-              <div class="kicker">Scheduler &amp; Reality Telemetry</div>
-              <h2 class="display-font" style="font-size:32px; line-height:1.1;">Ops &amp; Logs</h2>
+        <div class="ws-art-banner ops">
+          <img class="ws-bg" src="/api/dashboard?asset=ops-banner&v=${ASSET_VER}" alt="Gilded celestial armillary sphere above kintsugi jade peaks" onerror="this.style.display='none'" />
+          ${CORNER_SVG("tl")}
+          ${CORNER_SVG("br")}
+          <div class="ws-art-overlay"></div>
+          <div class="ws-art-content">
+            <div class="row" style="gap:8px;">
+              <span class="hanko-seal">律</span>
+              <span class="kicker">Scheduler &amp; Reality Telemetry</span>
+            </div>
+            <h2>Ops &amp; Logs</h2>
+            <div class="ws-banner-sub">Upstash QStash crons, Instagram saved reels circuit breaker &amp; sensor freshness.</div>
+            <div class="row" style="margin-top:4px;">
+              <button id="btnNewCron" class="btn-sm btn-butter">${ICONS.plus}<span>New Cron</span></button>
             </div>
           </div>
-          <button id="btnNewCron" class="btn-sm btn-peach">${ICONS.plus}<span>New Cron</span></button>
         </div>
 
         <div class="grid-2">
           <div class="card">
             <div class="card-title">
-              <div class="card-title-left">${ICONS.ops}<h3>QStash Crons &amp; Schedules</h3></div>
+              <div class="card-title-left">${MEDALLION("motif-compass", "Celestial Crons", "sm")}<h3>QStash Crons &amp; Schedules</h3></div>
             </div>
             <div id="opsCronsList" class="stack" style="gap:10px;">Loading crons…</div>
           </div>
@@ -488,7 +533,7 @@ export function renderMissionControlHtml(): string {
             </div>
             <div class="card">
               <div class="card-title">
-                <div class="card-title-left">${ICONS.radar}<h3>Sensor Freshness</h3></div>
+                <div class="card-title-left">${MEDALLION("motif-lantern", "Sensor Lantern", "sm")}<h3>Sensor Freshness</h3></div>
               </div>
               <div id="opsSensorsList" class="stack" style="gap:8px;">Loading…</div>
             </div>
@@ -512,20 +557,25 @@ export function renderMissionControlHtml(): string {
 
       <!-- 6. SETTINGS & ACCESS -->
       <section id="ws-settings" class="workspace-pane">
-        <div class="card card-accent-top between">
-          <div class="row" style="gap:10px;">
-            <span class="hanko-seal hanko-seal-lg">設</span>
-            <div>
-              <div class="kicker">Security &amp; PWA Shell</div>
-              <h2 class="display-font" style="font-size:32px; line-height:1.1;">Settings &amp; Access</h2>
+        <div class="ws-art-banner">
+          <img class="ws-bg" src="/api/dashboard?asset=settings-banner&v=${ASSET_VER}" alt="Jade pavilion and kintsugi gold mist landscape" onerror="this.style.display='none'" />
+          ${CORNER_SVG("tl")}
+          ${CORNER_SVG("br")}
+          <div class="ws-art-overlay"></div>
+          <div class="ws-art-content">
+            <div class="row" style="gap:8px;">
+              <span class="hanko-seal">設</span>
+              <span class="kicker">Security &amp; PWA Shell</span>
             </div>
+            <h2>Settings &amp; Access</h2>
+            <div class="ws-banner-sub">Encrypted session cookies, upstream health matrix &amp; offline PWA install.</div>
           </div>
         </div>
 
         <div class="grid-2">
           <div class="card">
             <div class="card-title">
-              <div class="card-title-left">${ICONS.lock}<h3>Session &amp; Access</h3></div>
+              <div class="card-title-left">${MEDALLION("motif-seal", "Session Seal", "sm")}<h3>Session &amp; Access</h3></div>
             </div>
             <div id="settingsAuthInfo" class="stack" style="gap:10px;">Loading…</div>
           </div>

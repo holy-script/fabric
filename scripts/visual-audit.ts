@@ -1,12 +1,12 @@
 /**
- * Local Playwright Visual Audit Script for Fabric HQ Porcelain UI
+ * Local Playwright Visual Audit Script for Fabric HQ
+ * Imperial Jade, Kintsugi Gold & Dehua White Porcelain — 10-View Dual-Mode Audit
  * Usage: bun run scripts/visual-audit.ts
  */
 
 import fs from "fs";
-import path from "path";
 import { renderMissionControlHtml, renderSignInHtml } from "../src/web/cockpit-ui.js";
-import { loadCockpitAsset } from "../src/web/cockpit-api.js";
+import { loadCockpitAsset, buildServiceWorkerScript } from "../src/web/cockpit-api.js";
 
 const OUT_DIR = "/tmp/fabric-visual-audit";
 fs.mkdirSync(OUT_DIR, { recursive: true });
@@ -63,7 +63,7 @@ const MOCK_OVERVIEW = {
     lastSyncedAt: iso(35),
   },
   stream: [
-    { kind: "trade", at: iso(18), title: "Porcelain UI Rewrite (+2.0h)", detail: "B1 F1 J15 — Rebuilt museum ceramic plaque architecture & panoramic banners" },
+    { kind: "trade", at: iso(18), title: "Imperial Jade & Gold Overhaul (+2.0h)", detail: "B1 F1 J15 — Rebuilt dual-mode mineral palette, kintsugi frames & living parallax" },
     { kind: "cloud", at: iso(42), title: "ooda_morning_brief", detail: "Synthesized overnight deep-research brief on QStash watchdog reliability" },
     { kind: "cron", at: iso(95), title: "Cron: Hydration & Breath Check", detail: "ok · next Today 11:30 IST" },
     { kind: "music", at: iso(110), title: "Played: Rain on Cedar Eaves", detail: "FabricPipe sync · contemplative flow arc" },
@@ -74,8 +74,8 @@ const MOCK_MORNING_REPORT = {
   ok: true,
   html: `<h3>Morning Synthesis — Dec 28, 2026</h3>
 <p><strong>Overnight Equilibrium:</strong> Three autonomous cycles completed quietly while you rested. No high-severity anomalies detected on Cloudflare Durable Object alarms or Upstash QStash deliveries.</p>
-<p><strong>Key Finding — Porcelain Asset Caching:</strong> Adding explicit <code>?v=porcelain3</code> version tags and bumping the Service Worker cache to <code>fabric-hq-shell-v3</code> guarantees zero stale imagery across mobile PWA and desktop browsers.</p>
-<p><strong>Recommended First Block (90 min):</strong> Complete final review of the <em>Bi-Temporal Graph</em> query latency and ship the updated Playwright visual critique report to <code>main</code>.</p>`,
+<p><strong>Key Finding — Imperial Jade &amp; Kintsugi Caching:</strong> All 16 porcelain-jade-gold artworks now serve under <code>?v=jade4</code> with Service Worker cache <code>fabric-hq-shell-v4</code> (1.49 MB total).</p>
+<p><strong>Recommended First Block (90 min):</strong> Complete final review of the <em>Bi-Temporal Graph</em> query latency and verify the dual-mode Playwright visual audit.</p>`,
 };
 
 const MOCK_TWIN = {
@@ -126,7 +126,7 @@ const MOCK_KNOWLEDGE = {
     { title: "Compound Attention Through Daily Rituals", quadrant: "Focus", type: "reel", takeaway: "Protect the first 90 minutes before reactive communication fragments working memory.", telegramUrl: "#", sourceUrl: "#" },
     { title: "Durable Object Alarm Reliability Patterns", quadrant: "Funds", type: "architecture", takeaway: "Combine passive cron watchdogs with idempotent state transitions to avoid duplicate runs.", notionUrl: "#" },
     { title: "Episodic Reflexion Loops for AI Agents", quadrant: "Feedback", type: "paper", takeaway: "Structured post-mortems distill raw execution traces into reusable heuristics.", notionUrl: "#", telegramUrl: "#" },
-    { title: "Celadon Glaze & Calm Interface Luminance", quadrant: "Funds", type: "design", takeaway: "Warm off-white ivory surfaces (#F3F0E8) prevent glare fatigue during multi-hour deep work.", sourceUrl: "#" },
+    { title: "Kintsugi Gold & Imperial Jade Contrast", quadrant: "Funds", type: "design", takeaway: "Burnished gold hairlines and emerald jade inner glazes bring luminous depth to obsidian lacquer.", sourceUrl: "#" },
   ],
   biTemporalGraph: {
     nodes: [
@@ -134,7 +134,7 @@ const MOCK_KNOWLEDGE = {
       { title: "QStash Single-Source Cron Policy", state: "active", next_atom: "Zero vercel.json crons invariant" },
     ],
     edges: [
-      { source_id: "porcelain_ui", relation: "elevates", target_id: "operator_calm", superseded_at: null },
+      { source_id: "jade_gold_ui", relation: "elevates", target_id: "operator_calm", superseded_at: null },
     ],
   },
 };
@@ -146,7 +146,7 @@ const MOCK_MEMORY = {
     { domain: "core", key: "fabric_constitution", title: "Fabric OS Constitution", content: "Minimize cognitive dispersion across Focus, Facts, Funds, and Feedback while honoring human calm and explicit agency." },
     { domain: "ops", key: "vercel_function_cap", title: "Vercel Hobby 12-Function Cap", content: "Strict invariant: never add new api/*.ts files. Route all new endpoints through vercel.json rewrites." },
     { domain: "study", key: "iitm_quiz1_plan", title: "IITM BS Quiz 1 Foundry", content: "179 parsed past exam questions spanning Computer Networks, Computer Systems Design, and BDBN." },
-    { domain: "research", key: "porcelain_design_spec", title: "Porcelain & Celadon Design Spec", content: "Museums-grade Qinghua blue-and-white palette, Instrument Serif headings, Japanese Ma spacing, cinnabar hanko seals." },
+    { domain: "research", key: "jade_porcelain_spec", title: "Imperial Jade & Porcelain Spec", content: "Qinglü Shanshui mineral palette, Instrument Serif headings, kintsugi gold bezels, cinnabar hanko seals." },
   ],
   studyDecks: [
     { id: "cn", title: "Computer Networks — Quiz 1" },
@@ -157,10 +157,35 @@ const MOCK_MEMORY = {
   errors: [],
 };
 
+const MOCK_OPS = {
+  ok: true,
+  view: "ops",
+  crons: [
+    { id: "c1", key: "morning_brief", title: "Morning Synthesis Brief", enabled: true, schedule: "0 7 * * *" },
+    { id: "c2", key: "hydration_check", title: "Hydration & Posture Check", enabled: true, interval: "2h" },
+  ],
+  sensors: [
+    { source: "foci_ble", is_fresh: true, updated_at: iso(4) },
+    { source: "macos_ambient", is_fresh: true, updated_at: iso(1) },
+    { source: "android_adb", is_fresh: true, updated_at: iso(9) },
+  ],
+  sonicMind: MOCK_OVERVIEW.sonicMind,
+  calendar: MOCK_OVERVIEW.calendar,
+  instagram: { safe: true, paused: false },
+};
+
 const server = Bun.serve({
   port: 0,
   fetch(req) {
     const url = new URL(req.url);
+    if (url.pathname === "/sw.js") {
+      return new Response(buildServiceWorkerScript(), {
+        headers: {
+          "Content-Type": "application/javascript; charset=utf-8",
+          "Service-Worker-Allowed": "/",
+        },
+      });
+    }
     if (url.pathname === "/signin") {
       return new Response(renderSignInHtml(), { headers: { "Content-Type": "text/html; charset=utf-8" } });
     }
@@ -181,7 +206,7 @@ const server = Bun.serve({
       if (view === "twin") return Response.json(MOCK_TWIN);
       if (view === "knowledge") return Response.json(MOCK_KNOWLEDGE);
       if (view === "memory") return Response.json(MOCK_MEMORY);
-      if (view === "ops") return Response.json({ ok: true, crons: [], sensors: [], sonicMind: MOCK_OVERVIEW.sonicMind, calendar: MOCK_OVERVIEW.calendar, instagram: { safe: true, paused: false } });
+      if (view === "ops") return Response.json(MOCK_OPS);
       if (view === "settings") return Response.json({ ok: true, publicUrl: "https://fabric-hq.vercel.app", cloudReachable: true, qstashConfigured: true, voiceBriefings: true });
       const action = url.searchParams.get("action");
       if (action === "twin_trigger_morning" || action === "twin_trigger_night_shift") {
@@ -199,79 +224,135 @@ const baseUrl = `http://127.0.0.1:${server.port}`;
 console.log(`Visual audit server listening at ${baseUrl}`);
 
 const pyScript = `
-import os, time
+import sys
 from playwright.sync_api import sync_playwright
 
 base = "${baseUrl}"
 out = "${OUT_DIR}"
+errors = []
 
 with sync_playwright() as p:
     browser = p.chromium.launch(headless=True)
 
-    def wait_fonts(page):
-        page.wait_for_timeout(900)
+    def wait_fonts_and_imgs(page):
+        page.wait_for_timeout(700)
         try:
             page.evaluate("() => document.fonts.ready")
         except Exception:
             pass
         page.wait_for_timeout(350)
 
-    # 1. Sign-In Light
+    def check_images(page, label):
+        res = page.evaluate("""() => {
+            const imgs = Array.from(document.querySelectorAll('img'));
+            return imgs.map(i => ({
+                src: i.getAttribute('src') || '',
+                complete: i.complete,
+                naturalWidth: i.naturalWidth
+            }));
+        }""")
+        broken = [r for r in res if not r['complete'] or r['naturalWidth'] == 0]
+        if broken:
+            print(f"BROKEN IMAGES in {label}: {broken}")
+            errors.append(f"{label}: {len(broken)} broken images")
+        else:
+            print(f"  imgs OK ({len(res)} total) in {label}")
+
+    def attach_error_listeners(page):
+        page.on("pageerror", lambda err: errors.append(f"pageerror: {err}"))
+        page.on("console", lambda msg: errors.append(f"console.error: {msg.text}") if msg.type == "error" else None)
+
+    # Desktop context
     ctx = browser.new_context(viewport={"width": 1440, "height": 900}, device_scale_factor=2)
     page = ctx.new_page()
+    attach_error_listeners(page)
+
+    # 1. Sign-In Light
     page.goto(f"{base}/signin", wait_until="networkidle")
-    wait_fonts(page)
+    page.evaluate("() => { localStorage.setItem('fabric_hq_theme', 'light'); document.documentElement.setAttribute('data-theme', 'light'); }")
+    wait_fonts_and_imgs(page)
+    check_images(page, "01-signin-light")
     page.screenshot(path=f"{out}/01-signin-light.png", full_page=False)
     print("captured 01-signin-light.png")
 
-    # 2. Lounge Light
-    page.goto(f"{base}/dashboard", wait_until="networkidle")
-    page.evaluate("() => { localStorage.setItem('fabric_hq_theme', 'light'); document.documentElement.setAttribute('data-theme', 'light'); }")
-    wait_fonts(page)
-    page.screenshot(path=f"{out}/02-lounge-light.png", full_page=True)
-    print("captured 02-lounge-light.png")
-
-    # 3. Lounge Dark (Midnight Lacquer) — via real button click
-    page.click('#btnThemeToggle')
-    page.wait_for_timeout(450)
-    page.screenshot(path=f"{out}/03-lounge-dark.png", full_page=True)
-    print("captured 03-lounge-dark.png")
-
-    # Back to Light for remaining tabs — via real button click
+    # 2. Sign-In Dark
     page.click('#btnThemeToggle')
     page.wait_for_timeout(350)
+    page.screenshot(path=f"{out}/02-signin-dark.png", full_page=False)
+    print("captured 02-signin-dark.png")
 
-    # 4. Digital Twin Light (with Morning Report Reader populated)
+    # 3. Lounge Light
+    page.goto(f"{base}/dashboard", wait_until="networkidle")
+    page.evaluate("() => { localStorage.setItem('fabric_hq_theme', 'light'); document.documentElement.setAttribute('data-theme', 'light'); }")
+    wait_fonts_and_imgs(page)
+    check_images(page, "03-lounge-light")
+    page.screenshot(path=f"{out}/03-lounge-light.png", full_page=True)
+    print("captured 03-lounge-light.png")
+
+    # 4. Lounge Dark (Imperial Jade & Kintsugi Gold)
+    page.click('#btnThemeToggle')
+    page.wait_for_timeout(450)
+    page.screenshot(path=f"{out}/04-lounge-dark.png", full_page=True)
+    print("captured 04-lounge-dark.png")
+
+    # 5. Digital Twin Light (with Morning Report Reader populated)
+    page.click('#btnThemeToggle') # back to light
     page.click('[data-ws="twin"]')
     page.wait_for_timeout(600)
     page.click('#btnTwinLoadMorning')
-    page.wait_for_timeout(700)
-    page.screenshot(path=f"{out}/04-twin-light.png", full_page=True)
-    print("captured 04-twin-light.png")
+    page.wait_for_timeout(600)
+    page.screenshot(path=f"{out}/05-twin-light.png", full_page=True)
+    print("captured 05-twin-light.png")
 
-    # 5. Knowledge Vault Light
+    # 6. Digital Twin Dark
+    page.click('#btnThemeToggle') # dark
+    page.wait_for_timeout(450)
+    page.screenshot(path=f"{out}/06-twin-dark.png", full_page=True)
+    print("captured 06-twin-dark.png")
+
+    # 7. Knowledge Vault Dark
     page.click('[data-ws="knowledge"]')
-    page.wait_for_timeout(700)
-    page.screenshot(path=f"{out}/05-knowledge-light.png", full_page=True)
-    print("captured 05-knowledge-light.png")
+    page.wait_for_timeout(650)
+    page.screenshot(path=f"{out}/07-knowledge-dark.png", full_page=True)
+    print("captured 07-knowledge-dark.png")
 
-    # 6. Memory & Journey Light
+    # 8. Memory & Journey Light
+    page.click('#btnThemeToggle') # light
     page.click('[data-ws="memory"]')
-    page.wait_for_timeout(700)
-    page.screenshot(path=f"{out}/06-memory-light.png", full_page=True)
-    print("captured 06-memory-light.png")
+    page.wait_for_timeout(650)
+    page.screenshot(path=f"{out}/08-memory-light.png", full_page=True)
+    print("captured 08-memory-light.png")
+
+    # 9. Ops & Logs Dark (new ops-banner + medallions!)
+    page.click('#btnThemeToggle') # dark
+    page.click('[data-ws="ops"]')
+    page.wait_for_timeout(650)
+    page.screenshot(path=f"{out}/09-ops-dark.png", full_page=True)
+    print("captured 09-ops-dark.png")
+
+    # Also verify Settings banner loads cleanly
+    page.click('[data-ws="settings"]')
+    page.wait_for_timeout(500)
+    check_images(page, "dashboard-all-tabs")
     ctx.close()
 
-    # 7. Lounge Mobile Light (390x844)
+    # 10. Lounge Mobile Dark (390x844)
     mctx = browser.new_context(viewport={"width": 390, "height": 844}, device_scale_factor=2)
     mpage = mctx.new_page()
+    attach_error_listeners(mpage)
     mpage.goto(f"{base}/dashboard", wait_until="networkidle")
-    wait_fonts(mpage)
-    mpage.screenshot(path=f"{out}/07-lounge-mobile-light.png", full_page=True)
-    print("captured 07-lounge-mobile-light.png")
+    mpage.evaluate("() => { localStorage.setItem('fabric_hq_theme', 'dark'); document.documentElement.setAttribute('data-theme', 'dark'); }")
+    wait_fonts_and_imgs(mpage)
+    mpage.screenshot(path=f"{out}/10-lounge-mobile-dark.png", full_page=True)
+    print("captured 10-lounge-mobile-dark.png")
     mctx.close()
 
     browser.close()
+
+if errors:
+    print("AUDIT ERRORS:", errors)
+    sys.exit(1)
+print("ZERO CONSOLE/IMAGE ERRORS — ALL 10 VIEWS CAPTURED!")
 `;
 
 const proc = Bun.spawn(["python3", "-c", pyScript], {
@@ -283,4 +364,4 @@ server.stop(true);
 if (exitCode !== 0) {
   process.exit(exitCode);
 }
-console.log(`All screenshots saved to ${OUT_DIR}`);
+console.log(`All 10 screenshots saved to ${OUT_DIR}`);
