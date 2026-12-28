@@ -284,17 +284,28 @@ export const CONSOLE_CLIENT_JS = `
     var d = await apiGet('/api/dashboard?view=twin');
     if (!d || !d.ok) return;
 
+    var modeBadge = document.getElementById('twinNightModeBadge');
+    if (modeBadge && d.health && d.health.nightShiftMode) {
+      modeBadge.textContent = d.health.nightShiftMode;
+    }
+
     var qEl = document.getElementById('twinQuests');
     var quests = d.quests || [];
     qEl.innerHTML = quests.length ? quests.map(function(q) {
+      var isPaused = q.status === 'paused';
+      var nextStatus = isPaused ? 'queued' : 'paused';
+      var nextPrio = Math.min(10, Number(q.priority || 5) + 1);
       return '<div class="list-item">' +
         '<div class="between"><strong>' + esc(q.title) + '</strong><span class="chip peri">P' + esc(q.priority) + ' · ' + esc(q.status) + '</span></div>' +
         '<div style="font-size:12.5px;color:var(--muted);">' + esc((q.last_summary || q.goal || '').slice(0, 140)) + '</div>' +
         '<div class="row">' +
           '<button class="btn-sm btn-matcha" data-qrun="' + esc(q.id) + '">▶ Run</button>' +
+          '<button class="btn-sm" data-qstatus="' + esc(q.slug) + ':' + nextStatus + '">' + (isPaused ? '▶ Resume' : '⏸ Pause') + '</button>' +
+          '<button class="btn-sm" data-qprio="' + esc(q.slug) + ':' + nextPrio + '" title="Bump priority">⬆ P+</button>' +
           '<button class="btn-sm" data-qart="' + esc(q.slug) + '">📄 Artifact</button>' +
           '<button class="btn-sm" data-qfb="deeper:' + esc(q.slug) + '">🔍 Deeper</button>' +
           '<button class="btn-sm" data-qfb="pivot:' + esc(q.slug) + '">↪️ Pivot</button>' +
+          '<button class="btn-sm btn-danger" data-qdel="' + esc(q.slug) + '">Archive</button>' +
         '</div></div>';
     }).join('') : '<div style="color:var(--muted);">No quests queued.</div>';
 
@@ -339,23 +350,38 @@ export const CONSOLE_CLIENT_JS = `
     var d = await apiGet(url);
     if (!d || !d.ok) return;
     var grid = document.getElementById('kbResultsGrid');
+    var countEl = document.getElementById('kbResultCount');
     var items = d.items || [];
     window.__kbItems = items;
-    grid.innerHTML = items.length ? items.map(function(it, idx) {
+    if (countEl) countEl.textContent = (d.total || items.length) + ' item(s)';
+    var errBanner = (d.errors && d.errors.length)
+      ? '<div class="card-soft" style="grid-column:1/-1;border-color:var(--danger);font-size:12px;">⚠️ Degraded: ' + esc(d.errors.join(' · ')) + '</div>'
+      : '';
+    grid.innerHTML = errBanner + (items.length ? items.map(function(it, idx) {
+      var badges = '';
+      if (it.notionUrl) badges += '<span class="chip peri">Notion</span>';
+      if (it.telegramUrl) badges += '<span class="chip matcha">Video</span>';
+      if (it.sourceUrl) badges += '<span class="chip">IG</span>';
       return '<div class="kb-card" data-kbidx="' + idx + '">' +
-        '<div class="between" style="margin-bottom:6px;"><span class="chip peach">' + esc(it.quadrant || it.type || 'concept') + '</span></div>' +
+        '<div class="between" style="margin-bottom:6px;"><span class="chip peach">' + esc(it.quadrant || it.type || 'concept') + '</span><span class="row" style="gap:4px;">' + badges + '</span></div>' +
         '<div style="font-weight:700;margin-bottom:4px;">' + esc(it.title) + '</div>' +
         '<div style="font-size:12.5px;color:var(--muted);">' + esc((it.takeaway || it.description || '').slice(0, 120)) + '</div>' +
       '</div>';
-    }).join('') : '<div style="color:var(--muted);">No matching vault items.</div>';
+    }).join('') : '<div style="color:var(--muted);">No matching vault items.</div>');
 
     var bt = d.biTemporalGraph || { nodes: [], edges: [] };
     var btEl = document.getElementById('biTemporalNodes');
-    btEl.innerHTML = (bt.nodes || []).slice(0, 20).map(function(n) {
-      return '<div class="list-item"><div class="between"><strong>' + esc(n.title) + '</strong><span class="chip peri">' + esc(n.state) + '</span></div><div style="font-size:12px;color:var(--muted);">' + esc(n.next_atom || (n.tags || []).join(', ')) + '</div></div>';
-    }).join('') + (bt.edges && bt.edges.length ? '<div style="margin-top:8px;font-weight:700;">Edges (' + bt.edges.length + ')</div>' + bt.edges.slice(0, 16).map(function(e) {
-      return '<div class="card-soft" style="font-size:12px;"><code>' + esc(e.source_id) + '</code> — <b>' + esc(e.relation) + '</b> → <code>' + esc(e.target_id) + '</code> ' + (e.superseded_at ? '<span class="chip">superseded</span>' : '<span class="chip matcha">active</span>') + '</div>';
-    }).join('') : '');
+    var btNodes = bt.nodes || [];
+    var btEdges = bt.edges || [];
+    if (!btNodes.length && !btEdges.length) {
+      btEl.innerHTML = '<div class="card-soft" style="color:var(--muted);">No bi-temporal graph nodes loaded yet. Cloud Graph may be offline or empty for this query.</div>';
+    } else {
+      btEl.innerHTML = btNodes.slice(0, 20).map(function(n) {
+        return '<div class="list-item"><div class="between"><strong>' + esc(n.title) + '</strong><span class="chip peri">' + esc(n.state) + '</span></div><div style="font-size:12px;color:var(--muted);">' + esc(n.next_atom || (n.tags || []).join(', ')) + '</div></div>';
+      }).join('') + (btEdges.length ? '<div style="margin-top:8px;font-weight:700;">Edges (' + btEdges.length + ')</div>' + btEdges.slice(0, 16).map(function(e) {
+        return '<div class="card-soft" style="font-size:12px;"><code>' + esc(e.source_id) + '</code> — <b>' + esc(e.relation) + '</b> → <code>' + esc(e.target_id) + '</code> ' + (e.superseded_at ? '<span class="chip">superseded</span>' : '<span class="chip matcha">active</span>') + '</div>';
+      }).join('') : '');
+    }
   }
 
   var memDomain = '';
@@ -379,11 +405,14 @@ export const CONSOLE_CLIENT_JS = `
   async function loadOps() {
     var d = await apiGet('/api/dashboard?view=ops');
     if (!d || !d.ok) return;
-    document.getElementById('opsCronsList').innerHTML = (d.crons || []).map(function(c) {
+    var cronErrHtml = d.cronLoadError
+      ? '<div class="card-soft" style="border-color:var(--danger);font-size:12px;">⚠️ Could not load crons: ' + esc(d.cronLoadError) + '</div>'
+      : '';
+    document.getElementById('opsCronsList').innerHTML = cronErrHtml + ((d.crons || []).map(function(c) {
       return '<div class="list-item"><div class="between"><strong>' + esc(c.title) + '</strong><span class="chip ' + (c.enabled ? 'matcha' : '') + '">' + (c.enabled ? 'ON' : 'PAUSED') + '</span></div>' +
         '<div style="font-size:12px;color:var(--muted);"><code>' + esc(c.key) + '</code> · ' + esc(c.schedule || c.interval || c.scheduleType) + '</div>' +
         '<div class="row"><button class="btn-sm" data-crontog="' + esc(c.id) + '">' + (c.enabled ? 'Pause' : 'Resume') + '</button><button class="btn-sm btn-butter" data-cronrun="' + esc(c.id) + '">Run Now</button><button class="btn-sm btn-danger" data-crondel="' + esc(c.id) + '">Delete</button></div></div>';
-    }).join('') || '<div style="color:var(--muted);">No crons configured.</div>';
+    }).join('') || (d.cronLoadError ? '' : '<div style="color:var(--muted);">No crons configured.</div>'));
 
     var ig = d.instagram || {};
     document.getElementById('opsIgCard').innerHTML =
@@ -457,6 +486,17 @@ export const CONSOLE_CLIENT_JS = `
     }
   });
 
+  var twinVoiceBtn = document.getElementById('btnTwinToggleVoice');
+  if (twinVoiceBtn) twinVoiceBtn.addEventListener('click', async function() {
+    var next = !voiceEnabled;
+    var res = await apiAction('voice_toggle', { enabled: next });
+    if (res && res.ok) {
+      voiceEnabled = next;
+      document.getElementById('kpiVoice').textContent = next ? 'ON' : 'OFF';
+      toast('Voice briefings ' + (next ? 'ENABLED' : 'DISABLED'));
+    }
+  });
+
   // KB controls
   document.getElementById('btnKbSearch').addEventListener('click', loadKnowledge);
   document.getElementById('kbSearchInput').addEventListener('keydown', function(e) { if (e.key === 'Enter') loadKnowledge(); });
@@ -468,14 +508,17 @@ export const CONSOLE_CLIENT_JS = `
       loadKnowledge();
     });
   });
-  document.getElementById('btnKbModeCards').addEventListener('click', function() {
-    document.getElementById('kbCardsPane').style.display = '';
-    document.getElementById('kbGraphPane').style.display = 'none';
-  });
-  document.getElementById('btnKbModeGraph').addEventListener('click', function() {
-    document.getElementById('kbCardsPane').style.display = 'none';
-    document.getElementById('kbGraphPane').style.display = '';
-  });
+  function setKbMode(mode) {
+    var isCards = mode === 'cards';
+    document.getElementById('kbCardsPane').style.display = isCards ? '' : 'none';
+    document.getElementById('kbGraphPane').style.display = isCards ? 'none' : '';
+    var cBtn = document.getElementById('btnKbModeCards');
+    var gBtn = document.getElementById('btnKbModeGraph');
+    if (cBtn) { cBtn.classList.toggle('btn-peri', isCards); cBtn.setAttribute('aria-pressed', isCards ? 'true' : 'false'); }
+    if (gBtn) { gBtn.classList.toggle('btn-peri', !isCards); gBtn.setAttribute('aria-pressed', !isCards ? 'true' : 'false'); }
+  }
+  document.getElementById('btnKbModeCards').addEventListener('click', function() { setKbMode('cards'); });
+  document.getElementById('btnKbModeGraph').addEventListener('click', function() { setKbMode('graph'); });
 
   // Memory tabs
   document.querySelectorAll('#memDomainTabs [data-dom]').forEach(function(b) {
@@ -614,6 +657,26 @@ export const CONSOLE_CLIENT_JS = `
       loadOverview();
     }
 
+    var qstatus = t.getAttribute('data-qstatus');
+    if (qstatus) {
+      var qsParts = qstatus.split(':');
+      var qsr = await apiAction('quest_update', { slug: qsParts[0], status: qsParts[1] });
+      toast(qsr && qsr.ok ? ('Quest ' + qsParts[1]) : 'Quest update failed');
+      loadTwin();
+    }
+    var qprio = t.getAttribute('data-qprio');
+    if (qprio) {
+      var qpParts = qprio.split(':');
+      var qpr = await apiAction('quest_update', { slug: qpParts[0], priority: Number(qpParts[1]) });
+      toast(qpr && qpr.ok ? ('Priority set to P' + qpParts[1]) : 'Priority update failed');
+      loadTwin();
+    }
+    var qdel = t.getAttribute('data-qdel');
+    if (qdel) {
+      var qdr = await apiAction('quest_delete', { slug: qdel });
+      toast(qdr && qdr.ok ? 'Quest archived' : 'Archive failed');
+      loadTwin();
+    }
     var qrun = t.getAttribute('data-qrun');
     if (qrun) {
       toast('Running quest step…');

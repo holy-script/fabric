@@ -202,6 +202,12 @@ export function renderMissionControlHtml(): string {
             </div>
           </div>
           <div class="row">
+            <span id="twinNightModeBadge" class="chip peri">pending</span>
+            <button class="btn-sm btn-matcha" data-ns="approve">✅ Approve</button>
+            <button class="btn-sm" data-ns="swap">🔄 Swap</button>
+            <button class="btn-sm" data-ns="rest">🌙 Rest</button>
+            <button class="btn-sm" data-act="ooda_dry_run">🧭 Dry-Run OODA</button>
+            <button id="btnTwinToggleVoice" class="btn-sm">🎙️ Voice</button>
             <button class="btn-sm btn-butter" data-act="twin_trigger_night_shift_dry">Preview Night Shift</button>
             <button class="btn-sm btn-peri" data-act="twin_trigger_morning_dry">Preview Morning Report</button>
             <button class="btn-sm btn-matcha" data-act="dream_run">✨ Run Dream</button>
@@ -254,8 +260,8 @@ export function renderMissionControlHtml(): string {
             </div>
           </div>
           <div class="row">
-            <button id="btnKbModeCards" class="btn-sm btn-peri">Reels &amp; Cards</button>
-            <button id="btnKbModeGraph" class="btn-sm">Bi-Temporal Graph</button>
+            <button id="btnKbModeCards" class="btn-sm btn-peri" aria-pressed="true">Reels &amp; Cards</button>
+            <button id="btnKbModeGraph" class="btn-sm" aria-pressed="false">Bi-Temporal Graph</button>
           </div>
         </div>
 
@@ -264,6 +270,7 @@ export function renderMissionControlHtml(): string {
             <div class="row" style="margin-bottom:10px;">
               <input id="kbSearchInput" type="text" placeholder="Search reels, concepts, tags…" style="flex:1; min-width:200px;" />
               <button id="btnKbSearch" class="btn-peach btn-sm">Search</button>
+              <span id="kbResultCount" class="chip">—</span>
             </div>
             <div class="row" id="kbQuadrantFilters">
               <button class="chip active" data-quad="">All</button>

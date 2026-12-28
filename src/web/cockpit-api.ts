@@ -36,8 +36,21 @@ import { buildTradeFromCheckin } from "../bot/handlers/message.js";
 import { generateSpokenBriefingAudio } from "../services/tts.js";
 import { getQStashConfig, isQStashConfigured } from "../services/crons/qstash.js";
 
-export const UPSTREAM_TIMEOUT_MS = 2500;
+export const UPSTREAM_TIMEOUT_MS = 5000;
+export const DEFAULT_LOCAL_DB_TIMEOUT_MS = 8000;
 export const DEFAULT_PUBLIC_BASE_URL = "https://fabric-hq.vercel.app";
+const VAULT_TRACKER_FILE = path.resolve(process.cwd(), ".telegram_vault_tracker.json");
+
+function getVaultTelegramUrl(sourceUrl?: string): string | null {
+  if (!sourceUrl || !fs.existsSync(VAULT_TRACKER_FILE)) return null;
+  try {
+    const tracker = JSON.parse(fs.readFileSync(VAULT_TRACKER_FILE, "utf-8"));
+    const entry = tracker.archivedUrls?.[sourceUrl];
+    return entry?.telegramUrl || null;
+  } catch {
+    return null;
+  }
+}
 
 export const COCKPIT_ASSET_ALLOWLIST = new Set([
   "companion",
@@ -152,17 +165,23 @@ function resolveCloudConfig(options: CockpitApiOptions = {}): {
 async function withTimeout<T>(
   promise: Promise<T>,
   timeoutMs: number,
-  fallback: T
+  fallback: T,
+  onError?: (err: string) => void,
+  label = "operation"
 ): Promise<T> {
   let timer: ReturnType<typeof setTimeout> | undefined;
   try {
     return await Promise.race([
       promise,
       new Promise<T>((resolve) => {
-        timer = setTimeout(() => resolve(fallback), timeoutMs);
+        timer = setTimeout(() => {
+          onError?.(`${label} timed out after ${timeoutMs}ms`);
+          resolve(fallback);
+        }, timeoutMs);
       }),
     ]);
-  } catch {
+  } catch (err) {
+    onError?.(`${label}: ${err instanceof Error ? err.message : String(err)}`);
     return fallback;
   } finally {
     if (timer) clearTimeout(timer);
@@ -441,6 +460,7 @@ export async function getCockpitViewData(
 ): Promise<{ status: number; body: Record<string, unknown> }> {
   const { baseUrl, apiSecret, userId } = resolveCloudConfig(options);
   const timeoutMs = options.timeoutMs ?? UPSTREAM_TIMEOUT_MS;
+  const dbTimeoutMs = Math.max(options.timeoutMs ?? DEFAULT_LOCAL_DB_TIMEOUT_MS, DEFAULT_LOCAL_DB_TIMEOUT_MS);
   const fetcher = options.fetcher ?? globalThis.fetch;
   const skipFs = Boolean(options.skipFirestore) || process.env.FABRIC_SKIP_FIRESTORE === "1";
 
@@ -466,8 +486,8 @@ export async function getCockpitViewData(
         baseUrl ? fetchCloudJson(baseUrl, apiSecret, "/approvals?status=pending", { timeoutMs, fetcher }) : Promise.resolve({ ok: false, status: 0, data: null }),
         skipFs ? Promise.resolve(null) : withTimeout(getUserState(userId), timeoutMs, null),
         skipFs ? Promise.resolve(null) : withTimeout(getActiveSession(userId), timeoutMs, null),
-        skipFs ? Promise.resolve([]) : withTimeout(getRecentTrades(userId, 25), timeoutMs, []),
-        withTimeout(listCronJobs({ limit: 15 }), timeoutMs, []),
+        skipFs ? Promise.resolve([]) : withTimeout(getRecentTrades(userId, 25), dbTimeoutMs, []),
+        withTimeout(listCronJobs({ limit: 15 }, { skipFirestore: skipFs }), dbTimeoutMs, []),
         withTimeout(listSongs(), timeoutMs, []),
         withTimeout(listPlaylists(), timeoutMs, []),
         withTimeout(getRecentPlayback(5), timeoutMs, []),
@@ -611,18 +631,23 @@ export async function getCockpitViewData(
       const limit = Math.max(1, Math.min(100, Number(params.limit || "24")));
       const offset = Math.max(0, Number(params.offset || "0"));
       const includeSuperseded = params.includeSuperseded !== "false";
+      const errors: string[] = [];
 
       const [searchRes, fullGraph, exploreRes] = await Promise.all([
-        withTimeout(searchGraph(q || "focus flow systems", 120), timeoutMs, {
-          nodes: [],
-          edges: [],
-        } as any),
-        withTimeout(getOrLoadGraph(), timeoutMs, {
-          nodes: [],
-          edges: [],
-          clusters: [],
-          metadata: {},
-        } as any),
+        withTimeout(
+          searchGraph(q || "focus flow systems", 120, { includeRecentOverlay: !skipFs }),
+          dbTimeoutMs,
+          { nodes: [], edges: [] } as any,
+          (e) => errors.push(e),
+          "searchGraph"
+        ),
+        withTimeout(
+          getOrLoadGraph(),
+          dbTimeoutMs,
+          { nodes: [], edges: [], clusters: [], metadata: {} } as any,
+          (e) => errors.push(e),
+          "getOrLoadGraph"
+        ),
         baseUrl
           ? fetchCloudJson(
               baseUrl,
@@ -630,23 +655,34 @@ export async function getCockpitViewData(
               `/graph/explore?q=${encodeURIComponent(q)}&includeSuperseded=${includeSuperseded}&limit=60`,
               { timeoutMs, fetcher }
             )
-          : Promise.resolve({ ok: false, status: 0, data: null }),
+          : Promise.resolve({ ok: false, status: 0, data: null, error: undefined as string | undefined }),
       ]);
 
-      let items: Array<Record<string, any>> = (q ? searchRes.nodes : fullGraph.nodes || []).map((n: any) => ({
-        id: n.id,
-        title: n.label || n.title || n.id,
-        type: n.type || "concept",
-        description: n.description || "",
-        quadrant: String(n.properties?.quadrant || ""),
-        category: String(n.properties?.category || n.type || ""),
-        tags: Array.isArray(n.properties?.tags) ? n.properties.tags : [],
-        takeaway: String(n.properties?.actionableTakeaway || ""),
-        sourceUrl: String(n.properties?.sourceUrl || ""),
-        notionUrl: String(n.properties?.notionUrl || ""),
-        telegramUrl: String(n.properties?.telegramUrl || n.properties?.streamUrl || ""),
-        author: String(n.properties?.author || ""),
-      }));
+      if (baseUrl && !exploreRes.ok) {
+        errors.push(`cloud_graph: ${exploreRes.error ?? "unavailable"}`);
+      }
+
+      const sourceNodes = q ? searchRes.nodes || [] : fullGraph.nodes || [];
+      let items: Array<Record<string, any>> = sourceNodes.map((n: any) => {
+        const sourceUrl = String(n.properties?.sourceUrl || "");
+        const tgUrl =
+          getVaultTelegramUrl(sourceUrl) ||
+          String(n.properties?.telegramStreamUrl || n.properties?.telegramUrl || n.properties?.streamUrl || "");
+        return {
+          id: n.id,
+          title: n.label || n.title || n.id,
+          type: n.type || "concept",
+          description: n.description || "",
+          quadrant: String(n.properties?.quadrant || ""),
+          category: String(n.properties?.category || n.type || ""),
+          tags: Array.isArray(n.properties?.tags) ? n.properties.tags : [],
+          takeaway: String(n.properties?.actionableTakeaway || ""),
+          sourceUrl,
+          notionUrl: String(n.properties?.notionUrl || ""),
+          telegramUrl: tgUrl,
+          author: String(n.properties?.author || ""),
+        };
+      });
 
       if (quadrant) {
         items = items.filter((it) => it.quadrant.toLowerCase() === quadrant);
@@ -674,23 +710,34 @@ export async function getCockpitViewData(
           total,
           offset,
           limit,
+          source: q ? "searchGraph" : "fullGraph",
           items: paged,
           clusters: (fullGraph.clusters || []).slice(0, 24),
           biTemporalGraph: exploreRes.ok
             ? exploreRes.data
             : { nodes: [], edges: [] },
+          errors,
         },
       };
     }
 
     case "memory": {
       const domain = (params.domain ?? "").trim() || undefined;
+      const errors: string[] = [];
       const [records, betLog] = await Promise.all([
-        withTimeout(readMemoryRecords({ domain, limit: 100 }), timeoutMs, []),
         withTimeout(
-          readMemoryRecords({ domain: "ops", key: "daily_bet_log_active", limit: 1 }),
-          timeoutMs,
-          []
+          readMemoryRecords({ domain, limit: 100 }, { skipFirestore: skipFs }),
+          dbTimeoutMs,
+          [],
+          (e) => errors.push(e),
+          "readMemoryRecords"
+        ),
+        withTimeout(
+          readMemoryRecords({ domain: "ops", key: "daily_bet_log_active", limit: 1 }, { skipFirestore: skipFs }),
+          dbTimeoutMs,
+          [],
+          (e) => errors.push(e),
+          "dailyBetLog"
         ),
       ]);
 
@@ -710,21 +757,33 @@ export async function getCockpitViewData(
           records,
           studyDecks,
           dailyBetLog: betLog[0] ?? null,
+          errors,
         },
       };
     }
 
     case "ops": {
+      const errors: string[] = [];
+      let cronLoadError: string | null = null;
       const [crons, logsRes, igSession, igPause, songs, playlists, recentPlayback, calendar] =
         await Promise.all([
-          withTimeout(listCronJobs({ limit: 50 }), timeoutMs, []),
+          withTimeout(
+            listCronJobs({ limit: 50 }, { skipFirestore: skipFs }),
+            dbTimeoutMs,
+            [],
+            (e) => {
+              cronLoadError = e;
+              errors.push(e);
+            },
+            "listCronJobs"
+          ),
           baseUrl ? fetchCloudJson(baseUrl, apiSecret, "/logs/recent?limit=30", { timeoutMs, fetcher }) : Promise.resolve({ ok: false, status: 0, data: null }),
-          skipFs ? Promise.resolve(null) : withTimeout(getStoredInstagramSession(), timeoutMs, null),
-          skipFs ? Promise.resolve({ paused: false, pausedUntil: null, pausedReason: null }) : withTimeout(getInstagramPauseStatus(), timeoutMs, { paused: false, pausedUntil: null, pausedReason: null }),
-          withTimeout(listSongs(), timeoutMs, []),
-          withTimeout(listPlaylists(), timeoutMs, []),
-          withTimeout(getRecentPlayback(10), timeoutMs, []),
-          withTimeout(readCalendarSensor({ fetcher }), timeoutMs, { available: false, payload: [] } as any),
+          skipFs ? Promise.resolve(null) : withTimeout(getStoredInstagramSession(), dbTimeoutMs, null, (e) => errors.push(e), "igSession"),
+          skipFs ? Promise.resolve({ paused: false, pausedUntil: null, pausedReason: null }) : withTimeout(getInstagramPauseStatus(), dbTimeoutMs, { paused: false, pausedUntil: null, pausedReason: null }, (e) => errors.push(e), "igPause"),
+          withTimeout(listSongs(), dbTimeoutMs, [], (e) => errors.push(e), "listSongs"),
+          withTimeout(listPlaylists(), dbTimeoutMs, [], (e) => errors.push(e), "listPlaylists"),
+          withTimeout(getRecentPlayback(10), dbTimeoutMs, [], (e) => errors.push(e), "getRecentPlayback"),
+          withTimeout(readCalendarSensor({ fetcher }), timeoutMs, { available: false, payload: [] } as any, (e) => errors.push(e), "calendar"),
         ]);
 
       const igSafety = validateInstagramCookieSafety(igSession);
@@ -737,8 +796,11 @@ export async function getCockpitViewData(
           ok: true,
           view: "ops",
           crons,
+          cronLoadError,
+          qstashConfigured: isQStashConfigured(),
           qstashCallbackUrl,
           qstashDomainWarning,
+          errors,
           logs: (logsRes.data as any)?.logs ?? [],
           sensors: (logsRes.data as any)?.sensors ?? [],
           lastOodaAt: (logsRes.data as any)?.lastOodaAt ?? null,
@@ -971,12 +1033,34 @@ export async function executeCockpitAction(
       };
     }
 
-    case "quest_status": {
+    case "quest_status":
+    case "quest_update": {
+      const missing = requireCloud();
+      if (missing) return missing;
+      const body: Record<string, unknown> = { slug: payload.slug };
+      if (payload.status !== undefined) body.status = payload.status;
+      if (payload.priority !== undefined) body.priority = Number(payload.priority);
+      if (payload.title !== undefined) body.title = payload.title;
+      if (payload.kind !== undefined) body.kind = payload.kind;
+      if (payload.goal !== undefined) body.goal = payload.goal;
+      const res = await fetchCloudJson(baseUrl, apiSecret, "/quests", {
+        method: "POST",
+        body,
+        timeoutMs,
+        fetcher,
+      });
+      return {
+        status: res.ok ? 200 : res.status || 502,
+        body: (res.data as Record<string, unknown>) ?? { ok: false, error: res.error },
+      };
+    }
+
+    case "quest_delete": {
       const missing = requireCloud();
       if (missing) return missing;
       const res = await fetchCloudJson(baseUrl, apiSecret, "/quests", {
         method: "POST",
-        body: { slug: payload.slug, status: payload.status },
+        body: { slug: payload.slug, status: "paused" },
         timeoutMs,
         fetcher,
       });
@@ -1217,15 +1301,18 @@ export async function executeCockpitAction(
       if (!content) {
         return { status: 400, body: { ok: false, error: "Field 'content' is required" } };
       }
-      const res = await writeMemoryRecord({
-        domain,
-        key,
-        title,
-        content,
-        type: String(payload.type || "fact"),
-        sync_to_notion: Boolean(payload.syncToNotion ?? payload.sync_to_notion),
-        source_urls: Array.isArray(payload.sourceUrls) ? (payload.sourceUrls as string[]) : undefined,
-      });
+      const res = await writeMemoryRecord(
+        {
+          domain,
+          key,
+          title,
+          content,
+          type: String(payload.type || "fact"),
+          sync_to_notion: Boolean(payload.syncToNotion ?? payload.sync_to_notion),
+          source_urls: Array.isArray(payload.sourceUrls) ? (payload.sourceUrls as string[]) : undefined,
+        },
+        { skipFirestore: Boolean(options.skipFirestore) || process.env.FABRIC_SKIP_FIRESTORE === "1" }
+      );
       return { status: 200, body: { ok: true, ...res } };
     }
 
@@ -1235,7 +1322,10 @@ export async function executeCockpitAction(
       if (!domain || !key) {
         return { status: 400, body: { ok: false, error: "Fields 'domain' and 'key' are required" } };
       }
-      const deleted = await deleteMemoryRecord({ domain, key });
+      const deleted = await deleteMemoryRecord(
+        { domain, key },
+        { skipFirestore: Boolean(options.skipFirestore) || process.env.FABRIC_SKIP_FIRESTORE === "1" }
+      );
       return { status: 200, body: { ok: true, deleted } };
     }
 

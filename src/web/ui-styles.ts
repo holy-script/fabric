@@ -3,7 +3,7 @@
  *
  * Dual themes:
  * - Dark Default: "Lo-Fi Vinyl Twilight" (#14151F / #1C1E2C / #25283A)
- * - Light Toggle: "Sunlit Sunday Paper" (#FAF7F0 / #FFFFFF / #F2EDE3)
+ * - Light Toggle: "Soft Warm Oatmeal" (#E9E4DA / #F3EFE6 / #E1DACD)
  * Typography: Bricolage Grotesque · Plus Jakarta Sans · Fira Code
  */
 
@@ -19,7 +19,7 @@ export const SUNDAY_STUDIO_CSS = `
     --butter: #F6DC8C;
     --danger: #FF7B89;
     --text: #F3F0EA;
-    --muted: #A3A7BF;
+    --muted: #A9ADC6;
     --shadow: 0 12px 32px rgba(8, 9, 16, 0.42);
     --shadow-sm: 0 4px 12px rgba(8, 9, 16, 0.25);
     --spring: cubic-bezier(0.34, 1.56, 0.64, 1);
@@ -32,19 +32,19 @@ export const SUNDAY_STUDIO_CSS = `
   }
 
   [data-theme="light"] {
-    --bg: #FAF7F0;
-    --surface: #FFFFFF;
-    --surface-2: #F2EDE3;
-    --border: #E3DDD1;
-    --peach: #E07A5F;
-    --matcha: #4C9A6E;
-    --peri: #5B6EE1;
-    --butter: #D99B26;
-    --danger: #C94A5A;
-    --text: #222436;
-    --muted: #676B84;
-    --shadow: 2px 3px 0 rgba(34, 36, 54, 0.07);
-    --shadow-sm: 1px 2px 0 rgba(34, 36, 54, 0.06);
+    --bg: #E9E4DA;
+    --surface: #F3EFE6;
+    --surface-2: #E1DACD;
+    --border: #C5BCAE;
+    --peach: #A84428;
+    --matcha: #276942;
+    --peri: #3547A8;
+    --butter: #8A5A00;
+    --danger: #A62639;
+    --text: #1E202E;
+    --muted: #4A4E64;
+    --shadow: 2px 3px 0 rgba(30, 32, 46, 0.08);
+    --shadow-sm: 1px 2px 0 rgba(30, 32, 46, 0.06);
   }
 
   * { box-sizing: border-box; }
@@ -105,6 +105,11 @@ export const SUNDAY_STUDIO_CSS = `
   .btn-peri { background: var(--peri); color: #14151F; border-color: transparent; }
   .btn-butter { background: var(--butter); color: #14151F; border-color: transparent; }
   .btn-danger { background: rgba(255, 123, 137, 0.16); color: var(--danger); border-color: rgba(255, 123, 137, 0.35); }
+  [data-theme="light"] .btn-peach { color: #FAF7F0; }
+  [data-theme="light"] .btn-matcha { color: #FAF7F0; }
+  [data-theme="light"] .btn-peri { color: #FAF7F0; }
+  [data-theme="light"] .btn-butter { color: #FAF7F0; }
+  [data-theme="light"] .btn-danger { background: rgba(166, 38, 57, 0.10); color: var(--danger); border-color: rgba(166, 38, 57, 0.35); }
   .btn-ghost { background: transparent; border-color: transparent; color: var(--muted); }
   .btn-ghost:hover { background: var(--surface-2); color: var(--text); border-color: transparent; }
   .btn-sm { padding: 5px 10px; font-size: 12px; border-radius: 10px; }
@@ -285,8 +290,8 @@ export const SUNDAY_STUDIO_CSS = `
     opacity: 0.42;
     pointer-events: none;
   }
-  [data-theme="light"] .hero-banner img.bg-art { opacity: 0.25; }
-  [data-theme="light"] .hero-banner { background: linear-gradient(135deg, #FFF5EB 0%, #F2EDE3 60%, #ECEFFE 100%); }
+  [data-theme="light"] .hero-banner img.bg-art { opacity: 0.22; }
+  [data-theme="light"] .hero-banner { background: linear-gradient(135deg, #ECE5D8 0%, #E1DACD 60%, #DFE4F0 100%); }
   .hero-overlay {
     position: absolute;
     inset: 0;
@@ -294,7 +299,7 @@ export const SUNDAY_STUDIO_CSS = `
     pointer-events: none;
   }
   [data-theme="light"] .hero-overlay {
-    background: linear-gradient(180deg, rgba(250,247,240,0.2) 0%, rgba(250,247,240,0.92) 100%);
+    background: linear-gradient(180deg, rgba(233,228,218,0.18) 0%, rgba(233,228,218,0.92) 100%);
   }
   .hero-content {
     position: relative;
@@ -329,6 +334,7 @@ export const SUNDAY_STUDIO_CSS = `
   .chip.peri { color: var(--peri); border-color: rgba(155,177,255,0.4); }
   .chip.butter { color: var(--butter); border-color: rgba(246,220,140,0.4); }
   .chip.active { background: var(--peri); color: #14151F; border-color: transparent; cursor: pointer; }
+  [data-theme="light"] .chip.active { background: var(--peri); color: #FAF7F0; border-color: transparent; }
 
   .meter {
     height: 8px;

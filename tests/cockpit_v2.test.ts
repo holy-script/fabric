@@ -61,7 +61,7 @@ describe("Phase 4 — Fabric HQ 6-Workspace Console & Cozy Assets", () => {
       expect(res.statusCode).toBe(200);
       expect(html).toContain("Bricolage Grotesque");
       expect(html).toContain("#14151F");
-      expect(html).toContain("#FAF7F0");
+      expect(html).toContain("#E9E4DA");
       expect(html).toContain('id="ws-overview"');
       expect(html).toContain('id="ws-twin"');
       expect(html).toContain('id="ws-knowledge"');
