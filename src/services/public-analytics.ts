@@ -356,17 +356,18 @@ export function validateAnalyticsEvent(
 
   const obj = raw as Record<string, unknown>;
   const rawType = typeof obj.type === "string" ? obj.type.trim() : "";
-  if (!ALLOWED_EVENT_TYPES.includes(rawType as PortfolioEventType)) {
+  const normalizedType = rawType === "intent" ? "intent_click" : rawType;
+  if (!ALLOWED_EVENT_TYPES.includes(normalizedType as PortfolioEventType)) {
     return {
       ok: false,
       error: `Event type must be one of: ${ALLOWED_EVENT_TYPES.join(", ")}.`,
     };
   }
-  const type = rawType as PortfolioEventType;
+  const type = normalizedType as PortfolioEventType;
 
   let depth: AllowedScrollDepth | null = null;
   if (type === "scroll_depth") {
-    const n = Number(obj.depth);
+    const n = Number(obj.depth ?? obj.scrollDepth);
     if (!ALLOWED_SCROLL_DEPTHS.includes(n as AllowedScrollDepth)) {
       return {
         ok: false,
@@ -405,9 +406,9 @@ export function validateAnalyticsEvent(
     ok: true,
     event: {
       type,
-      path: sanitizePath(obj.path),
-      referrer: sanitizeReferrerHostname(obj.referrer),
-      ref: sanitizeMapKey(obj.ref, 48, false),
+      path: sanitizePath(obj.path ?? obj.route),
+      referrer: sanitizeReferrerHostname(obj.referrer ?? obj.referrerHost),
+      ref: sanitizeMapKey(obj.ref ?? obj.refTag, 48, false),
       utmSource,
       utmMedium,
       utmCampaign,

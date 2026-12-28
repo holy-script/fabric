@@ -11,6 +11,14 @@ import { CONSOLE_CLIENT_JS, SIGNIN_CLIENT_JS } from "./ui-script.js";
 
 const ASSET_VER = "jade4";
 
+function getPostHogAppUrl(): string {
+  const raw = (process.env.POSTHOG_APP_URL || "").trim();
+  if (raw.startsWith("https://")) {
+    return raw.replace(/"/g, "&quot;");
+  }
+  return "https://eu.posthog.com";
+}
+
 const FAVICON_SVG = `<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'><rect width='64' height='64' rx='10' fill='%230B1210'/><rect x='5' y='5' width='54' height='54' rx='6' fill='none' stroke='%23EBC86E' stroke-width='2.2'/><path d='M20 18h24v7H28v6h13v7H28v10h-8V18z' fill='%23F4F1E8'/><rect x='40' y='40' width='12' height='12' rx='2' fill='%235CE0B2'/></svg>`;
 
 const CORNER_SVG = (cls: string) =>
@@ -361,6 +369,32 @@ export function renderMissionControlHtml(): string {
           <div id="portfolioTelemetryBody" class="stack" style="gap:10px;">
             <div style="color:var(--muted);">Loading portfolio telemetry…</div>
           </div>
+          <details style="margin-top:12px; border-top:1px solid var(--border, rgba(22,104,78,0.14)); padding-top:10px;">
+            <summary style="cursor:pointer; font-size:12px; font-weight:600; color:var(--muted); user-select:none;">What&apos;s Tracked &amp; Where to View</summary>
+            <div class="grid-2" style="gap:8px; margin-top:10px; font-size:12px; line-height:1.5;">
+              <div class="list-item">
+                <div class="between" style="margin-bottom:4px;">
+                  <strong>Layer 1 — Fabric (Live Here)</strong>
+                  <span class="chip matcha">Firestore Rollups</span>
+                </div>
+                <div style="color:var(--muted);">
+                  <div><strong>Events:</strong> <code>page_view</code> (route, geo, referrer, <code>?ref=</code>, UTM, theme, readerLens, viewport), <code>section_dwell</code> (active visible reading time), <code>scroll_depth</code> (25/50/75/100%).</div>
+                  <div style="margin-top:4px;"><strong>10 Intent Clicks:</strong> <code>resume_download</code>, <code>contact_live_open</code>, <code>contact_live_submit</code>, <code>email_copy</code>, <code>case_study_open</code>, <code>reader_lens_switch</code>, <code>lab_demo_interact</code>, <code>external_github</code>, <code>external_linkedin</code>, <code>external_devpost</code>.</div>
+                  <div style="margin-top:4px;"><strong>Telegram Lead Radar:</strong> Alerts on <code>?ref=</code> landing, <code>resume_download</code>, or &ge;3 intent clicks (30m cooldown; quiet hours 23:00–08:00 IST) + contact form <code>sessionContext</code>.</div>
+                </div>
+              </div>
+              <div class="list-item">
+                <div class="between" style="margin-bottom:4px;">
+                  <strong>Layer 2 — PostHog EU (Optional)</strong>
+                  <a href="${getPostHogAppUrl()}" target="_blank" rel="noopener noreferrer" class="chip peri" style="text-decoration:none;">Open PostHog EU ↗</a>
+                </div>
+                <div style="color:var(--muted);">
+                  <div>In-app Heatmaps / Clickmaps / Scrollmaps (3 free pages), Autocapture (dead/rage clicks), Web Analytics, Web Vitals &amp; conversion funnels.</div>
+                  <div style="margin-top:4px;">Optional desktop Session Replay enabled via <code>NEXT_PUBLIC_POSTHOG_REPLAY=1</code>.</div>
+                </div>
+              </div>
+            </div>
+          </details>
         </div>
       </section>
 

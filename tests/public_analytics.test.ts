@@ -269,6 +269,62 @@ describe("public-analytics: payload validation & size cap", () => {
       expect(pv.event.ref).toBe("resume-pdf");
     }
   });
+
+  it("accepts holyscript/lib/analytics.ts payload aliases across all 4 event types", () => {
+    const pv = validateAnalyticsEvent({
+      type: "page_view",
+      route: "/work/qagent",
+      referrerHost: "www.linkedin.com",
+      refTag: "resume-pdf",
+      readerLens: "recruiter",
+      theme: "light",
+      viewport: "1280x800",
+    });
+    expect(pv.ok).toBe(true);
+    if (pv.ok) {
+      expect(pv.event.type).toBe("page_view");
+      expect(pv.event.path).toBe("/work/qagent");
+      expect(pv.event.referrer).toBe("linkedin_com");
+      expect(pv.event.ref).toBe("resume-pdf");
+      expect(pv.event.readerLens).toBe("recruiter");
+    }
+
+    const dwell = validateAnalyticsEvent({
+      type: "section_dwell",
+      route: "/work/qagent",
+      dwellSeconds: 42,
+    });
+    expect(dwell.ok).toBe(true);
+    if (dwell.ok) {
+      expect(dwell.event.path).toBe("/work/qagent");
+      expect(dwell.event.dwellSeconds).toBe(42);
+    }
+
+    const scroll = validateAnalyticsEvent({
+      type: "scroll_depth",
+      route: "/work/qagent",
+      scrollDepth: 75,
+    });
+    expect(scroll.ok).toBe(true);
+    if (scroll.ok) {
+      expect(scroll.event.path).toBe("/work/qagent");
+      expect(scroll.event.depth).toBe(75);
+    }
+
+    const intent = validateAnalyticsEvent({
+      type: "intent",
+      route: "/resume",
+      action: "resume_download",
+      refTag: "outreach-email",
+    });
+    expect(intent.ok).toBe(true);
+    if (intent.ok) {
+      expect(intent.event.type).toBe("intent_click");
+      expect(intent.event.path).toBe("/resume");
+      expect(intent.event.action).toBe("resume_download");
+      expect(intent.event.ref).toBe("outreach-email");
+    }
+  });
 });
 
 describe("public-analytics: bot filtering & privacy", () => {
