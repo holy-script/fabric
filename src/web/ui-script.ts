@@ -8,12 +8,12 @@ export const SIGNIN_CLIENT_JS = `
     navigator.serviceWorker.register('/sw.js').catch(function() {});
   }
   var root = document.documentElement;
-  var savedTheme = localStorage.getItem('fabric_hq_theme') || 'dark';
+  var savedTheme = localStorage.getItem('fabric_hq_theme') || 'light';
   root.setAttribute('data-theme', savedTheme);
   var tBtn = document.getElementById('btnThemeToggle');
   function syncThemeBtn() {
     if (!tBtn) return;
-    tBtn.textContent = root.getAttribute('data-theme') === 'light' ? '🌙 Midnight Lacquer' : '☀️ Porcelain Light';
+    tBtn.textContent = root.getAttribute('data-theme') === 'light' ? 'Midnight Lacquer' : 'Porcelain Light';
   }
   syncThemeBtn();
   if (tBtn) tBtn.addEventListener('click', function() {
@@ -123,7 +123,7 @@ export const CONSOLE_CLIENT_JS = `
     navigator.serviceWorker.register('/sw.js').catch(function() {});
   }
   var root = document.documentElement;
-  var savedTheme = localStorage.getItem('fabric_hq_theme') || 'dark';
+  var savedTheme = localStorage.getItem('fabric_hq_theme') || 'light';
   root.setAttribute('data-theme', savedTheme);
 
   // PWA Install Prompt
@@ -203,7 +203,7 @@ export const CONSOLE_CLIENT_JS = `
   var tBtn = document.getElementById('btnThemeToggle');
   function syncThemeBtn() {
     if (!tBtn) return;
-    tBtn.textContent = root.getAttribute('data-theme') === 'light' ? '🌙 Dark' : '☀️ Light';
+    tBtn.textContent = root.getAttribute('data-theme') === 'light' ? 'Midnight' : 'Porcelain';
   }
   syncThemeBtn();
   if (tBtn) tBtn.addEventListener('click', function() {
@@ -296,11 +296,12 @@ export const CONSOLE_CLIENT_JS = `
 
     var streamEl = document.getElementById('activityStream');
     if (!d.stream || !d.stream.length) {
-      streamEl.innerHTML = '<div style="color:var(--muted);">Quiet studio right now. Log a quick bet above!</div>';
+      streamEl.innerHTML = '<div style="color:var(--muted);">Quiet studio right now. Log a quick bet above.</div>';
     } else {
       streamEl.innerHTML = d.stream.slice(0, 12).map(function(s) {
-        var icon = s.kind === 'trade' ? '⚡' : s.kind === 'cloud' ? '🧠' : s.kind === 'cron' ? '⏰' : '🎵';
-        return '<div class="list-item"><div class="between"><strong>' + icon + ' ' + esc(s.title) + '</strong><span class="chip">' + esc(relTime(s.at)) + '</span></div><div style="font-size:12.5px;color:var(--muted);">' + esc(s.detail) + '</div></div>';
+        var tag = s.kind === 'trade' ? 'TRADE' : s.kind === 'cloud' ? 'TWIN' : s.kind === 'cron' ? 'CRON' : 'SONIC';
+        var cls = s.kind === 'trade' ? 'peach' : s.kind === 'cloud' ? 'peri' : s.kind === 'cron' ? 'butter' : 'matcha';
+        return '<div class="list-item"><div class="between"><span class="row" style="gap:8px;"><span class="chip ' + cls + '">' + tag + '</span><strong>' + esc(s.title) + '</strong></span><span class="chip">' + esc(relTime(s.at)) + '</span></div><div style="font-size:12.5px;color:var(--muted);">' + esc(s.detail) + '</div></div>';
       }).join('');
     }
 
@@ -308,10 +309,10 @@ export const CONSOLE_CLIENT_JS = `
     var mcEl = document.getElementById('overviewMusicCal');
     var lines = [];
     (d.sonicMind.recentTracks || []).slice(0, 4).forEach(function(tr) {
-      lines.push('<div class="list-item"><strong>🎵 ' + esc(tr.title) + '</strong><span style="font-size:12px;color:var(--muted);">' + esc(tr.artist || 'FabricPipe') + '</span></div>');
+      lines.push('<div class="list-item"><div class="between"><strong>' + esc(tr.title) + '</strong><span class="chip matcha">TRACK</span></div><span style="font-size:12px;color:var(--muted);">' + esc(tr.artist || 'FabricPipe') + '</span></div>');
     });
     (d.calendar.events || []).slice(0, 3).forEach(function(ev) {
-      lines.push('<div class="list-item"><strong>📅 ' + esc(ev.title) + '</strong><span style="font-size:12px;color:var(--muted);">' + esc(ev.startTime || '') + '</span></div>');
+      lines.push('<div class="list-item"><div class="between"><strong>' + esc(ev.title) + '</strong><span class="chip peri">EVENT</span></div><span style="font-size:12px;color:var(--muted);">' + esc(ev.startTime || '') + '</span></div>');
     });
     mcEl.innerHTML = lines.length ? lines.join('') : '<div style="color:var(--muted);">No recent tracks or calendar blocks.</div>';
   }
@@ -337,12 +338,12 @@ export const CONSOLE_CLIENT_JS = `
         '<div class="between"><strong>' + esc(q.title) + '</strong><span class="chip peri">P' + esc(q.priority) + ' · ' + esc(q.status) + '</span></div>' +
         '<div style="font-size:12.5px;color:var(--muted);">' + esc((q.last_summary || q.goal || '').slice(0, 140)) + '</div>' +
         '<div class="row">' +
-          '<button class="btn-sm btn-matcha" data-qrun="' + esc(q.id) + '">▶ Run</button>' +
-          '<button class="btn-sm" data-qstatus="' + esc(q.slug) + ':' + nextStatus + '">' + (isPaused ? '▶ Resume' : '⏸ Pause') + '</button>' +
-          '<button class="btn-sm" data-qprio="' + esc(q.slug) + ':' + nextPrio + '" title="Bump priority">⬆ P+</button>' +
-          '<button class="btn-sm" data-qart="' + esc(q.slug) + '">📄 Artifact</button>' +
-          '<button class="btn-sm" data-qfb="deeper:' + esc(q.slug) + '">🔍 Deeper</button>' +
-          '<button class="btn-sm" data-qfb="pivot:' + esc(q.slug) + '">↪️ Pivot</button>' +
+          '<button class="btn-sm btn-matcha" data-qrun="' + esc(q.id) + '">Run</button>' +
+          '<button class="btn-sm" data-qstatus="' + esc(q.slug) + ':' + nextStatus + '">' + (isPaused ? 'Resume' : 'Pause') + '</button>' +
+          '<button class="btn-sm" data-qprio="' + esc(q.slug) + ':' + nextPrio + '" title="Bump priority">P+</button>' +
+          '<button class="btn-sm" data-qart="' + esc(q.slug) + '">Artifact</button>' +
+          '<button class="btn-sm" data-qfb="deeper:' + esc(q.slug) + '">Deeper</button>' +
+          '<button class="btn-sm" data-qfb="pivot:' + esc(q.slug) + '">Pivot</button>' +
           '<button class="btn-sm btn-danger" data-qdel="' + esc(q.slug) + '">Archive</button>' +
         '</div></div>';
     }).join('') : '<div style="color:var(--muted);">No quests queued.</div>';
@@ -401,9 +402,9 @@ export const CONSOLE_CLIENT_JS = `
       if (it.telegramUrl) badges += '<span class="chip matcha">Video</span>';
       if (it.sourceUrl) badges += '<span class="chip">IG</span>';
       return '<div class="kb-card" data-kbidx="' + idx + '">' +
-        '<div class="between" style="margin-bottom:6px;"><span class="chip peach">' + esc(it.quadrant || it.type || 'concept') + '</span><span class="row" style="gap:4px;">' + badges + '</span></div>' +
-        '<div style="font-weight:700;margin-bottom:4px;">' + esc(it.title) + '</div>' +
-        '<div style="font-size:12.5px;color:var(--muted);">' + esc((it.takeaway || it.description || '').slice(0, 120)) + '</div>' +
+        '<div class="between" style="margin-bottom:4px;"><span class="chip peach">' + esc(it.quadrant || it.type || 'concept') + '</span><span class="row" style="gap:4px;">' + badges + '</span></div>' +
+        '<div class="kb-card-title">' + esc(it.title) + '</div>' +
+        '<div style="font-size:12.5px;color:var(--muted);line-height:1.55;">' + esc((it.takeaway || it.description || '').slice(0, 140)) + '</div>' +
       '</div>';
     }).join('') : '<div style="color:var(--muted);">No matching vault items.</div>');
 
@@ -432,11 +433,11 @@ export const CONSOLE_CLIENT_JS = `
     grid.innerHTML = recs.length ? recs.map(function(r, idx) {
       return '<div class="list-item"><div class="between"><strong>' + esc(r.title || r.key) + '</strong><span class="chip butter">' + esc(r.domain) + '</span></div>' +
         '<div style="font-size:12px;color:var(--muted);white-space:pre-wrap;">' + esc((r.content || '').slice(0, 180)) + '</div>' +
-        '<div class="row"><button class="btn-sm" data-memedit="' + idx + '">✏️ Edit</button><button class="btn-sm btn-danger" data-memdel="' + esc(r.domain + '|' + r.key) + '">Delete</button></div></div>';
+        '<div class="row"><button class="btn-sm" data-memedit="' + idx + '">Edit</button><button class="btn-sm btn-danger" data-memdel="' + esc(r.domain + '|' + r.key) + '">Delete</button></div></div>';
     }).join('') : '<div style="color:var(--muted);">No memory records in this domain.</div>';
 
     document.getElementById('studyDecksRow').innerHTML = (d.studyDecks || []).map(function(sd) {
-      return '<span class="chip peri">🎓 ' + esc(sd.title) + '</span>';
+      return '<span class="chip peri">' + esc(sd.title) + '</span>';
     }).join('');
   }
 
@@ -463,11 +464,11 @@ export const CONSOLE_CLIENT_JS = `
     }).join('') || '<div style="color:var(--muted);">No sensor readings yet.</div>';
 
     document.getElementById('opsSonicList').innerHTML = (d.sonicMind.recentTracks || []).slice(0, 6).map(function(t) {
-      return '<div class="card-soft"><strong>🎵 ' + esc(t.title) + '</strong> <span style="color:var(--muted);font-size:12px;">' + esc(t.artist || '') + '</span></div>';
+      return '<div class="card-soft"><strong>' + esc(t.title) + '</strong> <span style="color:var(--muted);font-size:12px;">' + esc(t.artist || '') + '</span></div>';
     }).join('') || '<div style="color:var(--muted);">No recent FabricPipe tracks.</div>';
 
     document.getElementById('opsCalendarList').innerHTML = (d.calendar.events || []).slice(0, 6).map(function(e) {
-      return '<div class="card-soft"><strong>📅 ' + esc(e.title) + '</strong> <span style="color:var(--muted);font-size:12px;">' + esc(e.startTime || '') + '</span></div>';
+      return '<div class="card-soft"><strong>' + esc(e.title) + '</strong> <span style="color:var(--muted);font-size:12px;">' + esc(e.startTime || '') + '</span></div>';
     }).join('') || '<div style="color:var(--muted);">No upcoming calendar events.</div>';
   }
 

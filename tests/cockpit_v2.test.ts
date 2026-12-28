@@ -59,9 +59,10 @@ describe("Phase 4 — Fabric HQ 6-Workspace Console & Cozy Assets", () => {
       );
       const html = String(res.getBody());
       expect(res.statusCode).toBe(200);
-      expect(html).toContain("Bricolage Grotesque");
-      expect(html).toContain("#11151E");
-      expect(html).toContain("#EAE7DF");
+      expect(html).toContain("Instrument Serif");
+      expect(html).toContain("Space Grotesk");
+      expect(html).toContain("#0E131D");
+      expect(html).toContain("#EBE7DF");
       expect(html).toContain('id="ws-overview"');
       expect(html).toContain('id="ws-twin"');
       expect(html).toContain('id="ws-knowledge"');
@@ -163,8 +164,8 @@ describe("Phase 4 — Fabric HQ 6-Workspace Console & Cozy Assets", () => {
     for (const html of [signInHtml, consoleHtml]) {
       expect(html).toContain('<link rel="icon" type="image/svg+xml" href="data:image/svg+xml,');
       expect(html).toContain('<link rel="apple-touch-icon" href="/icon-192.png"');
-      expect(html).toContain("%2311151E");
-      expect(html).toContain("%23A6342A");
+      expect(html).toContain("%23EBE7DF");
+      expect(html).toContain("%23A33127");
     }
     expect(signInHtml).toContain("d.telegramSent === false");
   });

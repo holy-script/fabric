@@ -57,6 +57,7 @@ export const COCKPIT_ASSET_ALLOWLIST = new Set([
   "lounge-banner",
   "vault-emblem",
   "nightshift-moon",
+  "memory-banner",
   "icon-192",
   "icon-512",
 ]);
@@ -70,8 +71,8 @@ export function buildWebAppManifest(): string {
       start_url: "/dashboard",
       scope: "/",
       display: "standalone",
-      background_color: "#11151E",
-      theme_color: "#1F4E8C",
+      background_color: "#EBE7DF",
+      theme_color: "#1B467C",
       orientation: "portrait-primary",
       icons: [
         {
@@ -104,16 +105,17 @@ export function buildWebAppManifest(): string {
 
 export function buildServiceWorkerScript(): string {
   return `// Fabric HQ Service Worker (Porcelain & Celadon PWA)
-const CACHE_NAME = 'fabric-hq-shell-v2';
+const CACHE_NAME = 'fabric-hq-shell-v3';
 const APP_SHELL = [
   '/dashboard',
   '/manifest.webmanifest',
   '/icon-192.png',
   '/icon-512.png',
-  '/api/dashboard?asset=companion',
-  '/api/dashboard?asset=lounge-banner',
-  '/api/dashboard?asset=vault-emblem',
-  '/api/dashboard?asset=nightshift-moon'
+  '/api/dashboard?asset=companion&v=porcelain3',
+  '/api/dashboard?asset=lounge-banner&v=porcelain3',
+  '/api/dashboard?asset=vault-emblem&v=porcelain3',
+  '/api/dashboard?asset=nightshift-moon&v=porcelain3',
+  '/api/dashboard?asset=memory-banner&v=porcelain3'
 ];
 
 self.addEventListener('install', (event) => {

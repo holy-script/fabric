@@ -45,14 +45,15 @@ describe("Phase 4 — Fabric HQ Sunday Studio SPA & Telegram Mini App", () => {
       expect(res.statusCode).toBe(200);
       expect(res.getHeaders()["content-type"]).toContain("text/html");
 
-      // Porcelain & Celadon dark default & light mode
-      expect(html).toContain("#11151E");
-      expect(html).toContain("#181F2E");
-      expect(html).toContain("#FF8B7B");
-      expect(html).toContain("#F7F4EC");
+      // Porcelain & Celadon light default & Midnight Lacquer dark mode
+      expect(html).toContain("#0E131D");
+      expect(html).toContain("#151C2B");
+      expect(html).toContain("#EBE7DF");
+      expect(html).toContain("#F3F0E8");
 
       // Fonts & Telegram Mini App SDK
-      expect(html).toContain("Bricolage Grotesque");
+      expect(html).toContain("Instrument Serif");
+      expect(html).toContain("Space Grotesk");
       expect(html).toContain("Fira Code");
       expect(html).toContain("https://telegram.org/js/telegram-web-app.js");
       expect(html).toContain("window.Telegram.WebApp");
