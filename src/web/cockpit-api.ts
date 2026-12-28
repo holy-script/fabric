@@ -34,7 +34,7 @@ import { readCalendarSensor } from "../services/sensors.js";
 import { setBusyUntil, appendDailyBetLog, parseShorthandOrOverride, recordHumanSignal } from "../services/copilot.js";
 import { buildTradeFromCheckin } from "../bot/handlers/message.js";
 import { generateSpokenBriefingAudio } from "../services/tts.js";
-import { isQStashConfigured } from "../services/crons/qstash.js";
+import { getQStashConfig, isQStashConfigured } from "../services/crons/qstash.js";
 
 export const UPSTREAM_TIMEOUT_MS = 2500;
 export const DEFAULT_PUBLIC_BASE_URL = "https://fabric-hq.vercel.app";
@@ -728,6 +728,8 @@ export async function getCockpitViewData(
         ]);
 
       const igSafety = validateInstagramCookieSafety(igSession);
+      const qstashCallbackUrl = getQStashConfig().callbackUrl;
+      const qstashDomainWarning = qstashCallbackUrl.includes("fabric-one-sage");
 
       return {
         status: 200,
@@ -735,6 +737,8 @@ export async function getCockpitViewData(
           ok: true,
           view: "ops",
           crons,
+          qstashCallbackUrl,
+          qstashDomainWarning,
           logs: (logsRes.data as any)?.logs ?? [],
           sensors: (logsRes.data as any)?.sensors ?? [],
           lastOodaAt: (logsRes.data as any)?.lastOodaAt ?? null,
@@ -770,6 +774,9 @@ export async function getCockpitViewData(
         .trim()
         .replace(/\/+$/, "");
 
+      const qstashCallbackUrl = getQStashConfig().callbackUrl;
+      const qstashDomainWarning = qstashCallbackUrl.includes("fabric-one-sage");
+
       return {
         status: 200,
         body: {
@@ -779,6 +786,8 @@ export async function getCockpitViewData(
           cloudConfigured: Boolean(baseUrl),
           cloudReachable: Boolean(healthRes.ok),
           qstashConfigured: isQStashConfigured(),
+          qstashCallbackUrl,
+          qstashDomainWarning,
           telegramConfigured: Boolean(process.env.TELEGRAM_BOT_TOKEN && process.env.TELEGRAM_USER_ID),
           voiceBriefings: (userState as any)?.voiceBriefings !== false,
           voiceMode: Boolean((userState as any)?.voiceMode),

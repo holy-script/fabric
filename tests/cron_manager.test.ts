@@ -1127,4 +1127,77 @@ describe("Fabric OS — Dynamic Cron & Reminder Manager Suite", () => {
     expect(Number(qstashMatch![1])).toBeGreaterThanOrEqual(5000);
     expect(cronDbSrc).toContain("if (options?.seedDefaults !== false && !firestoreFailed)");
   });
+
+  it("21. Reschedules QStash wakeup when callbackUrl drifts even with identical earliestNextRunAt", async () => {
+    const fetchCalls: Array<{ url: string; method: string }> = [];
+    let msgCounter = 0;
+    const mockFetcher = (async (input: RequestInfo | URL, init?: RequestInit) => {
+      const urlStr = String(input);
+      const method = (init?.method || "GET").toUpperCase();
+      fetchCalls.push({ url: urlStr, method });
+      if (method === "POST") {
+        msgCounter++;
+        return new Response(JSON.stringify({ messageId: `msg_${msgCounter}` }), { status: 200 });
+      }
+      return new Response("", { status: 200 });
+    }) as typeof fetch;
+
+    const metaPath = path.join(tmpDir, "qstash_drift.json");
+    const baseNow = new Date("2026-12-28T02:00:00.000Z");
+    const target = new Date("2026-12-28T02:30:00.000Z").toISOString();
+    const oldCallback = "https://fabric-one-sage.vercel.app/api/cron?job=dispatch";
+    const newCallback = "https://fabric-hq.vercel.app/api/cron?job=dispatch";
+
+    const r1 = await syncQStashWakeup(target, {
+      now: baseNow,
+      skipFirestore: true,
+      metaFilePath: metaPath,
+      fetcher: mockFetcher,
+      configOverride: {
+        url: "https://qstash-us-east-1.upstash.io",
+        token: "test_token",
+        callbackUrl: oldCallback,
+      },
+    });
+    expect(r1.action).toBe("scheduled");
+    expect(r1.messageId).toBe("msg_1");
+    expect(fetchCalls[0].url).toBe(`https://qstash-us-east-1.upstash.io/v2/publish/${oldCallback}`);
+
+    // Same timestamp & same callbackUrl -> unchanged
+    const r2 = await syncQStashWakeup(target, {
+      now: baseNow,
+      skipFirestore: true,
+      metaFilePath: metaPath,
+      fetcher: mockFetcher,
+      configOverride: {
+        url: "https://qstash-us-east-1.upstash.io",
+        token: "test_token",
+        callbackUrl: oldCallback,
+      },
+    });
+    expect(r2.action).toBe("unchanged");
+    expect(fetchCalls.length).toBe(1);
+
+    // Same timestamp, drifted callbackUrl -> cancels msg_1 and publishes to newCallback
+    const r3 = await syncQStashWakeup(target, {
+      now: baseNow,
+      skipFirestore: true,
+      metaFilePath: metaPath,
+      fetcher: mockFetcher,
+      configOverride: {
+        url: "https://qstash-us-east-1.upstash.io",
+        token: "test_token",
+        callbackUrl: newCallback,
+      },
+    });
+    expect(r3.action).toBe("scheduled");
+    expect(r3.messageId).toBe("msg_2");
+    expect(fetchCalls[1].method).toBe("DELETE");
+    expect(fetchCalls[1].url).toContain("/v2/messages/msg_1");
+    expect(fetchCalls[2].method).toBe("POST");
+    expect(fetchCalls[2].url).toBe(`https://qstash-us-east-1.upstash.io/v2/publish/${newCallback}`);
+
+    const saved = JSON.parse(fs.readFileSync(metaPath, "utf-8"));
+    expect(saved.callbackUrl).toBe(newCallback);
+  });
 });

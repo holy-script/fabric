@@ -16,6 +16,7 @@ export interface QStashWakeupState {
   messageId: string | null;
   scheduledFor: string | null;
   notBeforeSec?: number | null;
+  callbackUrl?: string | null;
   updatedAt: string;
   lastWakeupAt?: string | null;
   lastWakeupStatus?: "ok" | "unauthorized" | "error" | null;
@@ -358,6 +359,7 @@ export async function syncQStashWakeup(
         messageId: null,
         scheduledFor: null,
         notBeforeSec: null,
+        callbackUrl: null,
         updatedAt: now.toISOString(),
       },
       options
@@ -384,7 +386,8 @@ export async function syncQStashWakeup(
   if (
     saved?.messageId &&
     saved?.notBeforeSec === notBeforeSec &&
-    saved?.scheduledFor === earliestNextRunAt
+    saved?.scheduledFor === earliestNextRunAt &&
+    saved?.callbackUrl === cfg.callbackUrl
   ) {
     return {
       action: "unchanged",
@@ -434,6 +437,7 @@ export async function syncQStashWakeup(
         messageId,
         scheduledFor: earliestNextRunAt,
         notBeforeSec,
+        callbackUrl: cfg.callbackUrl,
         updatedAt: now.toISOString(),
       },
       options
@@ -470,6 +474,7 @@ export async function recordQStashWakeupOutcome(
     messageId: saved?.messageId ?? null,
     scheduledFor: saved?.scheduledFor ?? null,
     notBeforeSec: saved?.notBeforeSec ?? null,
+    callbackUrl: saved?.callbackUrl ?? null,
     updatedAt: saved?.updatedAt || nowIso,
     lastWakeupAt: nowIso,
     lastWakeupStatus: outcome.status,
