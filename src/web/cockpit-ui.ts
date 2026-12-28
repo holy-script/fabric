@@ -19,6 +19,14 @@ function getPostHogAppUrl(): string {
   return "https://eu.posthog.com";
 }
 
+function getClarityAppUrl(): string {
+  const raw = (process.env.CLARITY_APP_URL || "").trim();
+  if (raw.startsWith("https://")) {
+    return raw.replace(/"/g, "&quot;");
+  }
+  return "https://clarity.microsoft.com/projects/view/100axk58wym/dashboard";
+}
+
 const FAVICON_SVG = `<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'><rect width='64' height='64' rx='10' fill='%230B1210'/><rect x='5' y='5' width='54' height='54' rx='6' fill='none' stroke='%23EBC86E' stroke-width='2.2'/><path d='M20 18h24v7H28v6h13v7H28v10h-8V18z' fill='%23F4F1E8'/><rect x='40' y='40' width='12' height='12' rx='2' fill='%235CE0B2'/></svg>`;
 
 const CORNER_SVG = (cls: string) =>
@@ -384,14 +392,26 @@ export function renderMissionControlHtml(): string {
                 </div>
               </div>
               <div class="list-item">
-                <div class="between" style="margin-bottom:4px;">
+                <div class="between" style="margin-bottom:4px; gap:6px; flex-wrap:wrap;">
                   <strong>Layer 2 — PostHog EU (Optional)</strong>
-                  <a href="${getPostHogAppUrl()}" target="_blank" rel="noopener noreferrer" class="chip peri" style="text-decoration:none;">Open PostHog EU ↗</a>
+                  <div class="row" style="gap:4px;">
+                    <a href="${getPostHogAppUrl()}" target="_blank" rel="noopener noreferrer" class="chip peri" style="text-decoration:none;">Open PostHog EU ↗</a>
+                    <a href="${getClarityAppUrl()}" target="_blank" rel="noopener noreferrer" class="chip butter" style="text-decoration:none;">Open Clarity ↗</a>
+                  </div>
                 </div>
                 <div style="color:var(--muted);">
                   <div>In-app Heatmaps / Clickmaps / Scrollmaps (3 free pages), Autocapture (dead/rage clicks), Web Analytics, Web Vitals &amp; conversion funnels.</div>
                   <div style="margin-top:4px;">Optional desktop Session Replay enabled via <code>NEXT_PUBLIC_POSTHOG_REPLAY=1</code>.</div>
                 </div>
+              </div>
+            </div>
+            <div class="list-item" style="margin-top:8px; font-size:12px; line-height:1.5;">
+              <div class="between" style="margin-bottom:4px; gap:6px; flex-wrap:wrap;">
+                <strong>Layer 3 — Microsoft Clarity (Unlimited All-Pages Heatmaps · $0 forever · Cookieless)</strong>
+                <a href="${getClarityAppUrl()}" target="_blank" rel="noopener noreferrer" class="chip butter" style="text-decoration:none;">Open Clarity Dashboard ↗</a>
+              </div>
+              <div style="color:var(--muted);">
+                Unlimited click/scroll/area heatmaps, dead/rage clicks, quick backs, and all 10 <code>trackIntent</code> Smart Events across every route on <code>holy-script.github.io</code>, tagged with <code>theme</code>, <code>reader_lens</code>, and <code>?ref=</code>. Runs in cookieless Consent API v2 mode (<code>ad_Storage: denied</code>, <code>analytics_Storage: denied</code>, <code>data-clarity-mask="true"</code> on contact inputs).
               </div>
             </div>
           </details>
