@@ -1,0 +1,2084 @@
+{
+  "Computer_Networks": {
+    "title": "IITM BS End-Term: Computer Networks (Weeks 1–12)",
+    "questions": [
+      {
+        "num": "1",
+        "marks": "2",
+        "type": "NAT",
+        "text": "A file is downloaded in 4 seconds with an average throughput of 250 KB/s using curl. Calculate the file size in KB.",
+        "correct": [
+          "1000"
+        ],
+        "answer": "1000 — 250 KB/s × 4 s = 1000 KB.",
+        "source_paper": "PYQ · CN Overview (W1–4)"
+      },
+      {
+        "num": "2",
+        "marks": "2",
+        "type": "NAT",
+        "text": "Propagation delay in a fiber link is 320 μs. Signal speed is 2.5 × 10⁸ m/s. What is the link length in km?",
+        "correct": [
+          "80"
+        ],
+        "answer": "80 — Convert to km: 80 km.",
+        "source_paper": "PYQ · CN Overview (W1–4)"
+      },
+      {
+        "num": "3",
+        "marks": "2",
+        "type": "NAT",
+        "text": "A web server receives an average of 800 requests/sec. Average time spent in system is 0.125 s. What is the average number of requests in the system?",
+        "correct": [
+          "100"
+        ],
+        "answer": "100 — L = 800 × 0.125 = 100.",
+        "source_paper": "PYQ · CN Overview (W1–4)"
+      },
+      {
+        "num": "4",
+        "marks": "2",
+        "type": "MCQ",
+        "text": "True or False: In a circuit-switched network, dedicated network resources are reserved for the entire communication session.",
+        "options": [
+          "TRUE. True",
+          "FALSE. False"
+        ],
+        "correct": [
+          "TRUE. True"
+        ],
+        "answer": "true — Circuit switching reserves dedicated capacity for the session.",
+        "source_paper": "PYQ · CN Overview (W1–4)"
+      },
+      {
+        "num": "5",
+        "marks": "2",
+        "type": "NAT",
+        "text": "A router transmits a 20,000-bit packet over a 200 Mbps link. What is the transmission delay in milliseconds?",
+        "correct": [
+          "0.1"
+        ],
+        "answer": "0.1 — T_t = 1×10⁻⁴ s = 0.1 ms.",
+        "source_paper": "PYQ · CN Overview (W1–4)"
+      },
+      {
+        "num": "6",
+        "marks": "2",
+        "type": "MCQ",
+        "text": "True or False: In a packet-switched network, network resources are shared among multiple packets from different users.",
+        "options": [
+          "TRUE. True",
+          "FALSE. False"
+        ],
+        "correct": [
+          "TRUE. True"
+        ],
+        "answer": "true — Statistical multiplexing shares resources across users.",
+        "source_paper": "PYQ · CN Overview (W1–4)"
+      },
+      {
+        "num": "7",
+        "marks": "2",
+        "type": "NAT",
+        "text": "A circuit-switched path has 6 intermediate switches (3 ms processing each) and 3 ms link propagation between adjacent nodes. Total reservation time (ms)?",
+        "correct": [
+          "39"
+        ],
+        "answer": "39 — Processing: 18 ms. Propagation: 21 ms. Total: 39 ms.",
+        "source_paper": "PYQ · CN May '26 (W1–4)"
+      },
+      {
+        "num": "8",
+        "marks": "2",
+        "type": "NAT",
+        "text": "Packets of 1000 bits are sent at 5 Mbps. Delay varies 20–120 ms with average 60 ms. Mean packets in queue?",
+        "correct": [
+          "200"
+        ],
+        "answer": "200 — L = 200 packets.",
+        "source_paper": "PYQ · CN May '26 (W1–4)"
+      },
+      {
+        "num": "9",
+        "marks": "2",
+        "type": "NAT",
+        "text": "A host in Mumbai sends a packet to Delhi, 1600 km away. Signal travels at 3 × 10⁶ m/s. One-way propagation delay (ms)?",
+        "correct": [
+          "533"
+        ],
+        "answer": "533 — Divide by 3 × 10⁶ m/s = 0.5333 s = 533 ms.",
+        "source_paper": "PYQ · CN May '26 (W1–4)"
+      },
+      {
+        "num": "10",
+        "marks": "2",
+        "type": "NAT",
+        "text": "If one-way latency between two cities is 20 ms, what is the RTT assuming symmetric paths and zero processing delay (ms)?",
+        "correct": [
+          "40"
+        ],
+        "answer": "40 — RTT = 2 × 20 ms = 40 ms.",
+        "source_paper": "PYQ · CN May '26 (W1–4)"
+      },
+      {
+        "num": "11",
+        "marks": "2",
+        "type": "NAT",
+        "text": "Mumbai to Delhi = 1510 km; signal speed = 2 × 10⁶ m/s. One-way propagation delay (ms)?",
+        "correct": [
+          "755"
+        ],
+        "answer": "755 — Divide by 2 × 10⁶ = 755 ms.",
+        "source_paper": "PYQ · CN Dec '25 (W1–4)"
+      },
+      {
+        "num": "12",
+        "marks": "2",
+        "type": "NAT",
+        "text": "A circuit-switched path has 5 intermediate switches (3 ms processing each) and 2 ms link propagation per hop. Total reservation time (ms)?",
+        "correct": [
+          "27"
+        ],
+        "answer": "27 — Total = 27 ms.",
+        "source_paper": "PYQ · CN Dec '25 (W1–4)"
+      },
+      {
+        "num": "13",
+        "marks": "2",
+        "type": "NAT",
+        "text": "A circuit-switched path has 10 intermediate switches (4 ms processing each) and 3 ms link propagation per hop. Total reservation time (ms)?",
+        "correct": [
+          "73"
+        ],
+        "answer": "73 — Total = 73 ms.",
+        "source_paper": "PYQ · CN Dec '25 (W1–4)"
+      },
+      {
+        "num": "14",
+        "marks": "2",
+        "type": "NAT",
+        "text": "2000-bit packets sent at 3 Mbps; one-way delay ranges 20–120 ms with average 60 ms. Mean packets in queue?",
+        "correct": [
+          "60"
+        ],
+        "answer": "60 — L = 60 packets.",
+        "source_paper": "PYQ · CN Dec '25 (W1–4)"
+      },
+      {
+        "num": "15",
+        "marks": "2",
+        "type": "NAT",
+        "text": "Go-Back-N sender with W = 5 sends #21–#25. Packets #21–#24 are ACKed, #25 is lost. On timeout, how many packets are retransmitted?",
+        "correct": [
+          "1"
+        ],
+        "answer": "1 — Only #25 needs retransmission (1 packet).",
+        "source_paper": "PYQ · CN Overview (W5–8)"
+      },
+      {
+        "num": "16",
+        "marks": "2",
+        "type": "NAT",
+        "text": "A 10 Mbps link has one-way propagation delay 200 μs. Stop-and-Wait frame size is 1000 bytes. Max achievable rate (Mbps, 2 decimals)?",
+        "correct": [
+          "6.67"
+        ],
+        "answer": "6.67 — 8000 / 1200 μs = 6.67 Mbps.",
+        "source_paper": "PYQ · CN Overview (W5–8)"
+      },
+      {
+        "num": "17",
+        "marks": "2",
+        "type": "NAT",
+        "text": "In Selective Repeat ARQ with window size W = 12, what is the minimum number of bits for the sequence number field?",
+        "correct": [
+          "5"
+        ],
+        "answer": "5 — Smallest power of 2 ≥ 24 is 32 = 2⁵ → 5 bits.",
+        "source_paper": "PYQ · CN Overview (W5–8)"
+      },
+      {
+        "num": "18",
+        "marks": "2",
+        "type": "NAT",
+        "text": "Selective Repeat link: 8 Mbps, one-way delay 1.55 s, frame payload 2 kB. Minimum sequence number bits?",
+        "correct": [
+          "12"
+        ],
+        "answer": "12 — k = ⌈log2(1550)⌉ + 1 = 12.",
+        "source_paper": "PYQ · CN May '26 (W5–8)"
+      },
+      {
+        "num": "19",
+        "marks": "2",
+        "type": "NAT",
+        "text": "Bottleneck bandwidth is 20 Mbps and RTT is 400 ms. Minimum CWND (in bytes) to fully utilize the link?",
+        "correct": [
+          "1000000"
+        ],
+        "answer": "1000000 — Divide by 8 → 1,000,000 bytes.",
+        "source_paper": "PYQ · CN May '26 (W5–8)"
+      },
+      {
+        "num": "20",
+        "marks": "2",
+        "type": "NAT",
+        "text": "A TCP flow has CWND = 60 KB and RTT = 600 ms. Calculate average throughput in Mbps (2 decimals).",
+        "correct": [
+          "0.80"
+        ],
+        "answer": "0.80 — 480 kb / 0.6 s = 0.80 Mbps.",
+        "source_paper": "PYQ · CN May '26 (W5–8)"
+      },
+      {
+        "num": "21",
+        "marks": "2",
+        "type": "NAT",
+        "text": "TCP Reno CWND = 200 KB. After 3 dup ACKs, reduced to 3/4, then +1 KB/RTT for 3 RTTs. Final CWND (KB)?",
+        "correct": [
+          "153"
+        ],
+        "answer": "153 — 150 + 3 = 153 KB.",
+        "source_paper": "PYQ · CN May '26 (W5–8)"
+      },
+      {
+        "num": "22",
+        "marks": "2",
+        "type": "NAT",
+        "text": "TCP Reno CWND = 200 KB. After 3 dup ACKs, reduced to 1/4, then +3 KB/RTT for 5 RTTs. Final CWND (KB)?",
+        "correct": [
+          "65"
+        ],
+        "answer": "65 — 50 + 15 = 65 KB.",
+        "source_paper": "PYQ · CN Dec '25 (W5–8)"
+      },
+      {
+        "num": "23",
+        "marks": "2",
+        "type": "NAT",
+        "text": "In TCP BBR, ACK arrival rate gives a delivery rate of 50 Mbps and RTTmin = 200 ms. What is BBR's current bottleneck bandwidth estimate (Mbps)?",
+        "correct": [
+          "50"
+        ],
+        "answer": "50 — BBR tracks BtlBw directly from ACK delivery rate (50 Mbps).",
+        "source_paper": "PYQ · CN May '26 (W5–8)"
+      },
+      {
+        "num": "24",
+        "marks": "2",
+        "type": "NAT",
+        "text": "A channel has BDP = 1800 KB and each packet is 15 KB. Minimum window size (packets) to fully utilize the link?",
+        "correct": [
+          "120"
+        ],
+        "answer": "120 — 1800 / 15 = 120 packets.",
+        "source_paper": "PYQ · CN Overview (W5–8)"
+      },
+      {
+        "num": "25",
+        "marks": "2",
+        "type": "NAT",
+        "text": "A 20 Mbps link has one-way propagation delay 100 μs and 150-byte frames. Max data rate (Mbps, 2 decimals)?",
+        "correct": [
+          "4.62"
+        ],
+        "answer": "4.62 — 1200 / 260 = 4.62 Mbps.",
+        "source_paper": "PYQ · CN Dec '25 (W5–8)"
+      },
+      {
+        "num": "26",
+        "marks": "2",
+        "type": "NAT",
+        "text": "A 20 Mbps link has one-way propagation delay 400 μs and 100-byte frames. Max data rate (Mbps, 2 decimals)?",
+        "correct": [
+          "0.95"
+        ],
+        "answer": "0.95 — 800 / 840 = 0.95 Mbps.",
+        "source_paper": "PYQ · CN Dec '25 (W5–8)"
+      },
+      {
+        "num": "27",
+        "marks": "2",
+        "type": "NAT",
+        "text": "Selective Repeat link: 7 Mbps, one-way delay 1.55 s, frame 1 kB. Minimum sequence number bits?",
+        "correct": [
+          "13"
+        ],
+        "answer": "13 — k = ⌈log2(2713)⌉ + 1 = 13.",
+        "source_paper": "PYQ · CN Dec '25 (W5–8)"
+      },
+      {
+        "num": "28",
+        "marks": "2",
+        "type": "NAT",
+        "text": "Selective Repeat link: 5 Mbps, one-way delay 1.27 s, frame 2 kB. Minimum sequence number bits?",
+        "correct": [
+          "11"
+        ],
+        "answer": "11 — k = 11 bits.",
+        "source_paper": "PYQ · CN Dec '25 (W5–8)"
+      },
+      {
+        "num": "29",
+        "marks": "2",
+        "type": "NAT",
+        "text": "Bottleneck bandwidth = 25 Mbps, RTT = 400 ms. Minimum CWND (bytes) to fully utilize the link?",
+        "correct": [
+          "1250000"
+        ],
+        "answer": "1250000 — 10 Mb / 8 = 1,250,000 bytes.",
+        "source_paper": "PYQ · CN Dec '25 (W5–8)"
+      },
+      {
+        "num": "30",
+        "marks": "2",
+        "type": "NAT",
+        "text": "TCP Reno CWND = 100 KB. Reduced to 3/4 on 3 dup ACKs, then +1 KB/RTT for 3 RTTs. Final CWND (KB)?",
+        "correct": [
+          "78"
+        ],
+        "answer": "78 — 75 + 3 = 78 KB.",
+        "source_paper": "PYQ · CN Dec '25 (W5–8)"
+      },
+      {
+        "num": "31",
+        "marks": "2",
+        "type": "NAT",
+        "text": "An ISP subdivides a 172.16.0.0/11 block completely into /19 subnets. How many total subnets can it create?",
+        "correct": [
+          "256"
+        ],
+        "answer": "256 — 2⁸ = 256 subnets.",
+        "source_paper": "PYQ · CN May '26 (W9–12)"
+      },
+      {
+        "num": "32",
+        "marks": "2",
+        "type": "NAT",
+        "text": "How many distinct prefixes can a /11 block be divided into when subnetted up to /18 networks?",
+        "correct": [
+          "128"
+        ],
+        "answer": "128 — 2^(18−11) = 2⁷ = 128.",
+        "source_paper": "PYQ · CN May '26 (W9–12)"
+      },
+      {
+        "num": "33",
+        "marks": "2",
+        "type": "NAT",
+        "text": "3,200 private devices; each NAT router serves 290 devices comfortably (1 public IP per router). How many public IPs are required?",
+        "correct": [
+          "12"
+        ],
+        "answer": "12 — Need 12 public IPs.",
+        "source_paper": "PYQ · CN May '26 (W9–12)"
+      },
+      {
+        "num": "34",
+        "marks": "2",
+        "type": "NAT",
+        "text": "A host has 1 open TCP connection (src port 55000) to 10.1.0.5:80. Excluding 0–1023, how many additional TCP connections can it open to the same server IP:port?",
+        "correct": [
+          "64511"
+        ],
+        "answer": "64511 — 65536 − 1024 − 1 = 64511.",
+        "source_paper": "PYQ · CN May '26 (W9–12)"
+      },
+      {
+        "num": "35",
+        "marks": "2",
+        "type": "NAT",
+        "text": "If the TCP data offset byte is 0x50, what is the TCP header length in bytes?",
+        "correct": [
+          "20"
+        ],
+        "answer": "20 — 5 × 4 = 20 bytes.",
+        "source_paper": "PYQ · CN May '26 (W9–12)"
+      },
+      {
+        "num": "36",
+        "marks": "2",
+        "type": "NAT",
+        "text": "If the TCP data offset byte is 0x80, what is the TCP header length in bytes?",
+        "correct": [
+          "32"
+        ],
+        "answer": "32 — 8 × 4 = 32 bytes.",
+        "source_paper": "PYQ · CN Dec '25 (W9–12)"
+      },
+      {
+        "num": "37",
+        "marks": "2",
+        "type": "MCQ",
+        "text": "True or False: A MAC address is a hardware address associated with a network interface.",
+        "options": [
+          "TRUE. True",
+          "FALSE. False"
+        ],
+        "correct": [
+          "TRUE. True"
+        ],
+        "answer": "true — MAC address uniquely identifies the network interface at Layer 2.",
+        "source_paper": "PYQ · CN Overview (W9–12)"
+      },
+      {
+        "num": "38",
+        "marks": "2",
+        "type": "MCQ",
+        "text": "Browser establishes TCP connection with your server but shows a blank page or keeps loading indefinitely. Most likely issue?",
+        "options": [
+          "A. Server did not call listen()",
+          "B. HTTP response is missing proper headers (Content-Type / Content-Length)",
+          "C. Client used IPv6"
+        ],
+        "correct": [
+          "B. HTTP response is missing proper headers (Content-Type / Content-Length)"
+        ],
+        "answer": "b — Missing Content-Type or Content-Length prevents browser rendering.",
+        "source_paper": "PYQ · CN May '26 (W9–12)"
+      },
+      {
+        "num": "39",
+        "marks": "2",
+        "type": "MCQ",
+        "text": "Which classic routing pathology affects Distance-Vector (Bellman–Ford) protocols after a link failure?",
+        "options": [
+          "A. Count-to-Infinity problem",
+          "B. Three-way handshake deadlock",
+          "C. ARP cache starvation"
+        ],
+        "correct": [
+          "A. Count-to-Infinity problem"
+        ],
+        "answer": "a — DV protocols suffer from Count-to-Infinity on link failures.",
+        "source_paper": "Fabric Twin · QnA (W9–12)"
+      },
+      {
+        "num": "40",
+        "marks": "2",
+        "type": "MCQ",
+        "text": "Which combination uniquely identifies a TCP connection at the receiver?",
+        "options": [
+          "A. Destination port only",
+          "B. Source IP and destination IP only",
+          "C. 4-tuple: (Src IP, Src Port, Dst IP, Dst Port)"
+        ],
+        "correct": [
+          "C. 4-tuple: (Src IP, Src Port, Dst IP, Dst Port)"
+        ],
+        "answer": "c — TCP uniquely identifies connections by (SrcIP, SrcPort, DstIP, DstPort).",
+        "source_paper": "Fabric Twin · QnA (W9–12)"
+      },
+      {
+        "num": "41",
+        "marks": "2",
+        "type": "NAT",
+        "text": "Router X has direct link costs to neighbors A, B, C of 3, 1, 6. Neighbors advertise distances to Y of D_A(Y)=4, D_B(Y)=8, D_C(Y)=0. Compute D_X(Y).",
+        "correct": [
+          "6"
+        ],
+        "answer": "6 — Minimum D_X(Y) = 6 (next hop C).",
+        "source_paper": "Notes · CN Wk 9 (W9–12)"
+      },
+      {
+        "num": "42",
+        "marks": "2",
+        "type": "NAT",
+        "text": "To stop Distance-Vector loops from counting forever, what hop-count value does RIP treat as 'infinity' (unreachable)?",
+        "correct": [
+          "16"
+        ],
+        "answer": "16 — RIP defines hop count 16 as infinity.",
+        "source_paper": "Notes · CN Wk 9 (W9–12)"
+      },
+      {
+        "num": "43",
+        "marks": "2",
+        "type": "MCQ",
+        "text": "In Distance-Vector (DV) routing, to whom does a router send its distance vector updates?",
+        "options": [
+          "A. Flooded globally to every router in the Internet",
+          "B. Exchanged locally only with direct neighbors",
+          "C. Sent only to the root DNS server"
+        ],
+        "correct": [
+          "B. Exchanged locally only with direct neighbors"
+        ],
+        "answer": "b — DV exchanges vectors only with direct neighbors.",
+        "source_paper": "Notes · CN Wk 9 (W9–12)"
+      },
+      {
+        "num": "44",
+        "marks": "2",
+        "type": "MCQ",
+        "text": "Why does 'bad news' (a link failure) travel slowly in Distance-Vector routing?",
+        "options": [
+          "A. Distance vectors carry only distances, not full paths (hiding routing loops)",
+          "B. DV uses negative edge weights",
+          "C. DV requires a 3-way TCP handshake per packet"
+        ],
+        "correct": [
+          "A. Distance vectors carry only distances, not full paths (hiding routing loops)"
+        ],
+        "answer": "a — Vectors carry only distances, hiding loops until costs hit infinity.",
+        "source_paper": "Notes · CN Wk 9 (W9–12)"
+      },
+      {
+        "num": "45",
+        "marks": "2",
+        "type": "MCQ",
+        "text": "Which exact flag sequence represents a normal TCP 3-way connection handshake in Wireshark/tcpdump?",
+        "options": [
+          "A. SYN → SYN-ACK → ACK",
+          "B. FIN → ACK → SYN",
+          "C. RST → SYN → FIN"
+        ],
+        "correct": [
+          "A. SYN → SYN-ACK → ACK"
+        ],
+        "answer": "a — Normal TCP connection opens with SYN, SYN-ACK, ACK.",
+        "source_paper": "Notes · CN Wk 10 (W9–12)"
+      },
+      {
+        "num": "46",
+        "marks": "2",
+        "type": "MCQ",
+        "text": "What is the correct system-call order for a standard TCP server before reading client data?",
+        "options": [
+          "A. socket → connect → send → bind",
+          "B. socket → bind → listen → accept",
+          "C. listen → socket → accept → bind"
+        ],
+        "correct": [
+          "B. socket → bind → listen → accept"
+        ],
+        "answer": "b — Standard TCP server executes socket → bind → listen → accept.",
+        "source_paper": "Notes · CN Wk 11 (W9–12)"
+      },
+      {
+        "num": "47",
+        "marks": "2",
+        "type": "MCQ",
+        "text": "Why do TCP servers commonly set the SO_REUSEADDR socket option before bind()?",
+        "options": [
+          "A. To allow immediate restart binding a port stuck in TIME_WAIT",
+          "B. To encrypt HTTP traffic with TLS",
+          "C. To switch the socket from TCP to UDP"
+        ],
+        "correct": [
+          "A. To allow immediate restart binding a port stuck in TIME_WAIT"
+        ],
+        "answer": "a — SO_REUSEADDR allows rebinding a port still in TIME_WAIT.",
+        "source_paper": "Notes · CN Wk 11 (W9–12)"
+      },
+      {
+        "num": "48",
+        "marks": "2",
+        "type": "MCQ",
+        "text": "In C TCP socket programming, what does recv() returning 0 signify (as opposed to −1)?",
+        "options": [
+          "A. Socket read error (crash risk)",
+          "B. The peer performed an orderly connection shutdown (EOF)",
+          "C. The server forgot to call listen()"
+        ],
+        "correct": [
+          "B. The peer performed an orderly connection shutdown (EOF)"
+        ],
+        "answer": "b — recv() == 0 signals orderly shutdown by the remote peer.",
+        "source_paper": "Notes · CN Wk 11 (W9–12)"
+      },
+      {
+        "num": "49",
+        "marks": "2",
+        "type": "MCQ",
+        "text": "Server accepts a connection, reads the HTTP request, and immediately calls close(). Browser shows 'Connection reset'. Why?",
+        "options": [
+          "A. Server did not send any HTTP response before closing the connection",
+          "B. Browser requires UDP for HTTP",
+          "C. Server must call write() before read()"
+        ],
+        "correct": [
+          "A. Server did not send any HTTP response before closing the connection"
+        ],
+        "answer": "a — Server must send an HTTP response before closing the socket.",
+        "source_paper": "PYQ · CN May '26 (W9–12)"
+      },
+      {
+        "num": "50",
+        "marks": "2",
+        "type": "NAT",
+        "text": "An ISP partitions a 200.8.0.0/10 block completely into /22 subnets. How many total subnets can be created?",
+        "correct": [
+          "4096"
+        ],
+        "answer": "4096 — 2¹² = 4096 subnets.",
+        "source_paper": "PYQ · CN Dec '25 (W5–8)"
+      }
+    ]
+  },
+  "Computer_Systems_Design": {
+    "title": "IITM BS End-Term: Computer Systems Design (Weeks 1–12)",
+    "questions": [
+      {
+        "num": "1",
+        "marks": "2",
+        "type": "NAT",
+        "text": "Perform 2's complement subtraction for A = 17, B = 24 in 8-bit binary format.",
+        "correct": [
+          "11111001"
+        ],
+        "answer": "11111001 — 2's comp of 7 = 11111001.",
+        "source_paper": "PYQ · CSD Dec '23 (W1–4)"
+      },
+      {
+        "num": "2",
+        "marks": "2",
+        "type": "NAT",
+        "text": "Perform 2's complement subtraction for A = 22, B = 47 in 8-bit binary format.",
+        "correct": [
+          "11100111"
+        ],
+        "answer": "11100111 — Flip + 1 = 11100111.",
+        "source_paper": "PYQ · CSD Sep '26 (W1–4)"
+      },
+      {
+        "num": "3",
+        "marks": "2",
+        "type": "MCQ",
+        "text": "True or False: In a system with 65 unique states, 6 flip-flops are sufficient to represent all states.",
+        "options": [
+          "TRUE. True",
+          "FALSE. False"
+        ],
+        "correct": [
+          "FALSE. False"
+        ],
+        "answer": "false — 2⁶ = 64 < 65, so 7 flip-flops are required.",
+        "source_paper": "PYQ · CSD Sep '26 (W1–4)"
+      },
+      {
+        "num": "4",
+        "marks": "2",
+        "type": "MCQ",
+        "text": "True or False: In a 4-bit system, the one's complement of 1100 is 0111.",
+        "options": [
+          "TRUE. True",
+          "FALSE. False"
+        ],
+        "correct": [
+          "FALSE. False"
+        ],
+        "answer": "false — ~1100 = 0011, so statement is False.",
+        "source_paper": "PYQ · CSD Aug '25 (W1–4)"
+      },
+      {
+        "num": "5",
+        "marks": "2",
+        "type": "NAT",
+        "text": "A 4-input circuit outputs 1 iff EXACTLY two of A, B, C, D are 0. Minimum number of minterms in its canonical SOP?",
+        "correct": [
+          "6"
+        ],
+        "answer": "6 — C(4, 2) = 6 minterms.",
+        "source_paper": "PYQ · CSD Sep '26 (W1–4)"
+      },
+      {
+        "num": "6",
+        "marks": "2",
+        "type": "MCQ",
+        "text": "True or False: According to Moore's Law, the SIZE of transistors on an IC doubles approximately every two years.",
+        "options": [
+          "TRUE. True",
+          "FALSE. False"
+        ],
+        "correct": [
+          "FALSE. False"
+        ],
+        "answer": "false — Transistor count doubles, not physical size.",
+        "source_paper": "PYQ · CSD Dec '25 (W1–4)"
+      },
+      {
+        "num": "7",
+        "marks": "2",
+        "type": "NAT",
+        "text": "Minimum number of 2-input NAND gates needed to design a 1-bit equality comparator (A = B)?",
+        "correct": [
+          "5"
+        ],
+        "answer": "5 — Requires 5 two-input NAND gates.",
+        "source_paper": "PYQ · CSD Dec '23 (W1–4)"
+      },
+      {
+        "num": "8",
+        "marks": "2",
+        "type": "NAT",
+        "text": "Minimum number of 2-input NOR gates needed to design a 1-bit equality comparator (A = B)?",
+        "correct": [
+          "4"
+        ],
+        "answer": "4 — Requires 4 two-input NOR gates.",
+        "source_paper": "PYQ · CSD Sep '26 (W1–4)"
+      },
+      {
+        "num": "9",
+        "marks": "2",
+        "type": "NAT",
+        "text": "For a Full Adder with inputs A=1, B=1, C_in=1, what are (C_out, Sum) as a 2-bit binary number?",
+        "correct": [
+          "11"
+        ],
+        "answer": "11 — C_out = 1 → '11'.",
+        "source_paper": "Syllabus · CSD Wk 5 (W1–4)"
+      },
+      {
+        "num": "10",
+        "marks": "2",
+        "type": "NAT",
+        "text": "In a standard common-cathode 7-segment display (segments a–g), which TWO segments light up to display the digit '1'?",
+        "correct": [
+          "b,c"
+        ],
+        "answer": "b,c — Digit '1' uses top-right (b) and bottom-right (c).",
+        "source_paper": "Syllabus Gap · CSD Wk 6 (W1–4)"
+      },
+      {
+        "num": "11",
+        "marks": "2",
+        "type": "MCQ",
+        "text": "True or False: In a system with 17 unique states, 4 flip-flops are sufficient to represent all states.",
+        "options": [
+          "TRUE. True",
+          "FALSE. False"
+        ],
+        "correct": [
+          "FALSE. False"
+        ],
+        "answer": "false — 2⁴ = 16 < 17, so 5 flip-flops are required.",
+        "source_paper": "PYQ · CSD Dec '23 (W1–4)"
+      },
+      {
+        "num": "12",
+        "marks": "2",
+        "type": "MCQ",
+        "text": "True or False: In a system with 64 unique states, 4 flip-flops are sufficient.",
+        "options": [
+          "TRUE. True",
+          "FALSE. False"
+        ],
+        "correct": [
+          "FALSE. False"
+        ],
+        "answer": "false — 64 states require 6 flip-flops, not 4.",
+        "source_paper": "PYQ · CSD Aug '25 (W1–4)"
+      },
+      {
+        "num": "13",
+        "marks": "2",
+        "type": "MCQ",
+        "text": "True or False: In a 4-bit signed 2's complement system, 1010 represents −6.",
+        "options": [
+          "TRUE. True",
+          "FALSE. False"
+        ],
+        "correct": [
+          "TRUE. True"
+        ],
+        "answer": "true — 1010 = −8 + 2 = −6 (True).",
+        "source_paper": "PYQ · CSD Dec '25 (W5–8)"
+      },
+      {
+        "num": "14",
+        "marks": "2",
+        "type": "NAT",
+        "text": "A 3-input circuit (A, B, C) outputs 1 iff B = 0. How many minterms appear in its canonical SOP?",
+        "correct": [
+          "4"
+        ],
+        "answer": "4 — 2 free variables (A, C) give 4 minterms.",
+        "source_paper": "PYQ · CSD Dec '23 (W1–4)"
+      },
+      {
+        "num": "15",
+        "marks": "2",
+        "type": "NAT",
+        "text": "A 3×8 decoder uses NOT gates (2 ns) and 3-input AND gates (4 ns). Max input-to-output delay (ns)?",
+        "correct": [
+          "6"
+        ],
+        "answer": "6 — 2 + 4 = 6 ns.",
+        "source_paper": "PYQ · CSD Overview (W5–8)"
+      },
+      {
+        "num": "16",
+        "marks": "2",
+        "type": "NAT",
+        "text": "NOT, 2-input AND, and 2-input OR gates each have 1 ns delay. Max delay of a 2×1 MUX (ns)?",
+        "correct": [
+          "3"
+        ],
+        "answer": "3 — 3 gates in series × 1 ns = 3 ns.",
+        "source_paper": "PYQ · CSD Dec '25 (W5–8)"
+      },
+      {
+        "num": "17",
+        "marks": "2",
+        "type": "NAT",
+        "text": "Minimum number of 2:1 MUXes needed to implement A ⊙ B (A XNOR B) assuming uncomplemented inputs only?",
+        "correct": [
+          "2"
+        ],
+        "answer": "2 — First MUX creates B'. Second MUX selects B or B' based on A.",
+        "source_paper": "PYQ · CSD Sep '26 (W5–8)"
+      },
+      {
+        "num": "18",
+        "marks": "2",
+        "type": "NAT",
+        "text": "Consider a 10-bit Johnson counter. How many unique states can it cycle through?",
+        "correct": [
+          "20"
+        ],
+        "answer": "20 — Johnson counter has 2n = 20 unique states.",
+        "source_paper": "PYQ · CSD Aug '25 / Sep '26 (W5–8)"
+      },
+      {
+        "num": "19",
+        "marks": "2",
+        "type": "NAT",
+        "text": "A mod-12 up counter starts at 0111 (7). What is its binary state after 25 clock pulses?",
+        "correct": [
+          "1000"
+        ],
+        "answer": "1000 — 8 in 4-bit binary = 1000.",
+        "source_paper": "PYQ · CSD Aug '25 (W5–8)"
+      },
+      {
+        "num": "20",
+        "marks": "2",
+        "type": "NAT",
+        "text": "A mod-14 up counter starts at 0011 (3). What is its binary state after 25 clock pulses?",
+        "correct": [
+          "0000"
+        ],
+        "answer": "0000 — 28 mod 14 = 0 = 0000.",
+        "source_paper": "PYQ · CSD Sep '26 (W5–8)"
+      },
+      {
+        "num": "21",
+        "marks": "2",
+        "type": "MCQ",
+        "text": "True or False: In a master-slave JK flip-flop, when J = 1 and K = 1, it toggles the state.",
+        "options": [
+          "TRUE. True",
+          "FALSE. False"
+        ],
+        "correct": [
+          "TRUE. True"
+        ],
+        "answer": "true — JK=11 toggles the flip-flop state.",
+        "source_paper": "PYQ · CSD Dec '23 (W5–8)"
+      },
+      {
+        "num": "22",
+        "marks": "2",
+        "type": "MCQ",
+        "text": "True or False: A synchronous counter triggers all FFs with a common clock, while an asynchronous counter triggers each FF from the previous FF output.",
+        "options": [
+          "TRUE. True",
+          "FALSE. False"
+        ],
+        "correct": [
+          "TRUE. True"
+        ],
+        "answer": "true — Statement accurately defines sync vs async counters.",
+        "source_paper": "PYQ · CSD Aug '25 / Sep '26 (W5–8)"
+      },
+      {
+        "num": "23",
+        "marks": "2",
+        "type": "MCQ",
+        "text": "True or False: In a standard decoder, at any point, exactly one output is 1 and all others are 0.",
+        "options": [
+          "TRUE. True",
+          "FALSE. False"
+        ],
+        "correct": [
+          "TRUE. True"
+        ],
+        "answer": "true — Exactly one output line is asserted for each binary input.",
+        "source_paper": "PYQ · CSD Dec '23–Sep '26 (W5–8)"
+      },
+      {
+        "num": "24",
+        "marks": "2",
+        "type": "MCQ",
+        "text": "What is the key difference between a Mealy machine and a Moore machine?",
+        "options": [
+          "A. Mealy output depends on state + current input; Moore depends ONLY on state",
+          "B. Moore output changes instantaneously with inputs before a clock edge",
+          "C. Mealy machines cannot have flip-flops"
+        ],
+        "correct": [
+          "A. Mealy output depends on state + current input; Moore depends ONLY on state"
+        ],
+        "answer": "a — Mealy depends on state AND input; Moore depends ONLY on current state.",
+        "source_paper": "Syllabus · CSD Wk 9 (W5–8)"
+      },
+      {
+        "num": "25",
+        "marks": "2",
+        "type": "NAT",
+        "text": "NOT and 2-input AND/OR gates each have 1 ns delay. Max delay of a 3×8 decoder (ns)?",
+        "correct": [
+          "2"
+        ],
+        "answer": "2 — 1 ns (NOT) + 1 ns (AND) = 2 ns.",
+        "source_paper": "PYQ · CSD Dec '23 (W5–8)"
+      },
+      {
+        "num": "26",
+        "marks": "2",
+        "type": "NAT",
+        "text": "Minimum number of 4:1 MUXes to implement F(X,Y,Z) = Σm(1,3,5,6) when X,Y,Z and complements are available?",
+        "correct": [
+          "1"
+        ],
+        "answer": "1 — Use X, Y as select lines and feed 0, 1, Z, or Z' into I0–I3 → 1 MUX.",
+        "source_paper": "PYQ · CSD Dec '23 (W5–8)"
+      },
+      {
+        "num": "27",
+        "marks": "2",
+        "type": "NAT",
+        "text": "A mod-15 down counter starts at 0000 (0). What is its binary state after 32 clock pulses?",
+        "correct": [
+          "1101"
+        ],
+        "answer": "1101 — 2 steps down from 0: 14, then 13 = 1101.",
+        "source_paper": "PYQ · CSD Dec '23 (W9–12)"
+      },
+      {
+        "num": "28",
+        "marks": "2",
+        "type": "MCQ",
+        "text": "True or False: In a positive-edge-triggered D flip-flop, if D = 1 and the clock rises low→high, Q becomes 1.",
+        "options": [
+          "TRUE. True",
+          "FALSE. False"
+        ],
+        "correct": [
+          "TRUE. True"
+        ],
+        "answer": "true — On rising edge, Q copies D = 1.",
+        "source_paper": "PYQ · CSD Dec '23 (W9–12)"
+      },
+      {
+        "num": "29",
+        "marks": "2",
+        "type": "MCQ",
+        "text": "True or False: A JK flip-flop cannot store information without a continuous clock input.",
+        "options": [
+          "TRUE. True",
+          "FALSE. False"
+        ],
+        "correct": [
+          "FALSE. False"
+        ],
+        "answer": "false — Flip-flops hold state statically while powered.",
+        "source_paper": "PYQ · CSD Dec '25 (W9–12)"
+      },
+      {
+        "num": "30",
+        "marks": "2",
+        "type": "MCQ",
+        "text": "True or False: A multiplexer selects one input from multiple inputs and forwards it to a single output.",
+        "options": [
+          "TRUE. True",
+          "FALSE. False"
+        ],
+        "correct": [
+          "TRUE. True"
+        ],
+        "answer": "true — A MUX forwards one selected input to its single output.",
+        "source_paper": "PYQ · CSD Dec '25 (W5–8)"
+      },
+      {
+        "num": "31",
+        "marks": "2",
+        "type": "NAT",
+        "text": "A simple memory array has 16-bit addressability and address space size 64. Total memory size in BYTES?",
+        "correct": [
+          "128"
+        ],
+        "answer": "128 — 1024 / 8 = 128 bytes.",
+        "source_paper": "PYQ · CSD Dec '23 (W9–12)"
+      },
+      {
+        "num": "32",
+        "marks": "2",
+        "type": "NAT",
+        "text": "Processor has 64 registers and 6 ALU operations. Minimum bits for an instruction operating on 2 registers and storing the result in the FIRST operand register?",
+        "correct": [
+          "15"
+        ],
+        "answer": "15 — Total = 15 bits.",
+        "source_paper": "PYQ · CSD Dec '23 (W9–12)"
+      },
+      {
+        "num": "33",
+        "marks": "2",
+        "type": "NAT",
+        "text": "Modern RISC processor: 64 registers, 16 ALU ops. Minimum bits for 2 source regs + 1 destination reg?",
+        "correct": [
+          "22"
+        ],
+        "answer": "22 — Total = 22 bits.",
+        "source_paper": "PYQ · CSD Dec '25 (W9–12)"
+      },
+      {
+        "num": "34",
+        "marks": "2",
+        "type": "NAT",
+        "text": "Processor has 256 registers and 8 ALU operations. Minimum bits to subtract two source registers and store in a third register?",
+        "correct": [
+          "27"
+        ],
+        "answer": "27 — Total = 27 bits.",
+        "source_paper": "PYQ · CSD Sep '26 (W9–12)"
+      },
+      {
+        "num": "35",
+        "marks": "2",
+        "type": "NAT",
+        "text": "A processor control word reserves 5 bits for selecting a register. How many registers can be addressed?",
+        "correct": [
+          "32"
+        ],
+        "answer": "32 — 2⁵ = 32 registers.",
+        "source_paper": "PYQ · CSD Dec '25 (W9–12)"
+      },
+      {
+        "num": "36",
+        "marks": "2",
+        "type": "NAT",
+        "text": "A processor control word reserves 3 bits for register selection. Max number of addressable registers?",
+        "correct": [
+          "8"
+        ],
+        "answer": "8 — 2³ = 8 registers.",
+        "source_paper": "PYQ · CSD Sep '26 (W9–12)"
+      },
+      {
+        "num": "37",
+        "marks": "2",
+        "type": "NAT",
+        "text": "Format [4-bit opcode | 4-bit Rd | 4-bit Rr], MOV opcode = 0010. Encode MOV R10, R5 in hex.",
+        "correct": [
+          "0x2A5"
+        ],
+        "answer": "0x2A5 — Opcode=2, Rd=A, Rr=5 → 0x2A5.",
+        "source_paper": "Fabric Twin · QnA (W9–12)"
+      },
+      {
+        "num": "38",
+        "marks": "2",
+        "type": "NAT",
+        "text": "How many address lines are needed for a 4 KB byte-addressable memory?",
+        "correct": [
+          "12"
+        ],
+        "answer": "12 — Requires 12 address lines.",
+        "source_paper": "Fabric Twin · QnA (W9–12)"
+      },
+      {
+        "num": "39",
+        "marks": "2",
+        "type": "NAT",
+        "text": "In a common-bus CPU datapath, how many sources may drive the shared bus simultaneously in one cycle?",
+        "correct": [
+          "1"
+        ],
+        "answer": "1 — Exactly 1 source drives the common bus per clock cycle.",
+        "source_paper": "Fabric Twin · QnA (W9–12)"
+      },
+      {
+        "num": "40",
+        "marks": "2",
+        "type": "MCQ",
+        "text": "During the Fetch stage, into which register is the fetched machine-code instruction loaded?",
+        "options": [
+          "A. Instruction Register (IR)",
+          "B. ALU Status Register",
+          "C. Data Output Buffer"
+        ],
+        "correct": [
+          "A. Instruction Register (IR)"
+        ],
+        "answer": "a — IR stores the fetched instruction while it is decoded.",
+        "source_paper": "Fabric Twin · QnA (W9–12)"
+      },
+      {
+        "num": "41",
+        "marks": "2",
+        "type": "NAT",
+        "text": "A processor has 32 registers and 16 ALU operations. Minimum bits for a 2-operand instruction?",
+        "correct": [
+          "14"
+        ],
+        "answer": "14 — Opcode=4b, 2 reg fields=10b → 14 bits.",
+        "source_paper": "Syllabus · CSD Wk 10–12 (W9–12)"
+      },
+      {
+        "num": "42",
+        "marks": "2",
+        "type": "NAT",
+        "text": "A memory array has 256 addressable locations with 32-bit addressability. Total size in BYTES?",
+        "correct": [
+          "1024"
+        ],
+        "answer": "1024 — 256 × 4 bytes = 1024 bytes.",
+        "source_paper": "Syllabus · CSD Wk 10–12 (W9–12)"
+      },
+      {
+        "num": "43",
+        "marks": "2",
+        "type": "NAT",
+        "text": "Format [4-bit opcode | 4-bit Rd | 4-bit Rr], MOV opcode = 0010. Encode MOV R4, R15 in hex.",
+        "correct": [
+          "0x24F"
+        ],
+        "answer": "0x24F — [0010 | 0100 | 1111] = 0x24F.",
+        "source_paper": "Syllabus · CSD Wk 10–12 (W9–12)"
+      },
+      {
+        "num": "44",
+        "marks": "2",
+        "type": "NAT",
+        "text": "A control word uses a 4-bit field to encode ALU operations. How many distinct ALU operations can it support?",
+        "correct": [
+          "16"
+        ],
+        "answer": "16 — 2⁴ = 16 ALU operations.",
+        "source_paper": "Syllabus · CSD Wk 10–12 (W9–12)"
+      },
+      {
+        "num": "45",
+        "marks": "2",
+        "type": "MCQ",
+        "text": "Which register holds the memory address of the NEXT instruction to be fetched?",
+        "options": [
+          "A. Instruction Register (IR)",
+          "B. Program Counter (PC)",
+          "C. Status Register (SR)"
+        ],
+        "correct": [
+          "B. Program Counter (PC)"
+        ],
+        "answer": "b — PC stores the address of the next instruction to fetch.",
+        "source_paper": "Syllabus · CSD Wk 10–12 (W9–12)"
+      }
+    ]
+  },
+  "BDBN": {
+    "title": "IITM BS End-Term: Big Data & Biological Networks (Weeks 1–12)",
+    "questions": [
+      {
+        "num": "1",
+        "marks": "2",
+        "type": "MCQ",
+        "text": "A graph has 6 vertices and contains an odd cycle. Which statement is necessarily true?",
+        "options": [
+          "A. The graph is bipartite",
+          "B. The graph is not bipartite",
+          "C. The graph must be complete",
+          "D. The graph must have exactly 6 edges"
+        ],
+        "correct": [
+          "B. The graph is not bipartite"
+        ],
+        "answer": "b — Therefore, it is NOT bipartite.",
+        "source_paper": "PYQ · BDBN Overview (W1–4)"
+      },
+      {
+        "num": "2",
+        "marks": "2",
+        "type": "MCQ",
+        "text": "A network has 100 nodes. Most nodes have degree below 5, but a few nodes have degrees above 50. Which distribution is most reasonable?",
+        "options": [
+          "A. Power law distribution",
+          "B. Uniform distribution",
+          "C. Poisson distribution",
+          "D. Normal distribution"
+        ],
+        "correct": [
+          "A. Power law distribution"
+        ],
+        "answer": "a — Match to power-law (scale-free) distribution.",
+        "source_paper": "PYQ · BDBN Overview (W1–4)"
+      },
+      {
+        "num": "3",
+        "marks": "2",
+        "type": "NAT",
+        "text": "An undirected network initially contains 15 nodes and 45 edges. What is the average degree before any nodes are removed?",
+        "correct": [
+          "6"
+        ],
+        "answer": "6 — Divide by n = 15 → 6.",
+        "source_paper": "PYQ · BDBN Q28 (W1–4)"
+      },
+      {
+        "num": "4",
+        "marks": "2",
+        "type": "NAT",
+        "text": "An undirected network initially has 15 nodes and 45 edges. Two nodes of degrees 7 and 5 are removed, and an edge connects them. What is the new average degree (2 decimals)?",
+        "correct": [
+          "5.23"
+        ],
+        "answer": "5.23 — Average degree = 2×34/13 = 5.23.",
+        "source_paper": "PYQ · BDBN Q29 (W1–4)"
+      },
+      {
+        "num": "5",
+        "marks": "2",
+        "type": "NAT",
+        "text": "Blocked reactions in microbe A alone = 27; co-cultured with B = 15. Compute MSI(A; A ∪ B) to 2 decimals.",
+        "correct": [
+          "0.44"
+        ],
+        "answer": "0.44 — Divide by 27: 12/27 ≈ 0.44.",
+        "source_paper": "PYQ · BDBN Apr '24 (W1–4)"
+      },
+      {
+        "num": "6",
+        "marks": "2",
+        "type": "NAT",
+        "text": "Blocked reactions in microbe A alone = 37; co-cultured with B = 15. Compute MSI(A; A ∪ B) to 2 decimals.",
+        "correct": [
+          "0.59"
+        ],
+        "answer": "0.59 — 22 / 37 ≈ 0.59.",
+        "source_paper": "PYQ · BDBN Apr '25 (W1–4)"
+      },
+      {
+        "num": "7",
+        "marks": "2",
+        "type": "NAT",
+        "text": "GPR rules: R1 = G1 OR G2, R2 = NOT G3, R3 = G4 AND G5, R4 = G1. If G1 and G4 are knocked out, which reactions are blocked?",
+        "correct": [
+          "R3,R4"
+        ],
+        "answer": "R3,R4 — R4 = F (blocked). Answer: R3,R4.",
+        "source_paper": "PYQ · BDBN Apr '24 (W1–4)"
+      },
+      {
+        "num": "8",
+        "marks": "2",
+        "type": "MCQ",
+        "text": "With well-curated constraint-based genome-scale metabolic models (FBA), which study can be performed directly?",
+        "options": [
+          "A. Metabolic engineering & predicting interspecies interactions",
+          "B. Exact kinetics of enzyme-catalyzed reactions",
+          "C. Fine-grained temporal evolution of concentrations"
+        ],
+        "correct": [
+          "A. Metabolic engineering & predicting interspecies interactions"
+        ],
+        "answer": "a — It does NOT compute enzyme kinetics.",
+        "source_paper": "PYQ · BDBN Apr '24 (W1–4)"
+      },
+      {
+        "num": "9",
+        "marks": "2",
+        "type": "MCQ",
+        "text": "In the Girvan–Newman community detection algorithm, which edges are iteratively removed to split a network into modules?",
+        "options": [
+          "A. Edges with the lowest degree endpoints",
+          "B. Edges with the highest edge betweenness centrality",
+          "C. Edges chosen uniformly at random"
+        ],
+        "correct": [
+          "B. Edges with the highest edge betweenness centrality"
+        ],
+        "answer": "b — Remove the highest-betweenness edge and repeat.",
+        "source_paper": "Syllabus · BDBN Wk 5 (W1–4)"
+      },
+      {
+        "num": "10",
+        "marks": "2",
+        "type": "MCQ",
+        "text": "According to Jeong et al.'s centrality–lethality rule in yeast PPI networks, deleting which type of protein is most likely lethal?",
+        "options": [
+          "A. High-degree hub proteins",
+          "B. Peripheral degree-1 leaf proteins",
+          "C. Randomly chosen isolated nodes"
+        ],
+        "correct": [
+          "A. High-degree hub proteins"
+        ],
+        "answer": "a — Deleting hubs is far more likely to be lethal.",
+        "source_paper": "Syllabus · BDBN Wk 4 (W1–4)"
+      },
+      {
+        "num": "11",
+        "marks": "2",
+        "type": "NAT",
+        "text": "In an undirected biological network, node A connects to B, C, D, E, and also to F. What is the degree of A?",
+        "correct": [
+          "5"
+        ],
+        "answer": "5 — 5 neighbors → degree = 5.",
+        "source_paper": "PYQ · BDBN Overview (W1–4)"
+      },
+      {
+        "num": "12",
+        "marks": "2",
+        "type": "MCQ",
+        "text": "Two nodes have the exact same degree in an undirected network. Which statement MUST be true?",
+        "options": [
+          "A. They have the same number of immediate neighbors & degree centrality",
+          "B. They must have the same closeness centrality",
+          "C. They must have the same betweenness centrality"
+        ],
+        "correct": [
+          "A. They have the same number of immediate neighbors & degree centrality"
+        ],
+        "answer": "a — Same degree implies same immediate neighbor count and C_D.",
+        "source_paper": "PYQ · BDBN Overview (W1–4)"
+      },
+      {
+        "num": "13",
+        "marks": "2",
+        "type": "MCQ",
+        "text": "Which network model is obtained using the 'preferential attachment' method of network growth?",
+        "options": [
+          "A. Erdős–Rényi random network",
+          "B. Power-law / Scale-free network (Barabási–Albert)",
+          "C. Watts–Strogatz small-world lattice"
+        ],
+        "correct": [
+          "B. Power-law / Scale-free network (Barabási–Albert)"
+        ],
+        "answer": "b — Preferential attachment generates scale-free power-law networks.",
+        "source_paper": "PYQ · BDBN Apr '24 (W1–4)"
+      },
+      {
+        "num": "14",
+        "marks": "2",
+        "type": "MCQ",
+        "text": "What is a major advantage of long cascades in biological signal transduction networks?",
+        "options": [
+          "A. Signal amplification and many levels of regulatory control",
+          "B. Eliminates all ATP consumption",
+          "C. Prevents any protein phosphorylation"
+        ],
+        "correct": [
+          "A. Signal amplification and many levels of regulatory control"
+        ],
+        "answer": "a — Long cascades allow signal amplification and multi-level control.",
+        "source_paper": "PYQ · BDBN Apr '24 (W5–8)"
+      },
+      {
+        "num": "15",
+        "marks": "2",
+        "type": "NAT",
+        "text": "How many unique 2-mers can be generated from the sequence GTACTATGCA?",
+        "correct": [
+          "8"
+        ],
+        "answer": "8 — TA repeats once → 8 unique 2-mers.",
+        "source_paper": "PYQ · BDBN Apr '25 (W5–8)"
+      },
+      {
+        "num": "16",
+        "marks": "2",
+        "type": "NAT",
+        "text": "Given two sequences TATTT and ATAT, how many nodes are present in their sequence alignment graph?",
+        "correct": [
+          "30"
+        ],
+        "answer": "30 — Total nodes = 6 × 5 = 30.",
+        "source_paper": "PYQ · BDBN Apr '24 (W5–8)"
+      },
+      {
+        "num": "17",
+        "marks": "2",
+        "type": "NAT",
+        "text": "What is the best local alignment (Smith–Waterman) score for 'GTACTG' and 'TAGTCTG' with match = +2, mismatch = −1, gap = −10?",
+        "correct": [
+          "6"
+        ],
+        "answer": "6 — 'CTG' aligns with 'CTG' → 3 × (+2) = 6.",
+        "source_paper": "PYQ · BDBN Apr '25 (W5–8)"
+      },
+      {
+        "num": "18",
+        "marks": "2",
+        "type": "NAT",
+        "text": "Elucidate the final sequence from the 4-mers: ATCG, TACA, TCGG, CGGT, CAAC, GGTA, GTAC, ACAA, AACT, ACTC.",
+        "correct": [
+          "ATCGGTACAACTC"
+        ],
+        "answer": "ATCGGTACAACTC — Final assembled string: ATCGGTACAACTC.",
+        "source_paper": "PYQ · BDBN Apr '24/'25 (W5–8)"
+      },
+      {
+        "num": "19",
+        "marks": "2",
+        "type": "NAT",
+        "text": "What is the average degree (ignoring direction) of the 4-mer overlap graph constructed from 'GAATTCAGTTA'?",
+        "correct": [
+          "1.75"
+        ],
+        "answer": "1.75 — Average degree = 14/8 = 1.75.",
+        "source_paper": "PYQ · BDBN Apr '24/'25 (W5–8)"
+      },
+      {
+        "num": "20",
+        "marks": "2",
+        "type": "MCQ",
+        "text": "A: Eulerian path is preferred over Hamiltonian path for genome assembly. R: A Hamiltonian path passes through all nodes of a graph. Select the true option:",
+        "options": [
+          "A. Both A and R true, R explains A",
+          "B. Both A and R true, R does NOT explain A",
+          "C. A true, R false"
+        ],
+        "correct": [
+          "B. Both A and R true, R does NOT explain A"
+        ],
+        "answer": "b — R merely defines Hamiltonian path, so it does NOT explain A.",
+        "source_paper": "PYQ · BDBN Apr '24/'25 (W5–8)"
+      },
+      {
+        "num": "21",
+        "marks": "2",
+        "type": "MCQ",
+        "text": "Which statement about local (SW) vs global (NW) sequence alignment is FALSE?",
+        "options": [
+          "A. Global alignment fits sequences of similar lengths best",
+          "B. Traceback is the ONLY difference between SW and NW",
+          "C. Affine gap penalties are preferred over constant gaps"
+        ],
+        "correct": [
+          "B. Traceback is the ONLY difference between SW and NW"
+        ],
+        "answer": "b — Option b is false.",
+        "source_paper": "PYQ · BDBN Apr '24 (W5–8)"
+      },
+      {
+        "num": "22",
+        "marks": "2",
+        "type": "MCQ",
+        "text": "Which concept is NOT fundamental to performing pairwise sequence alignment?",
+        "options": [
+          "A. Gap penalties",
+          "B. Scoring matrices",
+          "C. Dynamic programming",
+          "D. Random number generation"
+        ],
+        "correct": [
+          "D. Random number generation"
+        ],
+        "answer": "d — Random number generation is NOT used.",
+        "source_paper": "PYQ · BDBN Apr '25 (W5–8)"
+      },
+      {
+        "num": "23",
+        "marks": "2",
+        "type": "MCQ",
+        "text": "Why do biological aligners prefer affine gap penalties over constant gap penalties?",
+        "options": [
+          "A. One contiguous indel is biologically more likely than scattered single gaps",
+          "B. Affine penalties make the DP table smaller",
+          "C. Affine penalties eliminate match scores"
+        ],
+        "correct": [
+          "A. One contiguous indel is biologically more likely than scattered single gaps"
+        ],
+        "answer": "a — Affine penalties reward grouping gaps together.",
+        "source_paper": "Fabric Twin · QnA (W5–8)"
+      },
+      {
+        "num": "24",
+        "marks": "2",
+        "type": "MCQ",
+        "text": "Which statement is TRUE about genome assembly?",
+        "options": [
+          "A. Assembly works only for prokaryotic genomes",
+          "B. Overlap graphs scale better than De Bruijn graphs",
+          "C. Assembling via a De Bruijn graph is easier than via an overlap graph"
+        ],
+        "correct": [
+          "C. Assembling via a De Bruijn graph is easier than via an overlap graph"
+        ],
+        "answer": "c — De Bruijn converts assembly to the fast Eulerian path problem.",
+        "source_paper": "PYQ · BDBN Apr '25 (W5–8)"
+      },
+      {
+        "num": "25",
+        "marks": "2",
+        "type": "MCQ",
+        "text": "Which of the following is a valid use of sequence alignment?",
+        "options": [
+          "A. Identifying mutations, database search, and discovering conserved regions",
+          "B. Measuring exact lipid concentration",
+          "C. Running mass spectrometry calibration"
+        ],
+        "correct": [
+          "A. Identifying mutations, database search, and discovering conserved regions"
+        ],
+        "answer": "a — Alignment reveals mutations, database hits, and conserved regions.",
+        "source_paper": "PYQ · BDBN Apr '24/'25 (W5–8)"
+      },
+      {
+        "num": "26",
+        "marks": "2",
+        "type": "NAT",
+        "text": "How many TOTAL (possibly repeating) 3-mers exist in a DNA string of length 12?",
+        "correct": [
+          "10"
+        ],
+        "answer": "10 — 12 − 3 + 1 = 10 total 3-mers.",
+        "source_paper": "Syllabus · BDBN Wk 7 (W5–8)"
+      },
+      {
+        "num": "27",
+        "marks": "2",
+        "type": "MCQ",
+        "text": "In a De Bruijn graph built from k-mers, what do the EDGES represent?",
+        "options": [
+          "A. Single nucleotides only",
+          "B. The k-mers themselves (from prefix to suffix (k−1)-mer)",
+          "C. Protein tertiary structures"
+        ],
+        "correct": [
+          "B. The k-mers themselves (from prefix to suffix (k−1)-mer)"
+        ],
+        "answer": "b — Each k-mer becomes a directed edge from its (k−1) prefix to suffix.",
+        "source_paper": "Syllabus · BDBN Wk 7 (W5–8)"
+      },
+      {
+        "num": "28",
+        "marks": "2",
+        "type": "NAT",
+        "text": "Two sequences have lengths 7 and 8. How many nodes are in their alignment DP graph?",
+        "correct": [
+          "72"
+        ],
+        "answer": "72 — 8 × 9 = 72 nodes.",
+        "source_paper": "Syllabus · BDBN Wk 8 (W5–8)"
+      },
+      {
+        "num": "29",
+        "marks": "2",
+        "type": "MCQ",
+        "text": "Which sequence represents the central dogma of molecular biology?",
+        "options": [
+          "A. DNA → RNA → Protein",
+          "B. Protein → RNA → DNA",
+          "C. RNA → DNA → Protein"
+        ],
+        "correct": [
+          "A. DNA → RNA → Protein"
+        ],
+        "answer": "a — DNA transcribes to RNA; RNA translates to Protein.",
+        "source_paper": "PYQ · BDBN Overview (W1–4)"
+      },
+      {
+        "num": "30",
+        "marks": "2",
+        "type": "MCQ",
+        "text": "A cell produces a normal amount of mRNA for a gene, but no corresponding protein is produced. Which step is most likely affected?",
+        "options": [
+          "A. DNA replication",
+          "B. Transcription",
+          "C. Translation"
+        ],
+        "correct": [
+          "C. Translation"
+        ],
+        "answer": "c — Translation is impaired.",
+        "source_paper": "PYQ · BDBN Overview (W1–4)"
+      },
+      {
+        "num": "31",
+        "marks": "2",
+        "type": "MCQ",
+        "text": "What is the covalent bond linking two amino acids in a protein called?",
+        "options": [
+          "A. Peptide bond",
+          "B. Glycosidic bond",
+          "C. Phosphodiester bond"
+        ],
+        "correct": [
+          "A. Peptide bond"
+        ],
+        "answer": "a — Amino acids link via peptide bonds.",
+        "source_paper": "PYQ · BDBN Apr '25 (W1–4)"
+      },
+      {
+        "num": "32",
+        "marks": "2",
+        "type": "MCQ",
+        "text": "Which of the following is NOT a standard class of RNA?",
+        "options": [
+          "A. mRNA",
+          "B. tRNA",
+          "C. pRNA",
+          "D. rRNA"
+        ],
+        "correct": [
+          "C. pRNA"
+        ],
+        "answer": "c — Select pRNA.",
+        "source_paper": "PYQ · BDBN Overview (W1–4)"
+      },
+      {
+        "num": "33",
+        "marks": "2",
+        "type": "MCQ",
+        "text": "Which sequencing approach is most closely associated with generating large-scale genomic datasets?",
+        "options": [
+          "A. Sanger sequencing",
+          "B. NGS (Next-Generation Sequencing)",
+          "C. Gel electrophoresis"
+        ],
+        "correct": [
+          "B. NGS (Next-Generation Sequencing)"
+        ],
+        "answer": "b — Next-Generation Sequencing enables massive genomic scale.",
+        "source_paper": "PYQ · BDBN Overview (W1–4)"
+      },
+      {
+        "num": "34",
+        "marks": "2",
+        "type": "MCQ",
+        "text": "What is the key significance of ddNTPs in Sanger sequencing?",
+        "options": [
+          "A. They amplify DNA exponentially",
+          "B. They stain proteins on a gel",
+          "C. They provide sequence-specific termination of DNA synthesis"
+        ],
+        "correct": [
+          "C. They provide sequence-specific termination of DNA synthesis"
+        ],
+        "answer": "c — ddNTPs cause sequence-specific chain termination.",
+        "source_paper": "PYQ · BDBN Apr '24 (W1–4)"
+      },
+      {
+        "num": "35",
+        "marks": "2",
+        "type": "MCQ",
+        "text": "Which statement is FALSE?",
+        "options": [
+          "A. Polyadenylation does not happen in prokaryotic cells",
+          "B. Proteins are produced inside the nucleus",
+          "C. Intronic genes are mainly present in eukaryotic cells"
+        ],
+        "correct": [
+          "B. Proteins are produced inside the nucleus"
+        ],
+        "answer": "b — Proteins are synthesized in the cytoplasm/ER, not the nucleus.",
+        "source_paper": "PYQ · BDBN Apr '25 (W1–4)"
+      },
+      {
+        "num": "36",
+        "marks": "2",
+        "type": "MCQ",
+        "text": "Which of the following is NOT an application of transcriptomics?",
+        "options": [
+          "A. Identifying dysregulated genes in diseases",
+          "B. Understanding gene regulation",
+          "C. Studying response to environmental changes",
+          "D. Studying post-translational modifications"
+        ],
+        "correct": [
+          "D. Studying post-translational modifications"
+        ],
+        "answer": "d — PTMs happen on proteins (proteomics), not RNA (transcriptomics).",
+        "source_paper": "PYQ · BDBN Apr '25 (W1–4)"
+      },
+      {
+        "num": "37",
+        "marks": "2",
+        "type": "MCQ",
+        "text": "On a GWAS Manhattan plot with y-axis −log10(P), what does a horizontal red line at y = 6 represent?",
+        "options": [
+          "A. Cutoff BELOW which values are significant",
+          "B. Statistical cutoff ABOVE which values are significant",
+          "C. Average chromosome length"
+        ],
+        "correct": [
+          "B. Statistical cutoff ABOVE which values are significant"
+        ],
+        "answer": "b — Points above the horizontal line exceed the significance threshold.",
+        "source_paper": "PYQ · BDBN Apr '24 (W1–4)"
+      },
+      {
+        "num": "38",
+        "marks": "2",
+        "type": "MCQ",
+        "text": "A: Over 98% of the human genome does not code for proteins. R: Non-coding DNA is completely devoid of function. Select the true option:",
+        "options": [
+          "A. Both A and R true, R explains A",
+          "B. Both A and R true, R does not explain A",
+          "C. A is true, R is false"
+        ],
+        "correct": [
+          "C. A is true, R is false"
+        ],
+        "answer": "c — A is true; R is false because regulatory DNA is vital.",
+        "source_paper": "PYQ · BDBN Overview (W1–4)"
+      },
+      {
+        "num": "39",
+        "marks": "2",
+        "type": "MCQ",
+        "text": "A nucleic acid contains adenine, guanine, cytosine, and uracil. Which molecule is it?",
+        "options": [
+          "A. DNA",
+          "B. RNA",
+          "C. Protein"
+        ],
+        "correct": [
+          "B. RNA"
+        ],
+        "answer": "b — Uracil is specific to RNA.",
+        "source_paper": "PYQ · BDBN Overview (W1–4)"
+      },
+      {
+        "num": "40",
+        "marks": "2",
+        "type": "MCQ",
+        "text": "The same gene is expressed strongly in one cell type and weakly in another. This is an example of:",
+        "options": [
+          "A. DNA replication",
+          "B. Chromosome deletion",
+          "C. Differential gene regulation"
+        ],
+        "correct": [
+          "C. Differential gene regulation"
+        ],
+        "answer": "c — Differential gene regulation controls expression across cell types.",
+        "source_paper": "PYQ · BDBN Overview (W1–4)"
+      },
+      {
+        "num": "41",
+        "marks": "2",
+        "type": "MCQ",
+        "text": "Which sequence is typically found at the end of the protein-coding region of a transcribed gene?",
+        "options": [
+          "A. Start codon",
+          "B. Stop codon",
+          "C. Promoter sequence"
+        ],
+        "correct": [
+          "B. Stop codon"
+        ],
+        "answer": "b — A stop codon terminates translation at the end of the coding region.",
+        "source_paper": "PYQ · BDBN Apr '24 (W1–4)"
+      },
+      {
+        "num": "42",
+        "marks": "2",
+        "type": "MCQ",
+        "text": "A drug reduces mRNA levels of 72 genes while their DNA sequences remain unchanged. What does this indicate?",
+        "options": [
+          "A. DNA mutation",
+          "B. Changes in gene expression",
+          "C. Chromosome duplication"
+        ],
+        "correct": [
+          "B. Changes in gene expression"
+        ],
+        "answer": "b — Unchanged DNA with altered mRNA indicates gene expression change.",
+        "source_paper": "PYQ · BDBN Overview (W1–4)"
+      },
+      {
+        "num": "43",
+        "marks": "2",
+        "type": "MCQ",
+        "text": "Which statement is TRUE about shallow node embeddings (e.g., DeepWalk, node2vec)?",
+        "options": [
+          "A. They share encoder parameters across all nodes",
+          "B. They can only embed nodes present during training (transductive)",
+          "C. They directly use node attribute features in the encoder"
+        ],
+        "correct": [
+          "B. They can only embed nodes present during training (transductive)"
+        ],
+        "answer": "b — Shallow embeddings are transductive and ignore node features.",
+        "source_paper": "PYQ · BDBN Apr '24/'25 (W9–12)"
+      },
+      {
+        "num": "44",
+        "marks": "2",
+        "type": "MCQ",
+        "text": "Which statement about GraphSAGE and GAT is TRUE?",
+        "options": [
+          "A. GraphSAGE uses attention mechanisms over neighbors",
+          "B. GAT is an edge-only embedding algorithm",
+          "C. GAT assigns different importance weights to neighbors based on relevance"
+        ],
+        "correct": [
+          "C. GAT assigns different importance weights to neighbors based on relevance"
+        ],
+        "answer": "c — GAT learns attention weights α_ij for neighbor aggregation.",
+        "source_paper": "PYQ · BDBN Apr '24 (W9–12)"
+      },
+      {
+        "num": "45",
+        "marks": "2",
+        "type": "MCQ",
+        "text": "Which statement about graph filters is FALSE?",
+        "options": [
+          "A. Cheby-Filter is a spatial-based graph filter",
+          "B. GAT-Filter is a spatial-based graph filter",
+          "C. Spectral filters operate in the graph Fourier/eigen domain"
+        ],
+        "correct": [
+          "A. Cheby-Filter is a spatial-based graph filter"
+        ],
+        "answer": "a — Cheby-Filter is spectral-based, so option a is false.",
+        "source_paper": "PYQ · BDBN Apr '24/'25 (W9–12)"
+      },
+      {
+        "num": "46",
+        "marks": "2",
+        "type": "MCQ",
+        "text": "Which statement about graph pooling is TRUE?",
+        "options": [
+          "A. Graph pooling leaves structure unchanged",
+          "B. Node-focused tasks require a single graph vector",
+          "C. Average pooling is hierarchical pooling",
+          "D. Eigenpooling uses spectral clustering to generate super-nodes"
+        ],
+        "correct": [
+          "D. Eigenpooling uses spectral clustering to generate super-nodes"
+        ],
+        "answer": "d — Eigenpooling groups nodes into super-nodes via spectral clustering.",
+        "source_paper": "PYQ · BDBN Apr '24 (W9–12)"
+      },
+      {
+        "num": "47",
+        "marks": "2",
+        "type": "MCQ",
+        "text": "Which statement is TRUE about flat graph pooling?",
+        "options": [
+          "A. Directly generates a graph-level vector via ops like average pooling",
+          "B. Builds intermediate super-nodes layer by layer",
+          "C. Used for node-level classification"
+        ],
+        "correct": [
+          "A. Directly generates a graph-level vector via ops like average pooling"
+        ],
+        "answer": "a — Flat pooling produces a single graph vector directly from node embeddings.",
+        "source_paper": "PYQ · BDBN Apr '24 (W9–12)"
+      },
+      {
+        "num": "48",
+        "marks": "2",
+        "type": "MCQ",
+        "text": "Which property is NOT a key feature of convolutional layers in Graph Neural Networks?",
+        "options": [
+          "A. Permutation equivariance",
+          "B. Sparse connections",
+          "C. Parameter sharing",
+          "D. Dense all-to-all fixed ordering"
+        ],
+        "correct": [
+          "D. Dense all-to-all fixed ordering"
+        ],
+        "answer": "d — GNN convolutions are sparse, shared, and permutation equivariant.",
+        "source_paper": "PYQ · BDBN Apr '24 (W9–12)"
+      },
+      {
+        "num": "49",
+        "marks": "2",
+        "type": "MCQ",
+        "text": "Which biological prediction task correctly matches its graph ML category?",
+        "options": [
+          "A. Protein interface prediction → graph classification",
+          "B. Molecule side-effect prediction → graph classification",
+          "C. Drug-target binding affinity → node classification"
+        ],
+        "correct": [
+          "B. Molecule side-effect prediction → graph classification"
+        ],
+        "answer": "b — Molecule side-effect prediction maps the whole molecular graph to a label.",
+        "source_paper": "PYQ · BDBN Apr '24 (W9–12)"
+      },
+      {
+        "num": "50",
+        "marks": "2",
+        "type": "MCQ",
+        "text": "When task-specific labels are scarce, which is a VALID self-supervised pretraining strategy for molecular graphs?",
+        "options": [
+          "A. Mask node attributes and predict them from surrounding context",
+          "B. Shuffle all test labels randomly",
+          "C. Train only on empty graphs"
+        ],
+        "correct": [
+          "A. Mask node attributes and predict them from surrounding context"
+        ],
+        "answer": "a — Masked node prediction learns structural representations without labels.",
+        "source_paper": "PYQ · BDBN Apr '24/'25 (W9–12)"
+      },
+      {
+        "num": "51",
+        "marks": "2",
+        "type": "MCQ",
+        "text": "What is the primary purpose of introducing a normalization step in a neural network?",
+        "options": [
+          "A. Eliminates nonlinearity",
+          "B. Guarantees exact global optimum",
+          "C. Reduces variance in the distribution across mini-batches"
+        ],
+        "correct": [
+          "C. Reduces variance in the distribution across mini-batches"
+        ],
+        "answer": "c — Normalization reduces internal distribution shift/variance across mini-batches.",
+        "source_paper": "PYQ · BDBN Apr '25 (W9–12)"
+      },
+      {
+        "num": "52",
+        "marks": "2",
+        "type": "MCQ",
+        "text": "Why can GraphSAGE generate embeddings for previously unseen nodes?",
+        "options": [
+          "A. It learns a shared neighborhood aggregator function over sampled neighbors",
+          "B. It memorizes a unique fixed row for every possible future ID",
+          "C. It ignores both edges and node features"
+        ],
+        "correct": [
+          "A. It learns a shared neighborhood aggregator function over sampled neighbors"
+        ],
+        "answer": "a — GraphSAGE learns a reusable aggregator over fixed-size sampled neighborhoods.",
+        "source_paper": "PYQ · BDBN Apr '25 (W9–12)"
+      },
+      {
+        "num": "53",
+        "marks": "2",
+        "type": "MCQ",
+        "text": "How do random-walk embedding methods like DeepWalk and node2vec turn a graph into training sequences?",
+        "options": [
+          "A. Treat short random walks as 'sentences' and apply Word2Vec / Skip-gram",
+          "B. Run Smith–Waterman DP on every pair of nodes",
+          "C. Sort nodes alphabetically and flatten the adjacency matrix"
+        ],
+        "correct": [
+          "A. Treat short random walks as 'sentences' and apply Word2Vec / Skip-gram"
+        ],
+        "answer": "a — Random walks act as sentences fed into Skip-gram.",
+        "source_paper": "Notes · BDBN Wk 9 (W9–12)"
+      },
+      {
+        "num": "54",
+        "marks": "2",
+        "type": "MCQ",
+        "text": "Compared to DeepWalk's uniform random walks, what does node2vec add to balance BFS (local) and DFS (global) exploration?",
+        "options": [
+          "A. A global spectral clustering step",
+          "B. Biased return (p) and in-out (q) transition parameters",
+          "C. A mandatory self-attention matrix"
+        ],
+        "correct": [
+          "B. Biased return (p) and in-out (q) transition parameters"
+        ],
+        "answer": "b — node2vec tunes BFS/DFS exploration via p and q.",
+        "source_paper": "Notes · BDBN Wk 9 (W9–12)"
+      },
+      {
+        "num": "55",
+        "marks": "2",
+        "type": "MCQ",
+        "text": "Given two node embeddings z_u and z_v, which simple symmetric operator is commonly used to form an undirected edge embedding?",
+        "options": [
+          "A. Hadamard (element-wise) product z_u ⊙ z_v or average",
+          "B. Vector subtraction z_u − z_v (anti-symmetric)",
+          "C. Matrix inversion of z_u"
+        ],
+        "correct": [
+          "A. Hadamard (element-wise) product z_u ⊙ z_v or average"
+        ],
+        "answer": "a — Hadamard product is symmetric, matching undirected edges.",
+        "source_paper": "Notes · BDBN Wk 10 (W9–12)"
+      },
+      {
+        "num": "56",
+        "marks": "2",
+        "type": "MCQ",
+        "text": "What happens if you stack too many message-passing GNN layers (e.g., 20 layers) on a connected graph?",
+        "options": [
+          "A. Node embeddings become completely orthogonal",
+          "B. Over-smoothing: all node embeddings converge to nearly identical vectors",
+          "C. The graph turns into a tree"
+        ],
+        "correct": [
+          "B. Over-smoothing: all node embeddings converge to nearly identical vectors"
+        ],
+        "answer": "b — Too many GNN layers cause over-smoothing.",
+        "source_paper": "Notes · BDBN Wk 11 (W9–12)"
+      },
+      {
+        "num": "57",
+        "marks": "2",
+        "type": "MCQ",
+        "text": "For a node-level GNN, if we permute (reorder) the input node indices by permutation P, what should happen to the output node embeddings?",
+        "options": [
+          "A. They permute by the exact same P (permutation equivariant)",
+          "B. They change completely unpredictably",
+          "C. All embeddings collapse to zero"
+        ],
+        "correct": [
+          "A. They permute by the exact same P (permutation equivariant)"
+        ],
+        "answer": "a — Node-level GNNs are permutation equivariant.",
+        "source_paper": "Notes · BDBN Wk 11 (W9–12)"
+      },
+      {
+        "num": "58",
+        "marks": "2",
+        "type": "MCQ",
+        "text": "What is the primary purpose of a graph pooling (readout) layer in a GNN?",
+        "options": [
+          "A. To learn independent vectors for individual nodes only",
+          "B. To map a set of node embeddings to a graph-level embedding",
+          "C. To eliminate the adjacency matrix"
+        ],
+        "correct": [
+          "B. To map a set of node embeddings to a graph-level embedding"
+        ],
+        "answer": "b — Graph pooling maps node embeddings to a graph-level vector.",
+        "source_paper": "PYQ · BDBN Apr '25 (W9–12)"
+      },
+      {
+        "num": "59",
+        "marks": "2",
+        "type": "MCQ",
+        "text": "Which of the following is a valid regularization strategy when training GNNs?",
+        "options": [
+          "A. Adding L1 norm penalty or Gaussian noise to node features during training",
+          "B. Using the test set labels during gradient descent",
+          "C. Setting learning rate to 0"
+        ],
+        "correct": [
+          "A. Adding L1 norm penalty or Gaussian noise to node features during training"
+        ],
+        "answer": "a — L1 norm and Gaussian feature noise regularize GNNs.",
+        "source_paper": "PYQ · BDBN Apr '24 (W9–12)"
+      },
+      {
+        "num": "60",
+        "marks": "2",
+        "type": "NAT",
+        "text": "In a Graph Attention Network (GAT), what must the normalized attention coefficients α_ij across all neighbors j of node i sum to?",
+        "correct": [
+          "1"
+        ],
+        "answer": "1 — Softmax ensures Σ_j α_ij = 1.",
+        "source_paper": "Notes · BDBN Wk 11 (W9–12)"
+      }
+    ]
+  }
+}

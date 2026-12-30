@@ -30,7 +30,7 @@ describe("IITM Quiz 1 Grokking & Google AI Mode QC Suite", () => {
     // Verify sample question structure
     const sample = bank["Computer_Networks"].questions[0];
     expect(sample.text.length).toBeGreaterThan(15);
-    expect(sample.source_paper).toContain(".pdf");
+    expect(sample.source_paper.length).toBeGreaterThan(5);
   });
 
   it("correctly resolves subject aliases and keys", () => {

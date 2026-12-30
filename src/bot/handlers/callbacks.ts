@@ -554,7 +554,7 @@ export async function handleCallbackQuery(ctx: Context) {
         parse_mode: "Markdown",
       });
     } else if (target === "iitm" || target === "iitm_all") {
-      await ctx.reply("⏳ _Sending all 3 IITM BS Quiz 1 Grokking Notebooks..._", { parse_mode: "Markdown" });
+      await ctx.reply("⏳ _Sending all 3 IITM BS End-Term (Weeks 1–12) Grokking Notebooks..._", { parse_mode: "Markdown" });
       for (const b of iitmBundles) {
         await ctx.replyWithDocument(new InputFile(b.filePath, b.fileName), {
           caption: `🎓 *${b.title}*\n\nContains **${b.questionCount}** real exam questions, master formulas, and audio prompt for NotebookLM!`,
@@ -566,7 +566,7 @@ export async function handleCallbackQuery(ctx: Context) {
       if (b) {
         await ctx.replyWithDocument(new InputFile(b.filePath, b.fileName), {
           caption:
-            `🎓 *IITM BS Quiz 1 Source Bundle: ${b.title}*\n\n` +
+            `🎓 *IITM BS End-Term (Weeks 1–12) Source Bundle: ${b.title}*\n\n` +
             `• **Exam Questions:** \`${b.questionCount}\` verified PYQs\n` +
             `• **File:** \`${b.fileName}\`\n\n` +
             `Upload to NotebookLM to generate grounded practice answers and an **Audio Overview (Podcast)**!`,
